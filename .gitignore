@@ -1,0 +1,38 @@
+# OS metadata
+.DS_Store
+._*
+Thumbs.db
+desktop.ini
+
+# Build outputs & binaries
+build/
+dist/
+out/
+target/
+*.app/
+*.dmg
+*.pkg
+*.exe
+*.msi
+*.dll
+*.o
+*.dSYM/
+*.iconset/
+
+# IDE & editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*.xcodeproj/xcuserdata/
+*.xcworkspace/xcuserdata/
+
+# Language ecosystems (for future macOS & Windows tools)
+.build/
+.swiftpm/
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.log
