@@ -55,7 +55,7 @@ extension Snapshots {
         check("系统的图标压在上面：这张不能用", Backstage.isCovered(929...1149, by: [CGRect(x: 979, y: 4.5, width: 49, height: 24)]))
         check("挨着、或者在别的屏幕上：不算压着", !Backstage.isCovered(929...1149, by: [CGRect(x: 869, y: 4.5, width: 64.5, height: 24), CGRect(x: 1145, y: 0, width: 30, height: 33), CGRect(x: 979, y: 982, width: 49, height: 24)]))
         let early = MenuPopup(sample); early.cancel()
-        var end: MenuPopup.End?; Task { end = await early.pop(at: .zero) }; pump(0.3)
+        var end: MenuPopup.End?; Task { end = await early.pop(at: .zero) }; for _ in 0..<20 where end == nil { pump() }
         check("还没弹出来就收掉了：不弹，也不会一直等着", end != nil && end?.entry == nil)
         check("子菜单也在", i[6].submenu?.items.map(\.title) == ["浏览", "管理"] && i[6].submenu?.items[1].submenu?.items.map(\.title) == ["清理"])
     }
