@@ -65,7 +65,7 @@ import ScreenCaptureKit
     let scale: CGFloat
     /// 最近一次 bar() 剥出来的底色条（1 像素宽、菜单栏高）；本来就是透明底时是 nil
     private(set) var fill: CGImage?
-    private var notedNonUniform = false
+    private var notedNonUniform = false, rebuiltAt = -2.0
     private let displayID: CGDirectDisplayID
     private let strip: CGRect
     private var icons: SCContentFilter
@@ -153,8 +153,11 @@ import ScreenCaptureKit
     /// 拍一次；留着的过滤器失效时换新后再拍一次。
     private func withFilter(_ pick: (Camera) -> SCContentFilter, _ take: (SCContentFilter) async -> CGImage?) async -> CGImage? {
         if let image = await take(pick(self)) { return image }
+        // 全屏时菜单栏收着，本来就拍不到，别一遍遍重找
+        guard awakeTime() - rebuiltAt > 2 else { return nil }
+        rebuiltAt = awakeTime()
         guard await rebuild() else { return nil }
-        Trace.add("相机过滤器失效，已自动重建")
+        Trace.add("拍不到，重新找了一遍屏幕和菜单栏")
         return await take(pick(self))
     }
 
