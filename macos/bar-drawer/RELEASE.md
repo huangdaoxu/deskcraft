@@ -20,7 +20,7 @@ BarDrawer folds the menu bar icons you choose behind a single icon. Click it and
 - Fixed: after a while in full screen, folded icons could stay visible in the real menu bar for up to five minutes.
 - Fixed: folded icons could show for half a second if you clicked another menu bar icon right after opening the row.
 - Fixed: now and then a panel opened up by the menu bar instead of below the row.
-- Fixed: a panel that took a second to appear could be left on screen if you had already clicked something else.
+- Fixed: if you clicked elsewhere while a panel was still opening, the panel or a frozen patch of the screen could be left behind.
 
 Updating: quit BarDrawer, then replace the old app with the new one. macOS may ask for the permissions again.
 
@@ -46,7 +46,7 @@ This is an early version, tested mainly on one M1 Pro MacBook. Not there yet: ch
 - 修好：在全屏里用久了，收着的图标偶尔会露在真菜单栏里，最长五分钟。
 - 修好：刚打开那一条就去点菜单栏上别的图标，收着的图标会露出来半秒。
 - 修好：偶尔有面板开在菜单栏底下，没有挪到那一条下面。
-- 修好：有的面板要一秒多才弹出来，这时你已经点了别的，它就留在屏幕上关不掉。
+- 修好：面板还没弹出来就去点别处，有时会留下那个面板，或者一块不动的画面。
 
 更新方法：先退出折栏，再用新的换掉旧的。macOS 可能会再要一次权限。
 

@@ -105,7 +105,7 @@ import AppKit
     /// 菜单栏自己滑走了，幕布跟着走，不然会孤零零留在屏幕上边；它回来，幕布也回来。offset 是它离原位多远，nil 是看不见了
     private func follow(_ offset: CGFloat?) {
         guard let next = Self.curtainFrame(rest: restFrame, offset: lead.next(offset), hasScreenAbove: hasScreenAbove) else {
-            if !isHiddenForMenuBar { isHiddenForMenuBar = true; window.orderOut(nil) }
+            if !isHiddenForMenuBar { isHiddenForMenuBar = true; window.putAway() }
             return
         }
         if abs(window.frame.origin.y - next.origin.y) > 0.5 { window.setFrameOrigin(next.origin) }
@@ -166,6 +166,6 @@ import AppKit
         keeper?.cancel(); keeper = nil; pending?.cancel(); pending = nil
         let ws = NSWorkspace.shared.notificationCenter
         observers.forEach { ws.removeObserver($0) }; observers = []
-        if let monitor { NSEvent.removeMonitor(monitor) }; monitor = nil; window.orderOut(nil)
+        if let monitor { NSEvent.removeMonitor(monitor) }; monitor = nil; window.putAway()
     }
 }

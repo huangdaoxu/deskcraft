@@ -41,9 +41,9 @@ struct Layout: Sendable {
     static let gap: CGFloat = 5
     /// 气泡窗口四周的外边距（顶上含小三角），藏进那一条下面后气泡身子正好紧贴那一条下边
     static let popoverInset: CGFloat = 13
-    /// 点开时要挡住的一块：图标左右各 width 点，从菜单栏底下往下 height 点
+    /// 点开时要挡住的一块：图标左右各 width 点，从菜单栏底下往下 height 点。往上多挡 6 点：气泡的小三角会探进菜单栏下沿两三点
     func reach(_ width: CGFloat = 480, _ height: CGFloat = 4000) -> CGRect {
-        CGRect(x: icon.midX - width, y: screen.minY + barHeight, width: width * 2, height: height).intersection(screen).integral
+        CGRect(x: icon.midX - width, y: screen.minY + barHeight - 6, width: width * 2, height: height + 6).intersection(screen).integral
     }
 }
 
@@ -213,6 +213,8 @@ enum PanelOpener {
     private var before: Set<Int> = []
     private var icon: IconPresser.Icon?, panel: PanelOpener.Panel?, popup: MenuPopup?
     private let mind = Flag()
+    /// 挡着面板露面的那张截图。用户一改主意就撤，不能等 App 回话：它卡住的话要等两秒多
+    private weak var cover: Cover?
     /// 没有幕布，图标是自己放回菜单栏的
     private var isOut = false
     private var isOver: Bool { mind.isSet }
@@ -246,6 +248,7 @@ enum PanelOpener {
         // 面板会先在真图标底下露面，挪好之前先挡住
         let cover = await active?.cover(layout.reach()); defer { cover?.drop() }
         guard !isOver else { return .done } // 截图的工夫，用户可能已经点了别处
+        self.cover = cover
         let through = Backstage.through(active)
         let result = await inBackground { PanelOpener.open(icon, right: right, pids, layout, mind, through: through) }
         Trace.add("\(id) 点开了：\(result)")
@@ -341,7 +344,7 @@ enum PanelOpener {
     func leaveOpen() { engine.baseline.subtract(Set(open.map(\.id))); engine.used = !open.isEmpty }
     /// 用户改主意了：还没点下去的就不点了，已经点下去的等它弹出来就关掉。要当场调用，晚几毫秒就点下去了。
     /// 停下来以后要等 run 返回，才能动图标：图标先没了，弹出来的东西就没人管，会留在屏幕上
-    func stop() { mind.set(); popup?.cancel(); stage?.interrupt() }
+    func stop() { mind.set(); popup?.cancel(); stage?.interrupt(); cover?.drop() }
     /// 关掉前等多久让它自己关：气泡要么立刻自己关、要么不会自关，只等 0.15 秒；普通面板等 0.45 秒。
     static func dismissWait(clicked: Bool, isPopover: Bool) -> Double { clicked ? (isPopover ? 0.15 : 0.45) : 0 }
     /// 关掉它。鼠标点了别处或那一条，多半的面板自己就在关了，等一等免得又点开；还开着才再点一下图标。

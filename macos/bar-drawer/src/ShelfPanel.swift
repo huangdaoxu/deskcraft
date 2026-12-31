@@ -329,13 +329,6 @@ final class ShelfPanel: NSPanel {
         if away >= stay() { onLeave() }
     }
 
-    /// 保险：选完菜单里的一项、收掉以后，偶尔还透明地挂在屏幕上，看不见，但会一直占着。原因没查明，再收一次
-    private func makeSureGone(_ gen: Int) {
-        guard generation == gen, dismissed, SystemBar.tags(of: [windowNumber]).contains(where: \.onScreen) else { return }
-        Trace.add("那一条收了却还在：可见 \(isVisible) 透明度 \(alphaValue) 接键盘 \(isKeyWindow)")
-        alphaValue = 0; orderFrontRegardless(); orderOut(nil); alphaValue = 1
-    }
-
     func dismiss() {
         guard !dismissed else { return }
         dismissed = true
@@ -345,7 +338,7 @@ final class ShelfPanel: NSPanel {
         ignoresMouseEvents = true
         let finish = { [weak self] in
             guard let self, self.generation == gen else { return }
-            self.orderOut(nil)
+            self.putAway()
             self.isCovered = false
             self.alphaValue = 1
             self.ignoresMouseEvents = false
@@ -353,7 +346,6 @@ final class ShelfPanel: NSPanel {
             self.ground = nil
             self.model = nil
             self.host.rootView = AnyView(EmptyView())
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.makeSureGone(gen) }
         }
         guard isVisible, !isCovered, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
             return finish()

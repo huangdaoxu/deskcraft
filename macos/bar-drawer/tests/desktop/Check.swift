@@ -45,6 +45,13 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
         /// Clips 点开的气泡
         func bubble() -> Window? { windows().first { $0.pid == process("lab.fake.clips") && $0.layer > 24 && $0.frame.height > 100 } }
 
+        /// 常驻的图标一个都不能少
+        func kept(_ when: String) {
+            let all = ["Chat", "Music"].map { name -> (name: String, pid: pid_t, frame: CGRect?) in let pid = process("lab.fake.\(name.lowercased())"); return (name, pid, pid == 0 ? nil : drawer.icon(pid)) }
+            let isFine = all.allSatisfy { $0.frame.map { $0.minX > 460 && abs($0.minY) < 40 } == true }
+            check("\(when)：常驻的图标都在，折栏也在", isFine && drawer.handle != nil, isFine ? "" : all.map { "\($0.name) 进程 \($0.pid) 位置 \($0.frame.map { "\($0)" } ?? "没有")" }.joined(separator: "；") + "；关着的 \(drawer.closedApps)；模式 \(drawer.mode)")
+        }
+
         func tour(_ mode: String) async {
             print("== \(mode)")
             let failedBefore = failed, traceBefore = drawer.trace.last
@@ -127,15 +134,16 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
             let hadFailed = failed
             calm("连点的时候，没有图标冒出来", since: start, strict: false)
             if failed > hadFailed { print("   （从 \(clock.formatted(.dateTime.hour().minute().second().secondFraction(.fractional(3)))) 开始连点）") }
+            kept("\(mode)，连点以后")
             // 有的 App 答应得很快，气泡过一秒才弹出来。这时用户早就点了别处，没人管的话它会一直留着
             func delay(_ seconds: Double?) { CFPreferencesSetAppValue("Delay" as CFString, seconds as CFNumber?, "lab.fake.clips" as CFString); CFPreferencesAppSynchronize("lab.fake.clips" as CFString) }
             delay(1.2); click(spot); _ = await wait(1) { drawer.row != nil }; await pause(1.5)
             if let clips = drawer.cell("Clips") {
                 click(clips); await pause(0.5); click(away)
                 let came = await wait(4) { bubble() != nil }, went = await wait(4) { bubble() == nil }; await pause(1)
-                check("\(mode)：气泡晚一秒才弹出来，用户已经点了别处：替他关掉", came != nil && went != nil && bubble() == nil && left().isEmpty, came == nil ? "没弹出来" : went.map { "弹出来 \(Int(($0 - came!) * 1000)) 毫秒后关了" } ?? "一直留着 \(bubble().map { "\($0.frame)" } ?? "")")
+                check("\(mode)：气泡晚一秒才弹出来，用户已经点了别处：替他关掉", came != nil && went != nil && bubble() == nil && left().isEmpty, came == nil ? "没弹出来" : went.map { "弹出来 \(Int(($0 - came!) * 1000)) 毫秒后关了" + (bubble().map { "，又冒出来在 \($0.frame)" } ?? "") + (left().isEmpty ? "" : "，留下 \(left())") } ?? "一直留着 \(bubble().map { "\($0.frame)" } ?? "")")
             }
-            delay(nil); move(away); await pause(1)
+            delay(nil); click(away); await pause(1); kept("\(mode)，晚来的气泡关掉以后")
         }
 
         move(away); await pause(1)
