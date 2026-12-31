@@ -1,0 +1,117 @@
+// 菜单栏上的折栏图标：图案、左键、右键菜单。
+import AppKit
+import Combine
+
+@MainActor final class Handle: NSObject {
+    private let engine: FoldEngine
+    // 宽度固定：换图案时它自己和两边的图标都不动
+    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private var watch: AnyCancellable?
+
+    init(engine: FoldEngine) {
+        self.engine = engine
+        super.init()
+        // 系统按这个名字记住用户按住 ⌘ 把它拖到了哪里
+        item.autosaveName = "bardrawer.handle"
+        // 让位让到一半程序死了，系统会记住「不显示」，所以每次启动都先放回来
+        item.isVisible = true
+        item.button?.target = self
+        item.button?.action = #selector(click)
+        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        item.button?.setAccessibilityCustomActions([NSAccessibilityCustomAction(name: "打开菜单", target: self, selector: #selector(openMenu))])
+        // objectWillChange 在改之前发，晚一拍再读
+        watch = engine.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.draw() }
+        Shelf.anchor = { [weak self] in self?.item.button?.window?.frame }
+        Shelf.changed = { [weak self] in self?.draw() }
+        Shelf.stepAside = { [weak self] in if self?.item.isVisible == $0 { self?.item.isVisible = !$0 } }
+        draw()
+    }
+
+    private func draw() {
+        // 后台在拍照：自己的图案不能变，不然会被当成多出来的图标
+        if engine.staged, !Shelf.isOpen { return }
+        item.button?.image = Self.image(folded: engine.isFolded && !Shelf.isOpen, problem: engine.phase != .ready)
+        item.button?.appearsDisabled = !engine.settings.enabled
+        let state = Self.state(of: engine)
+        item.button?.toolTip = "折栏：" + state
+        item.button?.setAccessibilityLabel("折栏，" + state)
+    }
+
+    /// 提示文字和旁白念的话
+    static func state(of engine: FoldEngine) -> String {
+        let a = engine.settings.arrangement
+        return switch engine.phase {
+        case .needsFile: "还没选开关文件，点一下去设置"
+        case .unknownFormat: "系统的名单格式变了，已经停手，图标照常显示"
+        case .ready:
+            if !engine.settings.enabled { "已暂停，图标照常显示" }
+            else if engine.canToggle() { engine.isFolded || engine.opensBelow ? "已收起，点一下拿出来" : "已展开，点一下收起" }
+            else if engine.canToggle(all: true) { "只有始终隐藏的图标，按住 ⌥ 点一下拿出来" }
+            else if a.fold.isEmpty && a.never.isEmpty { "还没有要收的图标，点一下去排列" }
+            else { "要收的图标现在都收不了，点一下看看原因" }
+        }
+    }
+
+    @objc private func click() {
+        let event = NSApp.currentEvent, keys = event?.modifierFlags ?? []
+        if keys.contains(.command) { return } // ⌘ 是在拖图标
+        if event?.type == .rightMouseUp || keys.contains(.control) { return openMenu() }
+        engine.primaryAction(all: keys.contains(.option))
+        draw()
+    }
+
+    @objc private func openMenu() {
+        item.menu = Self.menu(for: engine, target: self)
+        item.button?.performClick(nil)
+        item.menu = nil
+    }
+
+    static func menu(for engine: FoldEngine, target: Handle?) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        @discardableResult func add(_ title: String, _ action: Selector) -> NSMenuItem {
+            let entry = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+            entry.target = target
+            return entry
+        }
+        add(engine.isFolded ? "展开" : "收起", #selector(toggle)).isEnabled = engine.canToggle()
+        add("排列图标…", #selector(arrange))
+        add("折栏设置…", #selector(preferences))
+        menu.addItem(.separator())
+        add(engine.settings.enabled ? "暂停折栏" : "继续折栏", #selector(pause))
+        menu.addItem(.separator())
+        add("退出折栏（图标会全部放回）", #selector(quit))
+        return menu
+    }
+
+    @objc private func toggle() { engine.isFolded ? engine.primaryAction() : engine.fold() }
+    @objc private func arrange() { Windows.showSettings(engine, page: .arrange) }
+    @objc private func preferences() { Windows.showSettings(engine, page: .general) }
+    @objc private func pause() { engine.setEnabled(!engine.settings.enabled) }
+    @objc private func quit() { NSApp.terminate(nil) }
+
+    /// 一条栏加一个小三角：收起时三角朝下，展开时朝上。出问题时在空着的那个角加感叹号。
+    /// 模板图，系统按菜单栏深浅上色。
+    nonisolated static func image(folded: Bool, problem: Bool) -> NSImage {
+        let image = NSImage(size: NSSize(width: 18, height: 16), flipped: true) { _ in
+            NSColor.black.set()
+            let bar = NSBezierPath(roundedRect: NSRect(x: 2, y: folded ? 2 : 9.5, width: 14, height: 4.5), xRadius: 1.6, yRadius: 1.6)
+            bar.lineWidth = 1.3
+            bar.stroke()
+            let arrow = NSBezierPath()
+            arrow.move(to: NSPoint(x: 9, y: 8))
+            arrow.line(to: NSPoint(x: 16, y: 8))
+            arrow.line(to: NSPoint(x: 12.5, y: folded ? 12.2 : 3.8))
+            arrow.close()
+            arrow.fill()
+            if problem {
+                let top = folded ? 8.0 : 2.4 // 和三角上下对齐
+                NSBezierPath(roundedRect: NSRect(x: 3.8, y: top, width: 1.8, height: 3.4), xRadius: 0.9, yRadius: 0.9).fill()
+                NSBezierPath(ovalIn: NSRect(x: 3.7, y: top + 4, width: 2, height: 2)).fill()
+            }
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+}

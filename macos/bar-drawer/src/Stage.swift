@@ -1,0 +1,285 @@
+// 后台：把收起来的图标在背后放出来。下方那一条显示的是它们的实时画面；点了哪个，也是背后那个真的被点开。
+// 上面的菜单栏盖着一层画面（Curtain.swift），看不出变化。要「录屏」权限，没有就只显示 App 图标。
+import AppKit
+
+@MainActor final class Backstage {
+    /// 正在揭幕布的有几场。菜单栏还在动，下一场要等它
+    private static var closing = 0
+    /// 放不下、要别人让位才露得出来的，连着是哪块屏幕。记到退出为止，下次直接让
+    static var needsRoom: Set<String> = []
+    private let engine: FoldEngine, camera: Camera, screen: NSScreen
+    /// 拉上幕布那一刻的菜单栏
+    private let front: Runs
+    /// 台上没人时的样子。读不到图标的位置时，拿它比出多了哪一段
+    private var before: Runs
+    private var curtains: [Curtain], work: Task<Void, Never>?, watcher: NSObjectProtocol?
+    private var isClosed = false
+    /// 常驻的和折栏自己都让位了，台上只有一个。isEmpty：让位以后空着的样子也拍过了
+    private var isSolo = false, isEmpty = false
+    private let old: FoldEngine.Mode
+    private(set) var onStage: String?
+    /// 台上那个的位置和样子，真的露面了才有
+    private var place: ClosedRange<Double>?, look: Runs.Run?
+    /// 上一次剪之前看到的，用来知道菜单栏动没动
+    private var steady: (icons: [IconPresser.Icon], bar: Runs)?
+    /// 第几次换人。换一次要等好几回，等的时候用户可能又点了别的：先来的一发现号变了就停手，不然会抢着把自己的放上去
+    private var turn = 0
+    /// 正在换的别换了
+    func interrupt() { turn += 1 }
+    /// 没露出来是卡在哪，记下来排查用
+    private var why = ""
+
+    /// 拉上幕布。没有权限、截不到，或者期间收放过，就返回 nil。clicked：点在盖着的画面上的哪里，是不是右键。
+    static func open(_ engine: FoldEngine, on screen: NSScreen?, clicked: @escaping (NSPoint, Bool) -> Void) async -> Backstage? {
+        let old = engine.mode
+        await settled()
+        guard let screen, let camera = await Camera(screen), let (bar, runs) = await still(camera), let clock = runs.icons.last else { return nil }
+        var curtains = [Curtain(camera, bar, runs, on: screen, clicked: clicked)]
+        // 每块屏幕都有自己的菜单栏，图标进进出出时都看得见，全盖上
+        for other in NSScreen.screens where other != screen {
+            guard let c = await Camera(other), let bar = await c.bar() else { continue }
+            let runs = Runs(bar, scale: c.scale)
+            if !runs.list.isEmpty { curtains.append(Curtain(c, bar, runs, on: other, clicked: clicked)) }
+        }
+        for c in curtains { guard await c.refresh() else { return nil } }
+        guard engine.mode == old, !engine.staged else { return nil }
+        LookBook.shared.ink(dark: Runs.isDark(bar, clock, scale: camera.scale))
+        curtains.forEach { $0.show() }
+        engine.staged = true
+        return Backstage(engine, camera, screen, runs, curtains, old)
+    }
+    /// 等前面几场都揭完，最多两秒
+    static func settled() async {
+        let end = awakeTime() + 2
+        while closing > 0, awakeTime() < end { try? await Task.sleep(for: .milliseconds(30)) }
+    }
+    private init(_ engine: FoldEngine, _ camera: Camera, _ screen: NSScreen, _ front: Runs, _ curtains: [Curtain], _ old: FoldEngine.Mode) {
+        self.engine = engine; self.camera = camera; self.screen = screen; self.front = front; before = front; self.curtains = curtains; self.old = old
+        // 插拔显示器、换了分辨率：盖着的位置已经不对了
+        watcher = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.close() } }
+    }
+    /// 等菜单栏不动了再拍：连着两张位置一样才算，最多一秒。
+    private static func still(_ camera: Camera, while goOn: () -> Bool = { true }) async -> (CGImage, Runs)? {
+        var last: (CGImage, Runs)?, end = awakeTime() + 1
+        while goOn(), let bar = await camera.bar() {
+            let now = Runs(bar, scale: camera.scale)
+            if let last, now.isStill(since: last.1), !now.icons.isEmpty { return (bar, now) }
+            if last == nil { end = awakeTime() + 1 }
+            last = (bar, now)
+            if awakeTime() > end { break }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return last
+    }
+    /// 等菜单栏变回拉上幕布前的样子，最多一秒。别的图标正好也变了、对不上时，等它有一阵不动。
+    private static func restored(_ camera: Camera, _ front: Runs) async {
+        let end = awakeTime() + 1; var last: Runs?, same = 0
+        while awakeTime() < end, let bar = await camera.bar() {
+            let now = Runs(bar, scale: camera.scale)
+            if now.isStill(since: front) { return }
+            same = last.map(now.isStill) == true ? same + 1 : 0; last = now
+            if same >= 4 { return }
+            try? await Task.sleep(for: .milliseconds(30))
+        }
+    }
+    /// 菜单栏还是我摆成的样子：没收工，用户也没有另外收放
+    private var isMine: Bool { !isClosed && engine.mode == (isSolo ? .solo(onStage) : onStage.map { .one($0) } ?? old) }
+    private func canRead(_ id: String) -> Bool { engine.apps.first { $0.id == id }.map(engine.canPress) == true }
+    /// 空着的地方放不放得下它，左右各留八点。没见过它多宽，就当放得下，先试试
+    private func fits(_ id: String) -> Bool {
+        guard let width = LookBook.shared.looks[id]?.size.width else { return true }
+        return Double(width) + 16 <= front.room(notch: screen.auxiliaryTopRightArea.map { $0.minX - screen.frame.minX })
+    }
+
+    // MARK: 下方那一条
+    /// 把列着的重看一遍，再让最宽的留在台上，实时刷新。
+    func play(_ ids: [String]) { work?.cancel(); work = Task { [weak self] in await self?.run(ids) } }
+    private func run(_ ids: [String]) async {
+        let book = LookBook.shared
+        func width(_ id: String) -> Double { Double(book.looks[id]?.size.width ?? 0) }
+        // 最宽的先上，它多半是数字一直在变的那个，用户最想先看到
+        for id in ids.sorted(by: { width($0) > width($1) }) where book.isOld(id) {
+            let seen = await show(id)
+            // 等的时候那一条可能已经关了，或者用户点了别的，不能再动
+            if isClosed || Task.isCancelled { return }
+            if !seen { await missing(id) }
+        }
+        let star = ids.max { width($0) < width($1) }.flatMap { width($0) > 60 ? $0 : nil }
+        if let star, onStage != star { _ = await show(star) }
+        if !isClosed, !Task.isCancelled { await stay(star) }
+    }
+    /// 台上这个一直留着：每秒刷新一次它的画面。
+    private func stay(_ id: String?) async {
+        while let id, !isClosed, !Task.isCancelled {
+            if isMine, onStage == id, let picture = await cut(id), !isClosed, !Task.isCancelled { LookBook.shared.set(id, picture, scale: camera.scale, save: false) }
+            try? await Task.sleep(for: .seconds(1))
+        }
+    }
+    /// 用户点了它：别的先别拍了，让它上台，返回真图标。之后它一直留在台上。
+    func serve(_ id: String) async -> [IconPresser.Icon]? {
+        work?.cancel()
+        let icons = await expose(id, still: false)
+        if icons != nil, isMine, onStage == id { work = Task { [weak self] in await self?.stay(id) } }
+        return icons
+    }
+    /// 把屏幕上这一块现在的样子盖在上面，底下怎么弹都看不见。area 以主屏左上角为原点，下同。用完要 drop()。
+    func cover(_ area: CGRect) async -> Cover? { await camera.patch(area.offsetBy(dx: -corner.x, dy: -corner.y)).map { Cover($0, area) { Shelf.close() } } }
+    func photo(of window: BarWindow) async -> MenuPhoto? { await camera.window(window.id).map { MenuPhoto($0, corner: window.frame.origin, scale: camera.scale) } }
+    private var corner: CGPoint { CGDisplayBounds(screen.displayID).origin }
+    /// 点真图标时让鼠标穿过幕布
+    func letThrough(_ on: Bool) { curtains.forEach { $0.letsThrough = on } }
+
+    /// 没有权限替用户点时：让它上台，返回真图标正中间的位置（CGEvent 那套坐标）。
+    func bring(_ id: String) async -> CGPoint? {
+        work?.cancel()
+        guard await expose(id) != nil, let place else { return nil }
+        return CGPoint(x: corner.x + (place.lowerBound + place.upperBound) / 2, y: corner.y + screen.menuBarHeight / 2)
+    }
+
+    // MARK: 排列页
+    /// 一个个单独拍。返回拍过的；中途被打断，剩下的下次再拍。
+    func portraits(_ ids: [String], _ progress: (Int) -> Void) async -> [String] {
+        var done: [String] = []
+        for id in ids.sorted(by: { a, _ in engine.settings.arrangement.zone(of: a) != .keep }) {
+            // 菜单栏正展开着：要拍的已经在上面了，全收起来才看得出多了谁
+            if old != .folded { turn += 1; guard await clear(turn) else { break } }
+            let seen = await show(id)
+            guard isMine else { break }
+            if !seen { await missing(id) }
+            done.append(id); progress(done.count)
+        }
+        return done
+    }
+
+    /// 放出来也没看到。开关明明开着，它自己也说没有图标，那就是真没有
+    private func missing(_ id: String) async { let sure = canRead(id) ? await icons(id)?.isEmpty == true : false; LookBook.shared.missing(id, sure: sure) }
+
+    // MARK: 上台
+    /// 让这一个上台，拍下来。没有图标可拍是 false。
+    private func show(_ id: String) async -> Bool { isClosed ? false : await expose(id) != nil }
+    /// 让它真的露出来，返回真图标，从左到右（没有权限读的是空的）。放不下，就请常驻的和折栏自己先让位；还露不出来是 nil。
+    /// still：等淡入淡出完，拍一张清楚的。用户等着点开时不用等。
+    private func expose(_ id: String, still: Bool = true) async -> [IconPresser.Icon]? {
+        guard isMine, !Task.isCancelled else { return nil }
+        if onStage == id, look != nil { return await icons(id) } // 已经在台上
+        let key = "\(screen.displayID)/\(id)", alone = isSolo || Self.needsRoom.contains(key) || !fits(id) || engine.settings.arrangement.zone(of: id) == .keep
+        turn += 1
+        let start = awakeTime(), mine = turn
+        for room in alone ? [true] : [false, true] {
+            if room { guard await clear(mine) else { return nil } }
+            // 上一个可能还没拍成就被打断了，所以它以前的样子也拿来认
+            let prior = onStage == id ? [] : [look, onStage.flatMap { LookBook.shared.faces[$0] }].compactMap { $0 }
+            onStage = id; isSolo = room; place = nil; look = nil; steady = nil
+            if room { engine.solo(id) } else { engine.reveal(id) }
+            if let icons = await appear(id, mine, within: room ? 1 : 0.5, still: still, after: prior) { if room { Self.needsRoom.insert(key) }; Trace.add("\(id) 露出来了\(room ? "，别人都让了位" : "")，\(Trace.ms(start))，\(icons.count) 个图标"); return icons }
+            Trace.add("\(id) \(room ? "让了位也" : "")没露出来，\(Trace.ms(start))：\(why)")
+            guard mine == turn, isMine, onStage == id, !Task.isCancelled else { return nil }
+            // 上回让了位也没有的，这次它自己也说没有，就不折腾了
+            if LookBook.shared.blank[id] != nil, await icons(id)?.isEmpty != false { return nil }
+        }
+        return nil
+    }
+    /// 常驻的和折栏自己都让位，拍一张空的，好认出后来多了谁。
+    private func clear(_ mine: Int) async -> Bool {
+        if isEmpty { return true }
+        onStage = nil; place = nil; look = nil; steady = nil; isSolo = true
+        Shelf.stepAside(true); engine.solo(nil)
+        try? await Task.sleep(for: .milliseconds(150)) // 开关拨了，图标要过一会儿才动
+        guard mine == turn, isMine, let (_, now) = await Self.still(camera, while: { mine == turn }), mine == turn, isMine, onStage == nil, !Task.isCancelled else { return false }
+        before = now; isEmpty = true; return true
+    }
+    /// 它自己报的图标，不管真露着还是藏着
+    private func icons(_ id: String) async -> [IconPresser.Icon]? {
+        let pids = (engine.processes[id] ?? []).map(\.pid), icons = canRead(id) ? await inBackground { IconPresser.icons(pids) } : []
+        return isMine && onStage == id && !Task.isCancelled ? icons : nil
+    }
+    private func spans(_ icons: [IconPresser.Icon]) -> [ClosedRange<Double>] { icons.map { ($0.frame.minX - corner.x)...($0.frame.maxX - corner.x) } }
+
+    /// 等它真的露面，拍下来。藏着的图标也会报一个旧位置，光问它自己不作数：要画面上真的多出来一个，而且就在它报的地方。
+    /// 真机上最慢 150 毫秒就回来，淡入还要一会儿。prior：上一个的样子，换人后头一会儿画面上还是它。
+    private func appear(_ id: String, _ mine: Int, within seconds: Double, still: Bool, after prior: [Runs.Run]) async -> [IconPresser.Icon]? {
+        var end = awakeTime() + seconds, last: Runs.Run?
+        why = "被打断"
+        while awakeTime() < end {
+            try? await Task.sleep(for: .milliseconds(20))
+            guard let icons = await icons(id) else { return nil }
+            let bar = await camera.bar()
+            guard mine == turn, isMine, onStage == id, !Task.isCancelled else { return nil }
+            guard let bar else { continue }
+            let now = Runs(bar, scale: camera.scale)
+            guard let seen = Runs.added(before: before, after: now), let run = now.run(in: seen), !prior.contains(where: run.looksLike) else { why = "画面上没多东西"; last = nil; continue }
+            if last == nil { end = max(end, awakeTime() + 0.7) } // 已经露头了，多等一会儿让它站稳
+            let isStill = last.map { abs($0.start - run.start) < 1 && abs($0.end - run.end) < 1 && $0.difference(run) < 0.03 } ?? false, middle = (run.start + run.end) / 2
+            last = run
+            if still, !isStill { why = "还在动"; continue }
+            // 它报的位置和画面对上了，马上就算；对不上的等画面站稳。报的位置会慢一拍
+            let all = spans(icons), near = all + (all.count > 1 ? [all[0].lowerBound...all[all.count - 1].upperBound] : [])
+            guard near.contains(where: { abs(($0.lowerBound + $0.upperBound) / 2 - middle) < 6 }) || isStill && (all.isEmpty ? still || !canRead(id) : all.contains { $0.overlaps(seen) }) else { why = "多出来的在 \(Int(seen.lowerBound))–\(Int(seen.upperBound))，它说在 \(all.map { "\(Int($0.lowerBound))–\(Int($0.upperBound))" })"; continue }
+            let place = now.span(of: all) ?? seen
+            if still, await !isClear(place) { why = "被系统的图标压着"; continue }
+            self.place = place; look = run
+            if still, let picture = crop(bar, place) { LookBook.shared.set(id, picture, scale: camera.scale, save: true) }
+            return icons
+        }
+        return nil
+    }
+    /// 剪下台上那个现在的样子。要等菜单栏不动了再剪：刚换过人时，它自己在淡入，系统的图标（比如蓝色的「系统与App保护覆盖」）
+    /// 也在滑去新位置，会从它身上经过，那时剪就把别人剪进来了。和上一秒一样就不用再等一张。
+    private func cut(_ id: String) async -> CGImage? {
+        let end = awakeTime() + 0.9
+        while look != nil, awakeTime() < end, let icons = await icons(id), let bar = await camera.bar(), isMine, onStage == id, !Task.isCancelled {
+            let now = Runs(bar, scale: camera.scale), last = steady
+            steady = (icons, now)
+            guard let last, last.icons == icons, now.isStill(since: last.bar) else { try? await Task.sleep(for: .milliseconds(40)); continue }
+            guard let place = now.span(of: spans(icons)) ?? (icons.isEmpty ? Runs.added(before: before, after: now) : nil), await isClear(place) else { return nil }
+            self.place = place; look = now.run(in: place) ?? look; return crop(bar, place)
+        }
+        return nil
+    }
+    /// 系统自己的图标没有压在这一段上。读不到就当没有
+    private func isClear(_ place: ClosedRange<Double>) async -> Bool {
+        let others = BarReader.allowed ? await inBackground { BarReader.system() } : []
+        return !Self.isCovered(place, by: others.map { $0.offsetBy(dx: -corner.x, dy: -corner.y) })
+    }
+    /// place 左右各带了四点空白，挨着的不算。others 以这块屏幕的左上角为原点
+    static func isCovered(_ place: ClosedRange<Double>, by others: [CGRect]) -> Bool {
+        others.contains { abs($0.midY) < 40 && min($0.maxX, place.upperBound - 4) - max($0.minX, place.lowerBound + 4) > 2 }
+    }
+    private func crop(_ bar: CGImage, _ place: ClosedRange<Double>) -> CGImage? {
+        let s = camera.scale
+        return bar.cropping(to: CGRect(x: (place.lowerBound * s).rounded(), y: 0, width: ((place.upperBound - place.lowerBound) * s).rounded(), height: CGFloat(bar.height)))
+    }
+
+    // MARK: 收工
+    private func finish() {
+        isClosed = true; work?.cancel(); work = nil; engine.staged = false
+        if let watcher { NotificationCenter.default.removeObserver(watcher) }; watcher = nil
+    }
+    /// 先把图标收回去，等菜单栏恢复原样再揭开幕布，最后做 then。
+    func close(then: @escaping () -> Void = {}) {
+        guard !isClosed else { return then() }
+        let mine = isMine; finish()
+        let curtains = curtains; self.curtains = []
+        // 只收自己放出来的。用户已经点开了别的，就别动
+        if mine, engine.mode != old { engine.back(to: old) }
+        if isSolo { Shelf.stepAside(false) }
+        Self.closing += 1
+        let start = awakeTime()
+        var isLifted = false
+        func lift(_ note: String) {
+            guard !isLifted else { return }
+            isLifted = true; curtains.forEach { $0.drop() }; Self.closing -= 1; Trace.add("揭开幕布，\(note)，\(Trace.ms(start))"); Shelf.changed(); then()
+        }
+        Task { [camera, front] in await Self.restored(camera, front); lift("菜单栏恢复了") }
+        // 屏幕睡了之类，截图可能一直没有回音。幕布不能留在那里，到点一定撤
+        Task { try? await Task.sleep(for: .seconds(2)); lift("没等到恢复") }
+    }
+    /// 台上那个的面板还开着，不能收：揭开幕布，把它留在菜单栏上，等面板关了由引擎来收。panels 是开着的面板。
+    func leave(_ panels: Set<Int>) {
+        guard !isClosed else { return }
+        finish()
+        if isSolo { Shelf.stepAside(false); if let onStage { engine.reveal(onStage) } }
+        engine.baseline.subtract(panels); engine.used = !panels.isEmpty
+        curtains.forEach { $0.drop() }; curtains = []
+    }
+}
