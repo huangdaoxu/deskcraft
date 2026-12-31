@@ -14,7 +14,7 @@ Too many menu bar icons? Fold them into BarDrawer. Click its icon and the folded
 
 Bartender is paid and closed source. When something breaks, all you can do is wait for an update.
 
-BarDrawer works differently. In System Settings → Menu Bar, macOS already has an "Allow in the Menu Bar" switch for every app, and BarDrawer simply flips those switches for you. It uses no private APIs and changes nothing else in the system, so macOS upgrades are less likely to break it. The whole thing is about 5,000 lines of Swift, small enough to read and to change.
+BarDrawer works differently. In System Settings → Menu Bar, macOS already has an "Allow in the Menu Bar" switch for every app, and BarDrawer simply flips those switches for you. It uses no private APIs and changes nothing else in the system, so macOS upgrades are less likely to break it. The whole thing is under 7,000 lines of Swift, small enough to read and to change.
 
 ## What it does
 
@@ -111,7 +111,7 @@ bar-drawer/
 └── DESIGN.zh-CN.md      # Why it works this way, and pitfalls we hit (Chinese)
 ```
 
-Tests: `tests/run.sh` (folding logic), `tests/ui.sh` (interface), `tests/app_test.sh` (launch, quit, recovery after a crash) and `tests/lang.sh` (both languages in step). GitHub runs all of them on every change.
+Tests: `tests/run.sh` (folding logic), `tests/ui.sh` (interface), `tests/app_test.sh` (launch, quit, recovery after a crash) and `tests/lang.sh` (both languages in step). `tests/desktop/run.sh` clicks through the real thing with a real pointer and checks every frame of the menu bar. It changes system permissions, so it only runs on GitHub's machines. GitHub runs all of them on every change.
 
 ## License
 
