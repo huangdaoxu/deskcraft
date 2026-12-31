@@ -22,7 +22,7 @@ DeskCraft 是一个个人开源工具库，专门解决日常桌面系统中的�
 
 | 工具 | 简介 | 技术栈 | 文档 |
 | :--- | :--- | :--- | :--- |
-| **[折栏 BarDrawer](./macos/bar-drawer/)** | Fuck Bartender，这就是开源版的 Bartender。把菜单栏图标收到一个图标后面，点一下排成一条，点哪个就在下面打开它的菜单或面板，和平时一样用。只拨 macOS 自带的开关，不用私有接口；零联网，约 1.5 MB。[下载](https://github.com/huangdaoxu/deskcraft/releases?q=BarDrawer) | Swift · SwiftUI · ScreenCaptureKit | [简体中文](./macos/bar-drawer/README.zh-CN.md) · [English](./macos/bar-drawer/README.md) |
+| **[折栏 BarDrawer](./macos/bar-drawer/)** | Fuck Bartender，这就是开源版的 Bartender。把菜单栏图标收到一个图标后面，点一下排成一条，点哪个就在下面打开它的菜单或面板，和平时一样用。只拨 macOS 自带的开关，不用私有接口；零联网，不到 2 MB。[下载](https://github.com/huangdaoxu/deskcraft/releases?q=BarDrawer) | Swift · SwiftUI · ScreenCaptureKit | [简体中文](./macos/bar-drawer/README.zh-CN.md) · [English](./macos/bar-drawer/README.md) |
 | **[MouseScroll](./macos/mouse-scroll/)** | 独立反转外接鼠标滚轮方向，完全不影响 MacBook 触控板。自带原生 SwiftUI 设置页面、顶部菜单栏图标、实时设备识别栏及命令行控制；零联网、编译产物仅 ~500 KB。 | Swift · SwiftUI · CoreGraphics | [简体中文](./macos/mouse-scroll/README.zh-CN.md) · [English](./macos/mouse-scroll/README.md) |
 
 ### Windows 工具（`windows/`）

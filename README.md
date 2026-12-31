@@ -22,7 +22,7 @@ DeskCraft is a public monorepo of small, focused desktop utilities built to solv
 
 | Tool | Description | Stack | Docs |
 | :--- | :--- | :--- | :--- |
-| **[BarDrawer](./macos/bar-drawer/)** | Fuck Bartender: this is the open-source Bartender. Folds menu bar icons behind one icon and drops them down in a row, where each one opens its menu or panel as usual. Uses macOS's own switches, no private APIs. Zero networking, ~1.5 MB. [Download](https://github.com/huangdaoxu/deskcraft/releases?q=BarDrawer) | Swift · SwiftUI · ScreenCaptureKit | [English](./macos/bar-drawer/README.md) · [简体中文](./macos/bar-drawer/README.zh-CN.md) |
+| **[BarDrawer](./macos/bar-drawer/)** | Fuck Bartender: this is the open-source Bartender. Folds menu bar icons behind one icon and drops them down in a row, where each one opens its menu or panel as usual. Uses macOS's own switches, no private APIs. Zero networking, under 2 MB. [Download](https://github.com/huangdaoxu/deskcraft/releases?q=BarDrawer) | Swift · SwiftUI · ScreenCaptureKit | [English](./macos/bar-drawer/README.md) · [简体中文](./macos/bar-drawer/README.zh-CN.md) |
 | **[MouseScroll](./macos/mouse-scroll/)** | Reverse external mouse scroll wheel direction independently without affecting the MacBook trackpad. Native SwiftUI settings UI, menu bar icon, live device monitor, and CLI control. Zero networking, ~500 KB compiled app. | Swift · SwiftUI · CoreGraphics | [English](./macos/mouse-scroll/README.md) · [简体中文](./macos/mouse-scroll/README.zh-CN.md) |
 
 ### Windows (`windows/`)
