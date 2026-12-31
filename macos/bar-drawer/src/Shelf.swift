@@ -45,6 +45,7 @@ import SwiftUI
         }
     }
     static func open(_ engine: FoldEngine, all: Bool = false, byKey: Bool = false) {
+        waiting?.set() // 又打开了，前面等着替他点的那一下不算了
         if panel != nil, stage != nil {
             let mark = turn + 1
             return close { if turn == mark { open(engine, all: all, byKey: byKey) } }
@@ -156,10 +157,20 @@ import SwiftUI
             panel?.dismiss(); panel = nil; changed(); engine.use(app, right: right, at: spot)
         }
     }
+    /// 正等着替用户补点的那一下。设上就是不用点了：等的时候他又点了别处
+    private static var waiting: Flag?
     /// 点了盖在菜单栏上的画面：先收掉。点的是别的图标，等菜单栏恢复了再替用户点下去。
     private static func clickedAbove(_ engine: FoldEngine, _ point: NSPoint, right: Bool) {
-        let there = point.flipped, onHandle = (panel?.anchor ?? anchor())?.contains(point) == true
-        func again() { if BarReader.allowed { Task { Trace.add("替用户点菜单栏 \(await inBackground { IconPresser.clickBar(at: there, right: right) })") } } }
+        waiting?.set()
+        let there = point.flipped, onHandle = (panel?.anchor ?? anchor())?.contains(point) == true, movedOn = Flag()
+        waiting = onHandle ? nil : movedOn
+        let monitor = onHandle ? nil : NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { if !IconPresser.isMine($0) { movedOn.set() } }
+        func again() {
+            Task {
+                if BarReader.allowed, !movedOn.isSet { Trace.add("替用户点菜单栏 \(await inBackground { IconPresser.clickBar(at: there, right: right, unless: movedOn) })") }
+                if let monitor { NSEvent.removeMonitor(monitor) }
+            }
+        }
         if panel != nil {
             close(then: onHandle ? {} : again)
             // 用户等着点别的图标：收着的一淡完就揭，不再核对画面，免得让他多等
@@ -227,7 +238,7 @@ import SwiftUI
         self.numbers = numbers
         // 建好那一条之前就填上最近 5 次见过的最大宽度，一出来就是最终大小，不再二次撑宽
         let book = LookBook.shared
-        widths = Dictionary((extra + fold).compactMap { app in book.width(of: app.id).map { (app.id, $0) } }, uniquingKeysWith: max)
+        widths = Dictionary((extra + fold).compactMap { app in book.room(for: app.id).map { (app.id, $0) } }, uniquingKeysWith: max)
     }
 
     func cellWidth(_ id: String) -> CGFloat { CGFloat(widths[id] ?? 28) + 8 }

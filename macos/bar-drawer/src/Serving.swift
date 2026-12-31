@@ -2,7 +2,6 @@
 // 弹的是系统菜单，就照着弹一个一样的（RealMenu.swift）。
 import AppKit
 import ApplicationServices
-import Synchronization
 
 extension NSPoint {
     /// 窗口列表和 AX 以主屏左上角为原点，AppKit 以左下角为原点。来回换都是它
@@ -46,13 +45,6 @@ struct Layout: Sendable {
     func reach(_ width: CGFloat = 480, _ height: CGFloat = 4000) -> CGRect {
         CGRect(x: icon.midX - width, y: screen.minY + barHeight, width: width * 2, height: height).intersection(screen).integral
     }
-}
-
-/// 用户改主意了。界面上设，后台线程看
-final class ChangedMind: Sendable {
-    private let flag = Atomic(false)
-    var isSet: Bool { flag.load(ordering: .relaxed) }
-    func set() { flag.store(true, ordering: .relaxed) }
 }
 
 /// 点真图标，看它弹出了什么。都在后台线程调用。
@@ -104,7 +96,11 @@ enum PanelOpener {
         }
     }
 
-    static func open(_ icon: IconPresser.Icon, right: Bool, _ pids: Set<pid_t>, _ layout: Layout, _ mind: ChangedMind) -> Result {
+    /// 点了以后最多等多久。用户改了主意，那一下点击可能让它刚开就自己关了，等不到的，但也不能不等：慢半拍弹出来就没人管了。
+    /// 它连话都没回，就是还在忙着弹（头一次弹气泡要一秒多），一定要等到，再替它关
+    static func patience(answered: Bool, changedMind: Bool) -> Double { !answered ? 2.5 : changedMind ? 0.6 : 1.5 }
+
+    static func open(_ icon: IconPresser.Icon, right: Bool, _ pids: Set<pid_t>, _ layout: Layout, _ mind: Flag, through: @escaping @Sendable (Bool) -> Void) -> Result {
         if mind.isSet { return .nothing }
         let start = awakeTime()
         func list() -> [BarWindow] { BarWindow.onScreen().filter { pids.contains($0.pid) && $0.isVisible } }
@@ -123,10 +119,10 @@ enum PanelOpener {
             }
             return panel.map { .panel(Panel(id: $0.id, natural: f, placed: placed, window: moved ? w : nil, isPopover: isPopover, isTucked: tucked)) } ?? .nothing
         }
-        Thread { IconPresser.click(icon, right: right) }.start()
+        let answered = Flag()
+        Thread { if IconPresser.click(icon, right: right, through: through) { answered.set() } }.start()
         var seen: BarWindow?, seenAt = 0.0
-        // 改主意的那一下点击，可能让它刚开就自己关了，等不到的。但也不能不等：它要是慢半拍才弹出来，就没人管了
-        while awakeTime() - start < (mind.isSet ? 0.6 : 1.5) {
+        while awakeTime() - start < patience(answered: answered.isSet, changedMind: mind.isSet) {
             for w in pids.flatMap(windows) where !old.contains(w) {
                 guard let f = BarReader.frame(w.element), layout.hangs(f) else { continue }
                 return place(w, natural: f, isPopover: false)
@@ -216,7 +212,7 @@ enum PanelOpener {
     /// 点开之前就在的窗口
     private var before: Set<Int> = []
     private var icon: IconPresser.Icon?, panel: PanelOpener.Panel?, popup: MenuPopup?
-    private let mind = ChangedMind()
+    private let mind = Flag()
     /// 没有幕布，图标是自己放回菜单栏的
     private var isOut = false
     private var isOver: Bool { mind.isSet }
@@ -250,9 +246,9 @@ enum PanelOpener {
         // 面板会先在真图标底下露面，挪好之前先挡住
         let cover = await active?.cover(layout.reach()); defer { cover?.drop() }
         guard !isOver else { return .done } // 截图的工夫，用户可能已经点了别处
-        active?.letThrough(true) // 不认「按一下」的图标要真的点，鼠标得穿过盖着的画面
-        let result = await inBackground { PanelOpener.open(icon, right: right, pids, layout, mind) }
-        active?.letThrough(false); Trace.add("\(id) 点开了：\(result)")
+        let through = Backstage.through(active)
+        let result = await inBackground { PanelOpener.open(icon, right: right, pids, layout, mind, through: through) }
+        Trace.add("\(id) 点开了：\(result)")
         switch result {
         case .window: return .done
         case .nothing: return await inBackground { SystemBar.isAway(at: spot) } && !isOver ? .unreachable : .done

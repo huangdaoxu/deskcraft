@@ -116,7 +116,8 @@ import os
             guard await isResting() else { return nil }
             guard await differs(places) else { return false }
             guard await isResting() else { return nil }
-            try? await Task.sleep(for: .milliseconds(Int(max(5, 60 * pace))))
+            // 被取消了就等不满这一会儿，第二次看到的还是刚才那一帧，不作数
+            do { try await Task.sleep(for: .milliseconds(Int(max(5, 60 * pace)))) } catch { return nil }
         }
         return true
     }
@@ -278,16 +279,17 @@ extension Backstage {
         var isRushed = false
         func once(_ note: String) { if closing.removeValue(forKey: number) != nil { lift(note) } }
         closing[number] = { isRushed = true }
+        // 屏幕睡了之类，截图可能一直没有回音。幕布不能留在那里，到点一定撤
+        let latest = Task {
+            try? await Task.sleep(for: .seconds(2))
+            once("没等到恢复") // 日志
+        }
         Task {
             // 先等它该淡完，再看恢复没有。刚拨完开关时，截图里它会先没了，几十毫秒后又冒出来慢慢淡，早看的不作数
             try? await Task.sleep(for: .seconds(max(0, soonest - awakeTime())))
             await restored(rig.bar, scale: rig.scale, front) { isRushed }
             once(isRushed ? "用户点了菜单栏" : "菜单栏恢复了") // 日志
-        }
-        // 屏幕睡了之类，截图可能一直没有回音。幕布不能留在那里，到点一定撤
-        Task {
-            try? await Task.sleep(for: .seconds(2))
-            once("没等到恢复") // 日志
+            latest.cancel()
         }
     }
 

@@ -111,7 +111,11 @@ struct Drawer {
         return nil
     }
     /// 收着几个
-    var closed: Int { (status["closed"] as? [String])?.count ?? -1 }
+    var closed: Int { closedApps.count }
+    /// 收着的 App 列表
+    var closedApps: [String] { status["closed"] as? [String] ?? [] }
+    /// 当前模式（folded / unfolded / one(...)）
+    var mode: String { status["mode"] as? String ?? "" }
     /// 它自己记的日志，每行开头是时刻
     var trace: [String] { status["trace"] as? [String] ?? [] }
     /// 诊断信息，问命令行

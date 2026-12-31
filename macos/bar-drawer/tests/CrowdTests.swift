@@ -51,6 +51,8 @@ import AppKit
     @MainActor final class Scene {
         let world: FakeBar, engine: FoldEngine, book = LookBook()
         var stepped = false, away: @MainActor () async -> Bool = { false }
+        /// 这几个进程一直不答话
+        var slow: Set<pid_t> = []
         /// 眼前的样子、幕布上画的、菜单栏在不在原位。只有查「盖没盖住」的测试要填
         var view: @MainActor () -> CGImage? = { nil }, cover: CGImage?, isResting: @MainActor () -> Bool = { true }
         var draw: @MainActor (Scene) -> (image: CGImage?, frames: [String: CGRect]) = { s in let b = bar(s.out, handle: !s.stepped); return (b.image, b.frames) }
@@ -68,7 +70,7 @@ import AppKit
                 scale: 1, displayID: display, notch: notch, corner: .zero, barHeight: 33,
                 bar: { [self] in draw(self).image },
                 view: { [self] in view() }, covering: { [self] in cover.map { ($0, CGRect(x: 0, y: 0, width: $0.width, height: $0.height)) } },
-                icons: { [self] pids in let f = draw(self).frames; return pids.compactMap { ids[$0] }.compactMap { f[$0] }.map { IconPresser.Icon(item: AXItem(element: AXUIElementCreateSystemWide()), frame: $0) } },
+                icons: { [self] pids in if !slow.isDisjoint(with: pids) { try? await Task.sleep(for: .milliseconds(200)) }; let f = draw(self).frames; return pids.compactMap { ids[$0] }.compactMap { f[$0] }.map { IconPresser.Icon(item: AXItem(element: AXUIElementCreateSystemWide()), frame: $0) } },
                 systemIcons: { [] }, isAway: { [self] in await away() }, isResting: { [self] in isResting() }, dropCurtains: {}, stepAside: { [self] in stepped = $0 }, changed: {}, pace: pace
             )
             return Backstage.start(engine, rig: rig, book: book, front: Runs(draw(self).image!, scale: 1), old: .folded)
@@ -136,18 +138,23 @@ import AppKit
         var twins = looks; twins[vpn] = Look(width: 118, seed: 0b000111000, rgb: (1, 1, 0))
         let wide = bar([vpn], looks: twins), wideRun = Runs(wide.image, scale: 1).run(in: span(wide.frames[vpn]!))!
         check("两个都很宽：更像没报位置的那个，就不让别人冒领", match(wide, [stats: wide.frames[vpn]!], faces: [stats: face(stats), vpn: wideRun], silent: true, before: nobody).isEmpty)
+        twins[vpn] = Look(width: 119, seed: looks[stats]!.seed, rgb: (1, 1, 0)) // 花纹一样，只窄一点，大致也像 stats
+        let near = bar([vpn], looks: twins), nearRun = Runs(near.image, scale: 1).run(in: span(near.frames[vpn]!))!
+        check("两个很宽的几乎一模一样：谁最像算谁（和 stats 差 \(String(format: "%.3f", nearRun.difference(face(stats))))）", nearRun.looksLike(face(stats)) && match(near, [stats: near.frames[vpn]!], faces: [stats: face(stats), vpn: nearRun], silent: true, before: nobody).isEmpty)
         check("很宽的数字变了：没有别人这么宽，照样认", match(bar([stats], looks: { var l = looks; l[stats]!.seed = 0b101110111; return l }()), [stats: bar([stats]).frames[stats]!], faces: [stats: face(stats), chat: face(chat)], silent: true, before: nobody) == [stats])
 
         // 5. 点了批里的一个，它右边的刚走，它已经挪了
         do {
-            let s = Scene("moved", fold: [chat, stats, mail]); var isGone = false
-            s.draw = { s in let b = bar(s.out.filter { !(isGone && $0 == stats) }, handle: !s.stepped); return (b.image, b.frames) }
+            let s = Scene("moved", fold: [mail, vpn, chat]); var isGone = false // 没有很宽的，拍完以后这一批一直留在台上
+            s.draw = { s in let b = bar(s.out.filter { !(isGone && $0 == chat) }, handle: !s.stepped); return (b.image, b.frames) }
             let stage = s.stage(82, pace: 0.5)
-            stage.play([chat, stats, mail])
-            let ready = await soon(300) { stage.crowd.icons[mail]?.isEmpty == false }, before = stage.crowd.icons[mail]?.first?.frame
-            isGone = true; let start = awakeTime()
-            let got = await stage.serve(mail)?.first?.frame, waited = awakeTime() - start
-            check("点的时候它已经挪了：给的是现在的位置，不是拍照时的，也不用等很久（\(Int(waited * 1000)) 毫秒）", ready && got != nil && got != before && got == s.draw(s).frames[mail] && waited < 0.2)
+            stage.play([mail, vpn, chat])
+            let ready = await soon(300) { [mail, vpn, chat].allSatisfy { s.book.looks[$0] != nil && stage.crowd.icons[$0]?.isEmpty == false } }
+            let writes = s.engine.writes, atOnce = await stage.serve(vpn)?.first?.frame, stayed = s.engine.writes == writes
+            check("拍完留在台上的，点了马上给，不用再拨开关", ready && stayed && atOnce == s.draw(s).frames[vpn])
+            let before = stage.crowd.icons[mail]?.first?.frame; isGone = true
+            let start = awakeTime(), got = await stage.serve(mail)?.first?.frame, waited = awakeTime() - start
+            check("点的时候它已经挪了：给的是现在的位置，不是拍照时的，也不用等很久（\(Int(waited * 1000)) 毫秒）", got != nil && got != before && got == s.draw(s).frames[mail] && waited < 0.2)
             stage.close(immediately: true); s.engine.stop()
         }
 
@@ -164,19 +171,22 @@ import AppKit
         let steady = Backstage.checkSteady(pushed.image, scale: 1, before: old, icons: [span(pushed.frames[vpn]!)], lastBar: Runs(pushed.image, scale: 1), sameIcons: true)
         check("实时刷新：站在它位置上的是常驻的，不剪", steady.place == nil)
 
-        // 7. 常驻的正好在这时变了样子，藏着的那个报的老地方就在它身上
-        do {
-            let s = Scene("meter", fold: [chat, mail])
+        // 7. 常驻的正好在这时变了样子，藏着的那个报的老地方就在它身上。常驻的答得慢，也不能当没事
+        for isSlow in [false, true] {
+            let s = Scene("meter-\(isSlow)", fold: [chat, mail]); var stage: Backstage!, isOffered = false
+            if isSlow { s.slow = [103] }
             s.draw = { s in
+                if stage?.crowd.icons[mail] != nil { isOffered = true }
                 var l = looks; if s.isCrowd { l[vpn]!.seed = 0b011010111 }
                 var b = bar(s.out.filter { !(s.isCrowd && $0 == mail) }, handle: !s.stepped, looks: l) // 一批放出来时，mail 放不下
                 if s.isCrowd { b.frames[mail] = b.frames[vpn] }
                 return (b.image, b.frames)
             }
-            let stage = s.stage(83)
+            stage = s.stage(isSlow ? 93 : 83)
             stage.play([chat, mail])
             let done = await soon(1000) { s.book.looks[chat] != nil && s.book.looks[mail] != nil }
             check("常驻的正好变了样子：不会被当成别人存下来（mail 那格里有 \(who(s.book.looks[mail]).sorted())）", done && who(s.book.looks[mail]) == [mail] && who(s.book.looks[chat]) == [chat])
+            check("常驻的站在它报的老地方：那个位置不拿出来给人点", done && !isOffered)
             stage.close(immediately: true); s.engine.stop()
         }
 
@@ -256,6 +266,51 @@ import AppKit
             let start = awakeTime(), second = await stage.serve(mail), waited = awakeTime() - start
             check("菜单栏滑回来以后接着点另一个：马上打开，不重拍（\(Int(waited * 1000)) 毫秒）", first?.isEmpty == false && second?.first?.frame == s.draw(s).frames[mail] && s.engine.mode == .solo(mail) && !modes.contains(.solo(nil)) && waited < 0.15)
             stage.close(immediately: true); watch.cancel(); s.engine.stop()
+        }
+
+        // 13. 关掉以后，还在等的旧任务什么都不能动
+        do {
+            let s = Scene("closed", fold: [chat]); var isAsking = false
+            s.draw = { s in let b = bar([vpn, stats, mail].filter { s.out.contains($0) }, handle: !s.stepped); return (b.image, b.frames) } // chat 怎么放都看不到
+            s.away = { if Trace.lines.last?.contains("没露出来") == true { isAsking = true; try? await Task.sleep(for: .milliseconds(120)) }; return false } // 正要请常驻的让位
+            let stage = s.stage(90); stage.verified = true
+            stage.play([chat])
+            let asked = await soon(300) { isAsking }
+            stage.close(immediately: true); try? await Task.sleep(for: .milliseconds(350))
+            check("关掉以后，还在等的旧任务不能再动：折栏和常驻的都在", asked && s.engine.mode == .folded && s.world.hidden == [chat] && !s.stepped)
+            s.engine.stop()
+        }
+        // 14. 被取消的任务不能下「没盖住」的结论
+        do {
+            let s = Scene("cancelled", fold: [chat]); s.cover = bar([]).image; s.view = { bar([chat]).image }
+            let stage = s.stage(91), place = span(bar([chat]).frames[chat]!)
+            let task = Task { @MainActor in await stage.leaks([place]) }; task.cancel()
+            let said = await task.value
+            check("被取消的任务不下结论，不拉黑屏幕", said == nil && !stage.isBlind && !Backstage.isLeaky(91))
+            stage.close(immediately: true); s.engine.stop()
+        }
+
+        // 15. 平时正让位、空的还没拍完，用户点了一个：不能当成「菜单栏收着时」那样，不看画面就按
+        do {
+            let s = Scene("clearing", fold: [stats, chat])
+            let stage = s.stage(92, notch: 760, pace: 0.5)
+            stage.play([stats, chat])
+            let isClearing = await soon(300) { s.engine.mode == .solo(nil) && !stage.isEmpty }
+            let got = await stage.serve(chat)
+            check("正让位的时候点了一个：照样看清楚画面再给", isClearing && got?.first?.frame == s.draw(s).frames[chat] && stage.look != nil && !stage.wentUnseen)
+            stage.close(immediately: true); s.engine.stop()
+        }
+
+        // 16. 菜单栏滑回来以后又正常拍过一批，这时再点别的：该看画面了，不能还当它收着
+        do {
+            let s = Scene("seen", fold: [chat, mail, vpn]); var isGone = true
+            s.away = { isGone }; s.isResting = { !isGone }
+            s.draw = { s in let b = bar(s.out, handle: !s.stepped); return (isGone ? empty : b.image, b.frames) }
+            let stage = s.stage(94, pace: 0.5), first = await stage.serve(chat), unseen = stage.wentUnseen
+            isGone = false; stage.play([chat, mail, vpn])
+            let isShot = await soon(400) { s.book.looks[mail] != nil && s.isCrowd }
+            check("菜单栏回来、又正常拍过一批：不再当它收着", first?.isEmpty == false && unseen && isShot && !stage.wentUnseen)
+            stage.close(immediately: true); s.engine.stop()
         }
     }
 }

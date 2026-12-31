@@ -16,12 +16,13 @@ extension Backstage {
         let bar = await rig.bar(), scale = rig.scale
         return await inBackground { bar.map { Runs($0, scale: scale).icons.isEmpty } ?? true }
     }
-    /// 这几段刚变过，眼前却也跟着变了：幕布没盖住，马上停手。nil：菜单栏自己收走了，看不出来
+    /// 这几段刚变过，眼前却也跟着变了：幕布没盖住，马上停手。nil：菜单栏自己收走了，看不出来，或者被打断
     func leaks(_ places: [ClosedRange<Double>]) async -> Bool? {
         let end = awakeTime() + rig.pace
-        while !isClosed, awakeTime() < end {
+        while !isClosed, !Task.isCancelled, awakeTime() < end {
             if let isLeaking = await rig.isLeaking(places) {
-                guard isLeaking, !isClosed else { return false }
+                if !isLeaking { return false }
+                if isClosed || Task.isCancelled { break } // 用户点了别的，轮不到我来停手
                 giveUp("幕布没盖住 \(places.map { "\(Int($0.lowerBound))–\(Int($0.upperBound))" }.joined(separator: " "))") // 日志
                 Self.blame(rig.displayID)
                 return true
@@ -37,9 +38,9 @@ extension Backstage {
         turn += 1
         let mine = turn, start = awakeTime()
         clearSlot()
-        if !isSolo { rig.stepAside(true) }
-        (onStage, isSolo, shownAt, cleanAt) = (id, true, start, max(cleanAt, start + 0.30 * rig.pace))
+        (onStage, shownAt, cleanAt) = (id, start, max(cleanAt, start + 0.30 * rig.pace))
         guard pose(.solo(id)) else { return nil }
+        wentUnseen = true
         var last: [IconPresser.Icon] = []
         while awakeTime() < start + rig.pace {
             try? await Task.sleep(for: .milliseconds(Int(max(5, 30 * rig.pace))))

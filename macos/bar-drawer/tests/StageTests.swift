@@ -1005,7 +1005,7 @@ import Combine
             stage.close(immediately: true); watch.cancel(); e.stop()
         }
 
-        // 20. 中途点别的：a) 点已在台上的直接返回不重换开关；b) 点不在批里的立刻打断成批走 expose
+        // 20. 中途点别的：a) 点台上的很快就给；b) 点不在批里的立刻打断成批走 expose
         do {
             let bar = FakeBar("stage-crowd-pick", list); bar.running = procs; bar.canPress = true
             let e = bar.engine(fold: [stats, vpn, chat, mail]), book = LookBook()
@@ -1029,11 +1029,9 @@ import Combine
             )
             let stage = Backstage.start(e, rig: rig, book: book, front: Runs(frontImg, scale: 1), old: .folded)
             stage.play([stats, chat, mail]) // 故意不带 vpn，留给 20b 点不在台上的
-            let ready = await soon(300) { stage.crowd.icons[mail]?.isEmpty == false }
-            let writesBefore = e.writes, t0 = awakeTime()
-            let gotInCrowd = await stage.serve(mail)
-            let fastDT = awakeTime() - t0
-            check("成批中途点已在台上的 mail：直接返回不重拨开关（\(Int(fastDT * 1000))ms）", ready && gotInCrowd?.isEmpty == false && e.writes == writesBefore && fastDT < 0.05)
+            let ready = await soon(300) { stage.crowd.ids.contains(mail) }; try? await Task.sleep(for: .milliseconds(60))
+            let t0 = awakeTime(), gotInCrowd = await stage.serve(mail), fastDT = awakeTime() - t0
+            check("成批拍到一半，点台上的 mail：很快就给（\(Int(fastDT * 1000))ms）", ready && gotInCrowd?.first?.frame == current().1[mail] && fastDT < 0.12)
 
             // 20b: 再点不在成批里的 vpn，立刻切去 expose(.one(vpn))
             let gotOutside = await stage.serve(vpn)

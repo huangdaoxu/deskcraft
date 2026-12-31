@@ -19,6 +19,8 @@ import AppKit
     var isActive: Bool { !isClosed }
     /// 常驻的和折栏自己都让位了，台上只有一个。isEmpty：让位以后空着的样子也拍过了
     var isSolo = false, isEmpty = false
+    /// 刚刚那次收放是菜单栏收着时做的，没有画面可以对照。之后只要正常收放过一次，就不算了
+    var wentUnseen = false
     /// 已经证实相机看得到眼前这条菜单栏的变化（露面或让位都算）；头一个露面时，也核对过幕布盖得住
     var verified = false, isProven = false
     let old: FoldEngine.Mode
@@ -66,8 +68,12 @@ import AppKit
 
     /// 菜单栏还是我摆成的样子：没收工，用户也没有另外收放
     var isMine: Bool { !isClosed && engine.mode == posed }
-    /// 收放图标只走这里。引擎没照办（那个刚被改成常驻，或者暂停了）就全部恢复原样，返回 false
+    /// 收放图标只走这里，请常驻的和折栏自己让位也在这里。返回 false 就是没动成，别往下做了：
+    /// 已经收工、被取消、不归我管了，什么都不动，不然会把折栏自己收走；引擎没照办（那个刚被改成常驻，或者暂停了），全部恢复原样
     func pose(_ mode: FoldEngine.Mode) -> Bool {
+        guard isMine, !Task.isCancelled else { return false }
+        wentUnseen = false
+        switch mode { case .solo, .some(_, solo: true): if !isSolo { isSolo = true; rig.stepAside(true) }; default: break }
         switch mode {
         case .one(let id): engine.reveal(id)
         case .some(let ids, let solo): engine.reveal(ids, solo: solo)
@@ -81,7 +87,7 @@ import AppKit
     /// 台上清空，恢复原样。幕布还盖着
     func retreat() {
         clearSlot()
-        if isSolo { (isSolo, isEmpty, before) = (false, false, front); rig.stepAside(false) }
+        if isSolo { (isSolo, isEmpty, wentUnseen, before) = (false, false, false, front); rig.stepAside(false) }
         engine.back(to: old); posed = engine.mode
     }
     /// 这一轮换人还没被打断，台上还是预期的那个
@@ -148,7 +154,8 @@ import AppKit
     func cover(_ area: CGRect) async -> Cover? { await rig.cover(area) }
     func photo(of window: BarWindow) async -> MenuPhoto? { await rig.photo(of: window) }
     /// 点真图标时让鼠标穿过幕布
-    func letThrough(_ on: Bool) { rig.letThrough(on) }
+    /// 让鼠标穿过盖着的画面，或者不让。哪个线程都能叫，按叫的先后生效
+    static func through(_ stage: Backstage?) -> @Sendable (Bool) -> Void { { on in DispatchQueue.main.async { stage?.rig.letThrough(on) } } }
     /// 没有权限替用户点时：让它上台，返回真图标正中间的位置（CGEvent 那套坐标）。
     func bring(_ id: String) async -> CGPoint? {
         work?.cancel()
@@ -199,8 +206,8 @@ import AppKit
         if onStage == id, look != nil { return await icons(id) } // 已经在台上
         let asked = turn
         if !still, let ready = await serveFromCrowd(id) { return ready }
-        // 别人都让了位、却没拍过空的：上一个是菜单栏收着时直接按的。现在就算它滑回来了，也照样直接按，不为了拍照让用户等
-        if !still, isSolo, !isEmpty { return await exposeUnseen(id) }
+        // 上一个是菜单栏收着时直接按的：现在就算它滑回来了，也照样直接按，不为了重拍让用户等
+        if !still, wentUnseen { return await exposeUnseen(id) }
         if await isAway() { return still || asked != turn ? nil : await exposeUnseen(id) }
         guard asked == turn, isMine, !Task.isCancelled else { return nil } // 等的时候用户可能又改主意了
         let key = "\(rig.displayID)/\(id)"
@@ -222,7 +229,7 @@ import AppKit
             let others = crowd.ids.union([onStage].compactMap { $0 }).subtracting([id])
             let prior = others.flatMap { [crowd.looks[$0], book.faces[$0]].compactMap { $0 } } + (onStage == id ? [] : [look].compactMap { $0 })
             clearSlot()
-            (onStage, isSolo, shownAt) = (id, room, awakeTime())
+            (onStage, shownAt) = (id, awakeTime())
             cleanAt = max(cleanAt, shownAt + 0.30 * rig.pace)
             guard pose(room ? .solo(id) : .one(id)) else { return nil }
             if let icons = await appear(id, mine, within: room ? 1 : 0.5, still: still, after: prior) {
@@ -233,6 +240,7 @@ import AppKit
             Trace.add("\(id) \(room ? "让了位也" : "")没露出来，\(Trace.ms(start))：\(why)")
             guard stillOn(id, mine) else { return nil }
             if await isAway() { return still || mine != turn ? nil : await exposeUnseen(id) }
+            guard stillOn(id, mine) else { return nil }
             // 上回让了位也没有的，这次它自己也说没有，就不折腾了
             if verified, book.blank[id] != nil, await icons(id)?.isEmpty != false { break }
         }
@@ -249,10 +257,9 @@ import AppKit
     }
     /// 常驻的和折栏自己都让位，拍一张空的，好认出后来多了谁。false：拍不到。nil：菜单栏自己收走了，或者被打断
     func clear(_ mine: Int) async -> Bool? {
+        guard mine == turn, isMine, !Task.isCancelled else { return nil }
         if isEmpty { return true }
         clearSlot()
-        isSolo = true
-        rig.stepAside(true)
         guard pose(.solo(nil)) else { return nil }
         try? await Task.sleep(for: .milliseconds(Int(max(10, 150 * rig.pace)))) // 开关拨了，图标要过一会儿才动
         guard stillOn(nil, mine) else { return nil }

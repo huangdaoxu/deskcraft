@@ -228,13 +228,6 @@ extension Backstage {
             let allMatched = !reporting.isEmpty && timedOut.isEmpty
                 && clearItems.count == reporting.count
                 && reporting.allSatisfy { clearItems[$0] != nil }
-            if isProven, allMatched {
-                crowd.places = clearItems.mapValues(\.place)
-                crowd.looks = clearItems.mapValues(\.run)
-                crowd.icons = Dictionary(uniqueKeysWithValues: clearItems.keys.compactMap { id in
-                    reported[id].map { (id, $0) }
-                })
-            }
             let allSteady = allMatched && clearItems.values.allSatisfy(\.steady)
             let sameFrames = reported == lastReported
             lastBar = check.now
@@ -246,8 +239,12 @@ extension Backstage {
             // 常驻的要是正好在这时变了样子（比如网速），也像是新冒出来的：问一遍它们都在哪，压着谁就不收
             if !isSolo {
                 let kept = await keptPlaces(timeout: axTimeout)
-                guard stillCrowd(batchSet, mine), !places.values.contains(where: { a in kept.contains { Self.overlap(a, $0) > 4 } }) else { return false }
+                guard stillCrowd(batchSet, mine), let kept, !places.values.contains(where: { a in kept.contains { Self.overlap(a, $0) > 4 } }) else { return false }
             }
+            // 站稳了、也没压着常驻的，才让用户点：早了可能还是老地方，右键会点到别人
+            crowd.places = places
+            crowd.looks = clearItems.mapValues(\.run)
+            crowd.icons = reported.filter { clearItems[$0.key] != nil }
             let crops: [String: CGImage] = await inBackground {
                 places.compactMapValues { Self.crop(bar, $0, scale: scale) }
             }
@@ -265,11 +262,7 @@ extension Backstage {
         if await isAway() { foldCrowdIfAway(batchSet, mine); return false }
         guard stillCrowd(batchSet, mine) else { return false } // 问的时候用户点了别的：台上已经是他点的那个，不能动
         if !verified { giveUp(); return false }
-        // 超时没全部对上：整批都不收，清空位置缓存留给老路单独拍
-        crowd.places = [:]
-        crowd.looks = [:]
-        crowd.icons = [:]
-        return false
+        return false // 到时候了还没全对上：整批都不收，留给老路单独拍
     }
 
     private func foldCrowdIfAway(_ batch: Set<String>, _ mine: Int) {
@@ -277,10 +270,11 @@ extension Backstage {
         clearSlot()
         _ = pose(isSolo ? .solo(nil) : old)
     }
-    /// 常驻的图标现在各在哪
-    private func keptPlaces(timeout: Double) async -> [ClosedRange<Double>] {
+    /// 常驻的图标现在各在哪。nil：有一个没答上来，没法核对
+    private func keptPlaces(timeout: Double) async -> [ClosedRange<Double>]? {
         let ids = engine.apps.filter { $0.isRunning && engine.settings.arrangement.zone(of: $0.id) == .keep && engine.canPress($0) }.map(\.id)
-        return await queryCrowdIcons(ids, timeout: timeout).reported.values.flatMap { rig.spans(of: $0) }
+        let (reported, timedOut) = await queryCrowdIcons(ids, timeout: timeout)
+        return timedOut.isEmpty ? reported.values.flatMap { rig.spans(of: $0) } : nil
     }
 
     /// 把最宽的留在台上继续实时刷新；如果它已经在刚才那批里，直接收掉别人、它不下台。

@@ -15,7 +15,7 @@ import AppKit
     /// 画在上面的图（折栏自己那一格是空的），盖着哪一块（像素）
     var picture: (image: CGImage, area: CGRect)? { shown.map { ($0, area) } }
     /// 画面不用再跟着背后的桌面变：底色不透明，背后的看不见；或者直接用了整屏截图
-    private var isFixed: Bool, isHiddenForMenuBar = false
+    private var isFixed: Bool, isHiddenForMenuBar = false, lead = Lead()
     private var monitor: Any?, keeper: Task<Void, Never>?, pending: Task<Void, Never>?, observers: [NSObjectProtocol] = []
     /// 让鼠标穿过去，点到下面真的图标
     var letsThrough: Bool { get { window.ignoresMouseEvents } set { window.ignoresMouseEvents = newValue } }
@@ -104,7 +104,7 @@ import AppKit
     }
     /// 菜单栏自己滑走了，幕布跟着走，不然会孤零零留在屏幕上边；它回来，幕布也回来。offset 是它离原位多远，nil 是看不见了
     private func follow(_ offset: CGFloat?) {
-        guard let next = Self.curtainFrame(rest: restFrame, offset: offset, hasScreenAbove: hasScreenAbove) else {
+        guard let next = Self.curtainFrame(rest: restFrame, offset: lead.next(offset), hasScreenAbove: hasScreenAbove) else {
             if !isHiddenForMenuBar { isHiddenForMenuBar = true; window.orderOut(nil) }
             return
         }

@@ -17,11 +17,13 @@ extension Backstage {
         let items: [String: CrowdItem]
     }
 
-    /// 还是它吗。known 是它以前的样子，others 是别人的。很宽的多半是数字，笔画每秒在变，宽度差不多就算；别人也这么宽的话，得更像它才行
+    /// 还是它吗。known 是它以前的样子，others 是别人的：像它，而且没有别人更像。
+    /// 很宽的多半是数字，笔画每秒在变，宽度差不多就算像；两个都这么宽、分不出更像谁，就不认
     nonisolated static func isAlike(_ run: Runs.Run, _ known: Runs.Run, not others: [Runs.Run]) -> Bool {
-        if run.looksLike(known) { return true }
+        let off = run.difference(known)
+        guard known.width > 60 else { return run.looksLike(known) && !others.contains { run.looksLike($0) && run.difference($0) < off } }
         func isWide(_ r: Runs.Run) -> Bool { r.width > 60 && abs(run.width - r.width) < 15 }
-        return isWide(known) && !others.contains { isWide($0) && run.difference($0) <= run.difference(known) }
+        return isWide(known) && !others.contains { isWide($0) && run.difference($0) <= off }
     }
     /// 同批的别人还在台上时，要剪的这一段真是它的吗。它可能已经被挤没了，报的还是老地方，现在站在那里的是别人
     nonisolated static func isOwn(_ run: Runs.Run, at place: ClosedRange<Double>, _ id: String, in crowd: CrowdState) -> Bool {

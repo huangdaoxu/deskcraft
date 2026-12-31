@@ -62,6 +62,7 @@ extension Snapshots {
         check("真是菜单的，马上就认", verdict(.menu, high: true) == .menu && verdict(.none, high: true, 0.4) == .menu)
         check("气泡能挪；App 自己的大窗口不管它", verdict(.popover(dummy)) == .move(dummy, isPopover: true) && verdict(.none, hangs: false) == .plain && verdict(.window(dummy), hangs: false) == .plain)
         check("一直没有把手：没回话的多等一会儿，再留在原处", verdict(.none, 0.4) == .stay && verdict(.busy, 0.4) == nil && verdict(.busy, 0.9) == .stay)
+        check("点了以后等多久：回了话的照常，改了主意的少等；没回话的（头一次弹气泡很慢）一定多等", PanelOpener.patience(answered: true, changedMind: false) == 1.5 && PanelOpener.patience(answered: true, changedMind: true) == 0.6 && [true, false].allSatisfy { PanelOpener.patience(answered: false, changedMind: $0) >= 2 })
         check("关气泡只等 0.15 秒，普通面板等 0.45 秒，强关不等", Serving.dismissWait(clicked: true, isPopover: true) == 0.15 && Serving.dismissWait(clicked: true, isPopover: false) == 0.45 && Serving.dismissWait(clicked: false, isPopover: true) == 0 && Serving.dismissWait(clicked: false, isPopover: false) == 0)
     }
 

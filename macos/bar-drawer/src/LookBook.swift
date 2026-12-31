@@ -140,6 +140,11 @@ import UniformTypeIdentifiers
         return current > 0 ? current : nil
     }
 
+    /// 该给它留多宽。很宽的多半是数字，会变长；只见过几次时还不知道它最宽到多少，先多留一点，免得那一条开着时忽然变宽
+    func room(for id: String) -> Double? {
+        width(of: id).map { $0 > 60 && (history[id]?.count ?? 0) < 5 ? $0 + 12 : $0 }
+    }
+
     /// 还没拍到过的，先照它自己报的宽度留位置，第一次打开时那一条才不会忽然变宽。拍到以后以拍到的为准
     func expect(_ id: String, width: Double) {
         if self.width(of: id) == nil { widths[id] = width }

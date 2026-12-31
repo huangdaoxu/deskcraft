@@ -24,7 +24,7 @@ extension Snapshots {
         let real = shelf(8)
         let initW = real.frame.width
         shot(real, "shelf-real", activeLook: false, contentOnly: true)
-        check("很宽的图标按真实宽度显示", real.model!.widths["monitor"].map { abs($0 - 214) < 1 } == true)
+        check("很宽的图标按真实宽度留位置；只见过一两次，先多留 12 点", real.model!.widths["monitor"].map { abs($0 - 226) < 1 } == true)
         check("那一条一出来就是最终宽度，不再二次撑宽", abs(real.frame.width - initW) < 0.5)
         // 验证手改 settings.json 造成两栏重复 App 时 ShelfModel.init 不崩溃
         let dupEng = FoldEngine.preview(folded: true)
@@ -38,6 +38,7 @@ extension Snapshots {
         LookBook.shared.load(lbDir)
         for _ in 0..<5 { LookBook.shared.beginSession(); LookBook.shared.set("meter", wide, scale: CGFloat(wide.width) / 214, save: false); LookBook.shared.endSession() }
         let w5 = LookBook.shared.width(of: "meter") ?? 0
+        check("见过五次以后，就按见过最宽的留，不再多留", LookBook.shared.room(for: "meter") == w5)
         for _ in 0..<4 { LookBook.shared.beginSession(); LookBook.shared.set("meter", narrow, scale: CGFloat(narrow.width) / 90, save: false); LookBook.shared.endSession() }
         let wAfter4 = LookBook.shared.width(of: "meter") ?? 0
         LookBook.shared.beginSession(); LookBook.shared.set("meter", narrow, scale: CGFloat(narrow.width) / 90, save: false); LookBook.shared.endSession()

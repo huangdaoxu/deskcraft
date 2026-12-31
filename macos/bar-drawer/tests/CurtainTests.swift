@@ -118,7 +118,17 @@ extension StageTests {
         check("菜单栏多高：收着的也问得到，别的屏幕的不算", SystemBar.height(in: [backdrop, barOff], on: main) == 30 && SystemBar.height(in: [sideBar], on: main) == nil)
         check("菜单栏在不在原位：全屏时露着才算，正在滑、收走了都不算；平时一直算", SystemBar.isResting(in: [backdrop, barShown], on: main, hidesOnDesktop: false) && !SystemBar.isResting(in: [backdrop, barSliding], on: main, hidesOnDesktop: false)
               && !SystemBar.isResting(in: [backdrop, barOff], on: main, hidesOnDesktop: false) && SystemBar.isResting(in: [], on: main, hidesOnDesktop: false) && !SystemBar.isResting(in: [barOff], on: main, hidesOnDesktop: true))
-        check("只问一个窗口在不在：没有这个窗口就是不在", !SystemBar.isOnScreen(0) && !SystemBar.isOnScreen(999_999_999))
+        let small = NSPanel(contentRect: NSRect(x: 5, y: 300, width: 20, height: 20), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        small.isReleasedWhenClosed = false; small.orderFrontRegardless()
+        /// 窗口露面、收起都要过一小会儿才查得到
+        func soon(_ ok: () -> Bool) -> Bool { for _ in 0..<100 { if ok() { return true }; RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }; return false }
+        let isThere = soon { SystemBar.isOnScreen(small.windowNumber) }; small.orderOut(nil)
+        let isGone = soon { !SystemBar.isOnScreen(small.windowNumber) }
+        var lead = Curtain.Lead()
+        let way: [CGFloat?] = [0, 0, -9, -9, -30, nil, -42, -42, -37, -22, -22, -10, 0, 0, -6, -6, -4, -4]
+        check("幕布跟着菜单栏：往下滑出来时一直领先，问到同一个数也不退回去；往上收、停着时老实跟着",
+              way.map { lead.next($0) } == [0, 0, -9, -9, -30, nil, -22, -22, -17, -2, -2, 0, 0, 0, -6, -6, 0, 0])
+        check("只问一个窗口在不在：露着、收起来、根本没有，都答得对", isThere && isGone && !SystemBar.isOnScreen(0) && !SystemBar.isOnScreen(999_999_999))
         check("副屏菜单栏不干扰主屏判断", SystemBar.offset(in: [backdrop, sideBar], on: main) == nil && SystemBar.offset(in: [backdrop, sideBar], on: side) == 0)
 
         // 菜单栏是不是自己收走了
@@ -135,9 +145,9 @@ extension StageTests {
         check("菜单栏可见：幕布在原位", Curtain.curtainFrame(rest: rest, offset: 0, hasScreenAbove: false) == rest)
         check("菜单栏上滑 12pt：幕布同步上移 12pt", Curtain.curtainFrame(rest: rest, offset: -12, hasScreenAbove: false) == NSRect(x: 400, y: 749, width: 300, height: 31))
         check("菜单栏收起：幕布收起（返回 nil）", Curtain.curtainFrame(rest: rest, offset: nil, hasScreenAbove: false) == nil)
-        check("上方紧挨另一块屏幕时：菜单栏一上滑就先收起，不越界到上屏", Curtain.curtainFrame(rest: rest, offset: -5, hasScreenAbove: true) == nil)
+        check("上方紧挨另一块屏幕时：菜单栏在滑，幕布原地盖着，不画到上面那块屏上", Curtain.curtainFrame(rest: rest, offset: -5, hasScreenAbove: true) == rest)
 
-        // 4. 假窗口列表按「露着 → 滑走 → 收起 → 滑回 → 到位」变化，幕布位置跟着走（上方有屏时一滑走就收起）
+        // 4. 假窗口列表按「露着 → 滑走 → 收起 → 滑回 → 到位」变化，幕布位置跟着走（上方有屏时原地不动，滑完才收）
         let frames: [[SystemBar.Tag]] = [
             [backdrop, barShown],
             [backdrop, barSliding],
@@ -149,7 +159,7 @@ extension StageTests {
         let stackedPath = frames.map { Curtain.curtainFrame(rest: rest, offset: SystemBar.offset(in: $0, on: main), hasScreenAbove: true) }
         check("露着→滑走→收起→滑回→到位：单屏幕布同步挪动、收起再出现",
               singlePath == [rest, NSRect(x: 400, y: 749, width: 300, height: 31), nil, NSRect(x: 400, y: 743, width: 300, height: 31), rest])
-        check("露着→滑走→收起→滑回→到位：上方有屏时一滑走就先收起，到位再出现",
-              stackedPath == [rest, nil, nil, nil, rest])
+        check("露着→滑走→收起→滑回→到位：上方有屏时原地盖着，滑完才收，一露头就回来",
+              stackedPath == [rest, rest, nil, rest, rest])
     }
 }

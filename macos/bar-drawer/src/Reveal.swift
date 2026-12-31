@@ -1,6 +1,14 @@
 // 收起来的图标怎么拿出来用：放回菜单栏原处，或者在下方弹出一条，点哪个就只放回哪个，再替用户点开它。
 import AppKit
 import ApplicationServices
+import Synchronization
+
+/// 一个只会从否变成是的记号，哪个线程都能设、能看。比如「用户改主意了」：界面上设，后台线程看
+final class Flag: Sendable {
+    private let flag = Atomic(false)
+    var isSet: Bool { flag.load(ordering: .relaxed) }
+    func set() { flag.store(true, ordering: .relaxed) }
+}
 
 extension NSScreen {
     /// 鼠标所在的那块屏幕。接了几块屏时，以点击的那块为准。
@@ -119,10 +127,11 @@ enum IconPresser {
         return pid
     }
     /// 替用户点菜单栏上的这一点。幕布刚撤的半秒里系统的菜单栏还没缓过来，点了不理人；
-    /// 问得出这一点是谁的（而且不是自己），才是好了
-    static func clickBar(at point: CGPoint, right: Bool) -> String {
+    /// 问得出这一点是谁的（而且不是自己），才是好了。movedOn：等的时候用户又点了别处，就不点了
+    static func clickBar(at point: CGPoint, right: Bool, unless movedOn: Flag) -> String {
         let start = awakeTime()
-        while awakeTime() - start < 1.5 { if let who = owner(of: point), who != getpid() { break }; usleep(20_000) }
+        while !movedOn.isSet, awakeTime() - start < 1.5 { if let who = owner(of: point), who != getpid() { break }; usleep(20_000) }
+        if movedOn.isSet { return "用户又点了别处，不点了" } // 日志
         click(at: point, right: right)
         return "x\(Int(point.x))，等了 \(Int((awakeTime() - start) * 1000)) 毫秒，点在 \(owner(of: point).flatMap { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier } ?? "不知道谁") 上" // 日志
     }
@@ -133,27 +142,31 @@ enum IconPresser {
     }
     /// 放回菜单栏再点，不管弹出什么。没有下方那一条时用。
     static func press(_ pids: [pid_t], right: Bool = false) {
-        if let icons = find(pids, within: 2), icons.count == 1 { click(icons[0], right: right) } // 有好几个图标时分不清要哪个
+        if let icons = find(pids, within: 2), icons.count == 1 { click(icons[0], right: right) { _ in } } // 有好几个图标时分不清要哪个
     }
     private static func onSomeMenuBar(_ frame: CGRect) -> Bool {
         var ids = [CGDirectDisplayID](repeating: 0, count: 8), count: UInt32 = 0
         CGGetActiveDisplayList(8, &ids, &count)
         return ids.prefix(Int(count)).map(CGDisplayBounds).contains { $0.minX < frame.minX && frame.maxX <= $0.maxX && abs(frame.midY - $0.minY) < 40 }
     }
-    static func click(_ icon: Icon, right: Bool) {
+    /// 返回它回没回话。false：点到了，但它还在忙，东西可能过一会儿才弹出来。
+    /// through：要不要让鼠标穿过盖着的画面。只在真的动鼠标的那一刻放开，不然用户这时点一下，会点到底下看不见的真图标
+    @discardableResult static func click(_ icon: Icon, right: Bool, through: (Bool) -> Void) -> Bool {
         if !right {
             AXUIElementSetMessagingTimeout(icon.item.element, 0.5)
             let result = AXUIElementPerformAction(icon.item.element, kAXPressAction as CFString)
             // 弹着菜单的 App 顾不上回话，等到超时也算点到了
-            if result == .success || result == .cannotComplete { return }
+            if result == .success || result == .cannotComplete { return result == .success }
         }
         // 右键没有对应的动作，自己画的图标也可能不认上面那个，就真的点一下那个位置，再把鼠标放回去。
         // 菜单栏自己收着时不能这样：那里现在是全屏的那个 App，会点到它身上
         let point = CGPoint(x: icon.frame.midX, y: icon.frame.midY)
-        guard !SystemBar.isAway(at: point) else { return }
-        // 幕布刚说好让鼠标穿过，要一小会儿才生效
-        usleep(60_000)
+        guard !SystemBar.isAway(at: point) else { return true }
+        through(true)
+        usleep(60_000) // 刚说好让鼠标穿过，要一小会儿才生效
         click(at: point, right: right)
+        through(false)
+        return true
     }
     /// 自己发的点击带着这个记号，免得被当成用户点了别处
     private static let mark: Int64 = 0x42617244

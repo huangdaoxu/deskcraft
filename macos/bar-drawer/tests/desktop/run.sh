@@ -8,7 +8,11 @@ T=build/tests/desktop APP=/Applications/BarDrawer.app HOME_DIR="$HOME/Library/Ap
 D=tests/desktop
 mkdir -p $T/shots
 swiftc -parse-as-library $D/FakeApp.swift -o $T/fake & a=$!
-swiftc -parse-as-library $D/{Driver,Check}.swift -o $T/check & b=$!
+if [[ "${MONKEY:-0}" == 1 ]]; then
+    swiftc -parse-as-library $D/{Driver,Monkey}.swift -o $T/monkey & b=$!
+else
+    swiftc -parse-as-library $D/{Driver,Check}.swift -o $T/check & b=$!
+fi
 swiftc -parse-as-library $D/{Driver,Allow}.swift -o $T/allow & c=$!
 [[ -d build/BarDrawer.app ]] || ./build.sh
 wait $a; wait $b; wait $c
@@ -36,6 +40,11 @@ echo '{"arrangement":{"keep":["lab.fake.chat","lab.fake.music"],"fold":["lab.fak
 open -g $APP; sleep 4
 # 先打开一次，把第一次截屏的弹框点掉
 $APP/Contents/MacOS/BarDrawer unfold; $T/allow; $APP/Contents/MacOS/BarDrawer fold; sleep 3
-code=0; $T/check "$T/Full.app" $T/shots || code=$?
+code=0
+if [[ "${MONKEY:-0}" == 1 ]]; then
+    $T/monkey "$T" $T/shots "${SEED:-}" "${DURATION:-360}" || code=$?
+else
+    $T/check "$T/Full.app" $T/shots || code=$?
+fi
 /usr/sbin/screencapture -x $T/shots/end.png || true
 exit $code

@@ -166,10 +166,23 @@ extension Curtain {
             .flatMap { [$0.id] + [$0.x, $0.y, $0.width, $0.height, $0.alpha * 100].map { Int($0.rounded()) } }
     }
 
-    /// 根据菜单栏偏移算幕布位置；返回 nil 表示幕布应跟着收起来。上方另有屏幕时一滑走就立刻收起，不越界到上屏。
+    /// 根据菜单栏偏移算幕布位置；返回 nil 表示幕布应跟着收起来。上方紧挨着另一块屏幕时不跟着挪，不然会画到那块屏上：原地盖到它滑完再收。
     nonisolated static func curtainFrame(rest: NSRect, offset: CGFloat?, hasScreenAbove: Bool) -> NSRect? {
         guard let offset else { return nil }
-        if hasScreenAbove, offset < -2 { return nil }
+        if hasScreenAbove { return rest }
         return NSRect(x: rest.minX, y: rest.minY - min(0, offset), width: rest.width, height: rest.height)
+    }
+
+    /// 菜单栏往下滑出来时，幕布要领先它一点：问位置、挪窗口都要时间，跟在后面的话，下沿会露出一截底下的图标。
+    /// 它一帧走七到十五点，领先 20 点够两帧。往上收时老实跟着，慢了也只是多盖一会儿
+    struct Lead {
+        private var last: CGFloat?, isComing = false
+        /// 它现在离原位多远 → 幕布该离原位多远
+        mutating func next(_ offset: CGFloat?) -> CGFloat? {
+            // 它一帧才动一格，会连着问到同一个数。这时算它方向没变，不然幕布退回去又冲出来，来回抖
+            if let offset, offset != last { isComing = last.map { offset > $0 } ?? true }
+            last = offset
+            return offset.map { isComing ? min(0, $0 + 20) : $0 }
+        }
     }
 }

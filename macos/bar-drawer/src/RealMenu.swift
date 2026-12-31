@@ -107,9 +107,9 @@ struct RealMenu: Sendable {
     static func isMenu(_ w: BarWindow) -> Bool { w.layer >= NSWindow.Level.popUpMenu.rawValue && w.isVisible }
     private func windows() -> [BarWindow] { BarWindow.onScreen().filter { pids.contains($0.pid) && Self.isMenu($0) } }
 
-    func open() -> Open? {
+    func open(through: @escaping @Sendable (Bool) -> Void) -> Open? {
         let before = Set(windows().map(\.id)), end = awakeTime() + 1
-        Thread { IconPresser.click(icon, right: right && isBrief) }.start() // 挂着的菜单左右键都一样
+        Thread { IconPresser.click(icon, right: right && isBrief, through: through) }.start() // 挂着的菜单左右键都一样
         while awakeTime() < end {
             usleep(8000)
             if let window = windows().first(where: { !before.contains($0.id) }) { return read(window) }
@@ -155,7 +155,8 @@ struct RealMenu: Sendable {
 
     /// 在遮挡后面把它打开，拍下小图标，再关掉。返回最新的内容；打不开、关不上是 nil。
     @MainActor func look(_ stage: Backstage, _ id: String) async -> [MenuEntry]? {
-        guard let open = await inBackground({ open() }) else { return nil }
+        let through = Backstage.through(stage)
+        guard let open = await inBackground({ open(through: through) }) else { return nil }
         return await look(stage, id, open)
     }
     @MainActor func look(_ stage: Backstage, _ id: String, _ open: Open) async -> [MenuEntry]? {
@@ -180,10 +181,8 @@ struct RealMenu: Sendable {
             try? await Task.sleep(for: .milliseconds(250)); return true
         }
         let cover = await stage?.cover(area); defer { cover?.drop() }
-        stage?.letThrough(true) // 右键得真的点，鼠标要穿过盖着的画面
-        let opened = await inBackground { open() }
-        stage?.letThrough(false)
-        guard let open = opened else { return false }
+        let through = Backstage.through(stage)
+        guard let open = await inBackground({ open(through: through) }) else { return false }
         return await inBackground {
             let item = MenuEntry.find(path, in: open.entries)?.item
             // 刚弹出来的那一下不理人，等一等再按。明确说没收到才按第二次；菜单关得慢不算，不然会执行两次
