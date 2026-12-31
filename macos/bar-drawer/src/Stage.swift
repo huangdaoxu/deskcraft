@@ -376,8 +376,13 @@ import AppKit
             guard !isLifted else { return }
             isLifted = true; drop(); Self.closing -= 1; Trace.add("揭开幕布，\(note)，\(Trace.ms(start))"); rig.changed(); then()
         }
-        let shoot = rig.bar, scale = rig.scale, front = front
-        Task { await Self.restored(shoot, scale: scale, front); lift("菜单栏恢复了") } // 日志
+        let shoot = rig.bar, scale = rig.scale, front = front, soonest = start + 0.3 * rig.pace
+        Task {
+            await Self.restored(shoot, scale: scale, front)
+            // 被盖住的图标系统不一定还画着，拍到「没了」不作数。它淡出要 0.2 秒，揭早了就看得见它在闪
+            try? await Task.sleep(for: .seconds(max(0, soonest - awakeTime())))
+            lift("菜单栏恢复了") // 日志
+        }
         // 屏幕睡了之类，截图可能一直没有回音。幕布不能留在那里，到点一定撤
         Task { try? await Task.sleep(for: .seconds(2)); lift("没等到恢复") } // 日志
     }
