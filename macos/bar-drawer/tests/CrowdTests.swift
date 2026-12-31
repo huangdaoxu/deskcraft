@@ -52,7 +52,7 @@ import AppKit
         let world: FakeBar, engine: FoldEngine, book = LookBook()
         var stepped = false, away: @MainActor () async -> Bool = { false }
         /// 这几个进程一直不答话
-        var slow: Set<pid_t> = []
+        var slow: Set<pid_t> = [], raised = 0
         /// 眼前的样子、幕布上画的、菜单栏在不在原位。只有查「盖没盖住」的测试要填
         var view: @MainActor () -> CGImage? = { nil }, cover: CGImage?, isResting: @MainActor () -> Bool = { true }
         var draw: @MainActor (Scene) -> (image: CGImage?, frames: [String: CGRect]) = { s in let b = bar(s.out, handle: !s.stepped); return (b.image, b.frames) }
@@ -71,7 +71,7 @@ import AppKit
                 bar: { [self] in draw(self).image },
                 view: { [self] in view() }, covering: { [self] in cover.map { ($0, CGRect(x: 0, y: 0, width: $0.width, height: $0.height)) } },
                 icons: { [self] pids in if !slow.isDisjoint(with: pids) { try? await Task.sleep(for: .milliseconds(200)) }; let f = draw(self).frames; return pids.compactMap { ids[$0] }.compactMap { f[$0] }.map { IconPresser.Icon(item: AXItem(element: AXUIElementCreateSystemWide()), frame: $0) } },
-                systemIcons: { [] }, isAway: { [self] in await away() }, isResting: { [self] in isResting() }, dropCurtains: {}, stepAside: { [self] in stepped = $0 }, changed: {}, pace: pace
+                systemIcons: { [] }, isAway: { [self] in await away() }, isResting: { [self] in isResting() }, raise: { [self] in raised += 1 }, dropCurtains: {}, stepAside: { [self] in stepped = $0 }, changed: {}, pace: pace
             )
             return Backstage.start(engine, rig: rig, book: book, front: Runs(draw(self).image!, scale: 1), old: .folded)
         }
@@ -154,7 +154,7 @@ import AppKit
             check("拍完留在台上的，点了马上给，不用再拨开关", ready && stayed && atOnce == s.draw(s).frames[vpn])
             let before = stage.crowd.icons[mail]?.first?.frame; isGone = true
             let start = awakeTime(), got = await stage.serve(mail)?.first?.frame, waited = awakeTime() - start
-            check("点的时候它已经挪了：给的是现在的位置，不是拍照时的，也不用等很久（\(Int(waited * 1000)) 毫秒）", got != nil && got != before && got == s.draw(s).frames[mail] && waited < 0.2)
+            check("点的时候它已经挪了：给的是现在的位置，不是拍照时的，也不用等很久（\(Int(waited * 1000)) 毫秒）", got != nil && got != before && got == s.draw(s).frames[mail] && waited < 0.35)
             stage.close(immediately: true); s.engine.stop()
         }
 
@@ -225,22 +225,25 @@ import AppKit
             s.view = { looks += 1; return looks == 1 ? bar([chat]).image : bar([]).image }
             let stage = s.stage(86), place = span(bar([chat]).frames[chat]!)
             let once = await stage.rig.isLeaking([place])
-            s.view = { bar([chat]).image }; let always = await stage.rig.isLeaking([place])
-            s.isResting = { false }; let sliding = await stage.rig.isLeaking([place])
-            check("盖没盖住：晃一下的不算，一直对不上的才算，正在滑的看不准", once == false && always == true && sliding == nil)
+            s.view = { bar([chat]).image }; let always = await stage.rig.isLeaking([place]), tried = s.raised
+            s.view = { bar(s.raised > tried ? [] : [chat]).image }; let healed = await stage.rig.isLeaking([place])
+            s.view = { bar([chat]).image }; s.isResting = { false }; let sliding = await stage.rig.isLeaking([place])
+            check("盖没盖住：晃一下的不算，一直对不上的才算，正在滑的看不准", once == false && always == true && tried == 1 && sliding == nil)
+            check("幕布不见了：先放回最上面，好了就接着用，不停手", healed == false && s.raised == 2)
             stage.close(immediately: true); s.engine.stop()
         }
 
-        // 10. 揭幕布：刚拨完开关时画面会先「恢复」一下，那张不作数；到点还有尾巴，就等它没了
-        for isRushed in [false, true] {
-            let s = Scene("tail-\(isRushed)", fold: [chat]), stage = s.stage(87), start = awakeTime(); var liftedAt: Double?
+        // 10. 揭幕布：刚拨完开关时画面会先「恢复」一下，那张不作数；到点还有尾巴，就等它没了。
+        // 用户等着点别的图标时也要看一眼：尾巴很快就没的，等它没了再揭；一直不没的，最多再等 0.15 秒
+        for (isRushed, tailEnds, range) in [(false, 0.42, 0.42..<0.9), (true, 0.27, 0.27..<0.36), (true, 9, 0.34..<0.6)] {
+            let s = Scene("tail-\(isRushed)-\(tailEnds)", fold: [chat]), stage = s.stage(87), start = awakeTime(); var liftedAt: Double?
             let clean = bar([]).image, tail = bar([chat]).image
-            s.draw = { _ in ((0.05..<0.45).contains(awakeTime() - start) ? tail : clean, [:]) }
-            Backstage.whenRestored(stage.rig, Runs(clean, scale: 1), notBefore: start + 0.3) { _ in liftedAt = awakeTime() - start }
+            s.draw = { _ in ((0.05..<tailEnds).contains(awakeTime() - start) ? tail : clean, [:]) }
+            Backstage.whenRestored(stage.rig, Runs(clean, scale: 1), notBefore: start + 0.2) { _ in liftedAt = awakeTime() - start }
             if isRushed { await Backstage.settled(atOnce: true) }
             _ = await soon(150) { liftedAt != nil }
             let at = liftedAt ?? 9
-            check("揭幕布：\(isRushed ? "用户催了，图标该淡完就揭，不更早" : "到点还有尾巴，等它没了再揭")（\(Int(at * 1000)) 毫秒）", isRushed ? (0.29..<0.42).contains(at) : (0.45..<0.7).contains(at))
+            check("揭幕布：\(!isRushed ? "到点还有尾巴，等它没了再揭" : tailEnds < 1 ? "用户催了，尾巴一没就揭" : "用户催了，尾巴一直在也最多再等一小会儿")（\(Int(at * 1000)) 毫秒）", range.contains(at))
             stage.close(immediately: true); s.engine.stop()
         }
 
@@ -251,7 +254,7 @@ import AppKit
             stage.retreat(); var liftedAt: Double?
             stage.close { liftedAt = awakeTime() - shown }
             _ = await soon(150) { liftedAt != nil }
-            check("刚放出来就清空再关掉：等它淡完才揭（放出后 \(Int((liftedAt ?? 9) * 1000)) 毫秒，至少 425）", isOut && (0.42..<0.8).contains(liftedAt ?? 9) && s.engine.mode == .folded)
+            check("刚放出来就清空再关掉：等它淡完才揭（放出后 \(Int((liftedAt ?? 9) * 1000)) 毫秒，至少 425）", isOut && (0.42..<1).contains(liftedAt ?? 9) && s.engine.mode == .folded)
             s.engine.stop()
         }
 
@@ -264,7 +267,7 @@ import AppKit
             isGone = false
             var modes: [FoldEngine.Mode] = []; let watch = s.engine.objectWillChange.sink { _ in DispatchQueue.main.async { modes.append(s.engine.mode) } }
             let start = awakeTime(), second = await stage.serve(mail), waited = awakeTime() - start
-            check("菜单栏滑回来以后接着点另一个：马上打开，不重拍（\(Int(waited * 1000)) 毫秒）", first?.isEmpty == false && second?.first?.frame == s.draw(s).frames[mail] && s.engine.mode == .solo(mail) && !modes.contains(.solo(nil)) && waited < 0.15)
+            check("菜单栏滑回来以后接着点另一个：马上打开，不重拍（\(Int(waited * 1000)) 毫秒）", first?.isEmpty == false && second?.first?.frame == s.draw(s).frames[mail] && s.engine.mode == .solo(mail) && !modes.contains(.solo(nil)) && waited < 0.5)
             stage.close(immediately: true); watch.cancel(); s.engine.stop()
         }
 

@@ -122,13 +122,15 @@ extension StageTests {
         small.isReleasedWhenClosed = false; small.orderFrontRegardless()
         /// 窗口露面、收起都要过一小会儿才查得到
         func soon(_ ok: () -> Bool) -> Bool { for _ in 0..<100 { if ok() { return true }; RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }; return false }
-        let isThere = soon { SystemBar.isOnScreen(small.windowNumber) }; small.orderOut(nil)
-        let isGone = soon { !SystemBar.isOnScreen(small.windowNumber) }
+        let isThere = soon { SystemBar.tags(of: [999_999_999, small.windowNumber]).contains { $0.onScreen && $0.id == small.windowNumber && $0.frame.width == 20 } }; small.orderOut(nil)
+        let isGone = soon { !SystemBar.tags(of: [999_999_999, small.windowNumber]).contains(where: \.onScreen) }
         var lead = Curtain.Lead()
-        let way: [CGFloat?] = [0, 0, -9, -9, -30, nil, -42, -42, -37, -22, -22, -10, 0, 0, -6, -6, -4, -4]
+        let way: [CGFloat?] = [0, 0, -9, -9, -30, nil, nil, -42, -42, -37, -22, -22, -10, 0, 0, -6, -6, -4, -4]
         check("幕布跟着菜单栏：往下滑出来时一直领先，问到同一个数也不退回去；往上收、停着时老实跟着",
-              way.map { lead.next($0) } == [0, 0, -9, -9, -30, nil, -22, -22, -17, -2, -2, 0, 0, 0, -6, -6, 0, 0])
-        check("只问一个窗口在不在：露着、收起来、根本没有，都答得对", isThere && isGone && !SystemBar.isOnScreen(0) && !SystemBar.isOnScreen(999_999_999))
+              way.map { lead.next($0) } == [0, 0, -9, -9, -30, -30, nil, -22, -22, -17, -2, -2, 0, 0, 0, -6, -6, 0, 0])
+        lead = Curtain.Lead()
+        check("幕布：有一眼看不到菜单栏，不算收走；连着两眼都没有才藏", [0, nil, 0, nil, nil, nil, 0].map { lead.next($0) } == [0, 0, 0, 0, nil, nil, 0])
+        check("只问几个窗口在不在：有一个露着、都收起来、根本没有，都答得对", isThere && isGone && SystemBar.tags(of: []).isEmpty && !SystemBar.tags(of: [0, 999_999_999]).contains(where: \.onScreen))
         check("副屏菜单栏不干扰主屏判断", SystemBar.offset(in: [backdrop, sideBar], on: main) == nil && SystemBar.offset(in: [backdrop, sideBar], on: side) == 0)
 
         // 菜单栏是不是自己收走了
@@ -139,6 +141,9 @@ extension StageTests {
         check("窗口还在，但已经全透明：也算收走了", away([backdrop, barFaded]))
         check("普通桌面上认不出菜单栏的窗口：当它还在", !away([]) && !away([barOff]))
         check("设了自动隐藏的桌面：不见了就是收走了", away([barOff], true) && !away([barShown], true))
+
+        let above = SystemBar.Tag(owner: "Window Server", name: "Menubar", layer: 24, onScreen: true, frame: CGRect(x: -200, y: -1080, width: 1920, height: 24))
+        check("找这块屏幕的菜单栏：收着的也算，摆在上面的那块屏幕的不算", SystemBar.all(in: [barShown, above, barOff], on: main).map(\.frame.minY) == [barShown, barOff].map(\.frame.minY))
 
         // 3. 幕布跟随位置与上下屏边界保护
         let rest = NSRect(x: 400, y: 737, width: 300, height: 31)

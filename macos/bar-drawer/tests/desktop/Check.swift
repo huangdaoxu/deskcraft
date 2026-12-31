@@ -127,7 +127,15 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
             let hadFailed = failed
             calm("连点的时候，没有图标冒出来", since: start, strict: false)
             if failed > hadFailed { print("   （从 \(clock.formatted(.dateTime.hour().minute().second().secondFraction(.fractional(3)))) 开始连点）") }
-            move(away); await pause(1)
+            // 有的 App 答应得很快，气泡过一秒才弹出来。这时用户早就点了别处，没人管的话它会一直留着
+            func delay(_ seconds: Double?) { CFPreferencesSetAppValue("Delay" as CFString, seconds as CFNumber?, "lab.fake.clips" as CFString); CFPreferencesAppSynchronize("lab.fake.clips" as CFString) }
+            delay(1.2); click(spot); _ = await wait(1) { drawer.row != nil }; await pause(1.5)
+            if let clips = drawer.cell("Clips") {
+                click(clips); await pause(0.5); click(away)
+                let came = await wait(4) { bubble() != nil }, went = await wait(4) { bubble() == nil }; await pause(1)
+                check("\(mode)：气泡晚一秒才弹出来，用户已经点了别处：替他关掉", came != nil && went != nil && bubble() == nil && left().isEmpty, came == nil ? "没弹出来" : went.map { "弹出来 \(Int(($0 - came!) * 1000)) 毫秒后关了" } ?? "一直留着 \(bubble().map { "\($0.frame)" } ?? "")")
+            }
+            delay(nil); move(away); await pause(1)
         }
 
         move(away); await pause(1)

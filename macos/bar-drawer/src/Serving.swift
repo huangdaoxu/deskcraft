@@ -251,7 +251,9 @@ enum PanelOpener {
         Trace.add("\(id) 点开了：\(result)")
         switch result {
         case .window: return .done
-        case .nothing: return await inBackground { SystemBar.isAway(at: spot) } && !isOver ? .unreachable : .done
+        case .nothing:
+            if isOver { sweep(icon) }
+            return await inBackground { SystemBar.isAway(at: spot) } && !isOver ? .unreachable : .done
         case .menu(let window):
             // 点了才临时弹的菜单：照样在遮挡后面读完、关掉，照着弹
             real.isBrief = true
@@ -359,6 +361,22 @@ enum PanelOpener {
             try? await Task.sleep(for: .milliseconds(30))
         } while awakeTime() < end
         return false
+    }
+    /// 点下去了，东西还没弹出来，用户就去点别的了。不让他等，但要在后面守几秒：App 可能答应得很快、弹得很慢，弹出来没人管就一直留在屏幕上
+    private func sweep(_ icon: IconPresser.Icon) {
+        let id = id, pids = pids, before = before, end = awakeTime() + 4
+        Task {
+            func late() async -> Int? { await inBackground { BarWindow.onScreen().first { pids.contains($0.pid) && $0.layer > 0 && $0.alpha > 0.98 && $0.height > 40 && !before.contains($0.id) }?.id } }
+            while awakeTime() < end, !Shelf.isServing(id) { // 用户又点开了它，就归那一次管
+                try? await Task.sleep(for: .milliseconds(60))
+                guard let window = await late() else { continue }
+                try? await Task.sleep(for: .milliseconds(250)) // 有的会自己关，这时再按反而又弹出来
+                guard !Shelf.isServing(id), await late() == window else { continue }
+                Trace.add("\(id) 慢半拍才弹出来，替用户关掉")
+                _ = await inBackground { AXUIElementSetMessagingTimeout(icon.item.element, 0.5); return AXUIElementPerformAction(icon.item.element, kAXPressAction as CFString) }
+                return
+            }
+        }
     }
     /// 再点一下图标，把面板关掉
     private func shut() async {

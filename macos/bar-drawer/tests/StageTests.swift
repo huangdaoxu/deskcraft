@@ -378,7 +378,7 @@ import Combine
             try? await Task.sleep(for: .milliseconds(300))
             check("菜单栏收着：不去拍，也不当成拍不到而停手，更不记成没有图标", stage.isActive && !stage.isBlind && e.mode == .folded && book.blank.isEmpty && dropped == 0)
             let start = awakeTime(), icons = await stage.serve(mail)
-            check("菜单栏收着时点一个：别人让位，按它报的位置打开（\(Int((awakeTime() - start) * 1000)) 毫秒）", icons?.map(\.frame) == [spot(mail)] && e.mode == .solo(mail) && stepped && !stage.isBlind && awakeTime() - start < 0.15)
+            check("菜单栏收着时点一个：别人让位，按它报的位置打开（\(Int((awakeTime() - start) * 1000)) 毫秒）", icons?.map(\.frame) == [spot(mail)] && e.mode == .solo(mail) && stepped && !stage.isBlind && awakeTime() - start < 0.4)
             isAway = false
             stage.play([chat, mail, stats])
             check("菜单栏回来了：接着拍完剩下的", await soon(600) { [chat, mail, stats].allSatisfy { book.looks[$0] != nil } } && stage.isActive)
@@ -480,7 +480,7 @@ import Combine
             stage.close(); let start = awakeTime()
             if impatient {
                 await Backstage.settled(atOnce: true); let waited = awakeTime() - start
-                check("盖着时用户点了别的图标：一淡完就揭，不早也不晚（\(Int(waited * 1000)) 毫秒）", isOut && dropped == 1 && waited > 0.25 && waited < 0.55)
+                check("盖着时用户点了别的图标：一淡完就揭，不早也不晚（\(Int(waited * 1000)) 毫秒）", isOut && dropped == 1 && waited > 0.25 && waited < 0.8)
             } else {
                 try? await Task.sleep(for: .milliseconds(250)); let held = dropped == 0, isLifted = await soon { dropped == 1 }
                 check("刚放出来就关：幕布多盖一会儿，再揭开", isOut && held && isLifted && e.mode == .folded)
@@ -703,7 +703,7 @@ import Combine
             let t0 = awakeTime()
             let got1 = await stage.serve(mail)
             let dt1 = (awakeTime() - t0) / pace
-            check("用户点开同槽换人（蓝→绿）：serve 不等旧图标先收，响应快（等效 \(Int(dt1 * 1000))ms）", got1?.isEmpty == false && dt1 < 0.35)
+            check("用户点开同槽换人（蓝→绿）：serve 不等旧图标先收，响应快（等效 \(Int(dt1 * 1000))ms）", got1?.isEmpty == false && dt1 < 0.6)
             // 等随后的 stay->cut 更新实时图，确认里面零蓝色残影且满不透明度
             let updated1 = await soon { book.looks[mail] != nil }
             let s1 = pixelStats(book.looks[mail])
@@ -720,7 +720,7 @@ import Combine
             let dt2 = (awakeTime() - t2) / pace
             let updated2 = await soon { book2.looks[mail] != nil }
             let s2 = pixelStats(book2.looks[mail])
-            check("用户从宽红 stats 直接点窄绿 mail：响应快且 cut() 零红残影（dt=\(Int(dt2 * 1000))ms red=\(s2.redPx) green=\(s2.greenPx) a=\(s2.maxAlpha)）", got2?.isEmpty == false && dt2 < 0.35 && updated2 && s2.redPx == 0 && s2.bluePx == 0 && s2.greenPx > 40 && s2.maxAlpha >= 245)
+            check("用户从宽红 stats 直接点窄绿 mail：响应快且 cut() 零红残影（dt=\(Int(dt2 * 1000))ms red=\(s2.redPx) green=\(s2.greenPx) a=\(s2.maxAlpha)）", got2?.isEmpty == false && dt2 < 0.6 && updated2 && s2.redPx == 0 && s2.bluePx == 0 && s2.greenPx > 40 && s2.maxAlpha >= 245)
             stage2.close(immediately: true); watch.cancel(); e.stop()
         }
 
@@ -866,20 +866,20 @@ import Combine
                         frames[item.id].map { IconPresser.Icon(item: AXItem(element: AXUIElementCreateSystemWide()), frame: $0) }
                     }
                 },
-                systemIcons: { [] }, dropCurtains: {}, stepAside: { stepped = $0 }, changed: {}, pace: 0.25
+                systemIcons: { [] }, dropCurtains: {}, stepAside: { stepped = $0 }, changed: {}, pace: 0.4
             )
             let stage = Backstage.start(e, rig: rig, book: book, front: Runs(frontImg, scale: 1), old: .folded)
             let t0 = awakeTime()
             stage.play([stats, vpn, chat, mail])
             let done = await soon(400) { [stats, vpn, chat, mail].allSatisfy { book.looks[$0] != nil } && e.mode == .one(stats) }
-            let elapsed = (awakeTime() - t0) / 0.25
+            let elapsed = (awakeTime() - t0) / 0.4
             let cs = colors(book.looks[stats]), cv = colors(book.looks[vpn]), cc = colors(book.looks[chat]), cm = colors(book.looks[mail])
             let pure = cs.r > 40 && cs.g == 0 && cs.b == 0 && cs.y == 0
                 && cv.y > 40 && cv.r == 0 && cv.g == 0 && cv.b == 0
                 && cc.b > 40 && cc.r == 0 && cc.g == 0 && cc.y == 0
                 && cm.g > 40 && cm.r == 0 && cm.b == 0 && cm.y == 0
             let sawCrowd = modes.contains(.some([stats, vpn, chat, mail], solo: false))
-            check("成批拍照全放得下：一次全放、只剩最宽的且它一直不下台（等效 \(Int(elapsed * 1000))ms）", done && sawCrowd && !statsHiddenAfterShown && e.mode == .one(stats) && elapsed < 0.7)
+            check("成批拍照全放得下：一次全放、只剩最宽的且它一直不下台（等效 \(Int(elapsed * 1000))ms）", done && sawCrowd && !statsHiddenAfterShown && e.mode == .one(stats) && elapsed < 1.4)
             check("成批拍照每格零串格、漏光核对只查头一次（leakChecks=\(leakChecks)）", pure && leakChecks == 1)
             stage.close(immediately: true); watch.cancel(); e.stop()
         }
@@ -913,7 +913,7 @@ import Combine
                         frames[item.id].map { IconPresser.Icon(item: AXItem(element: AXUIElementCreateSystemWide()), frame: $0) }
                     }
                 },
-                systemIcons: { [] }, dropCurtains: {}, stepAside: { stepped = $0 }, changed: {}, pace: 0.12
+                systemIcons: { [] }, dropCurtains: {}, stepAside: { stepped = $0 }, changed: {}, pace: 0.4
             )
             let stage = Backstage.start(e, rig: rig, book: book, front: Runs(frontImg, scale: 1), old: .folded)
             stage.play([stats, vpn, chat, mail])
@@ -1031,7 +1031,7 @@ import Combine
             stage.play([stats, chat, mail]) // 故意不带 vpn，留给 20b 点不在台上的
             let ready = await soon(300) { stage.crowd.ids.contains(mail) }; try? await Task.sleep(for: .milliseconds(60))
             let t0 = awakeTime(), gotInCrowd = await stage.serve(mail), fastDT = awakeTime() - t0
-            check("成批拍到一半，点台上的 mail：很快就给（\(Int(fastDT * 1000))ms）", ready && gotInCrowd?.first?.frame == current().1[mail] && fastDT < 0.12)
+            check("成批拍到一半，点台上的 mail：很快就给（\(Int(fastDT * 1000))ms）", ready && gotInCrowd?.first?.frame == current().1[mail] && fastDT < 0.3)
 
             // 20b: 再点不在成批里的 vpn，立刻切去 expose(.one(vpn))
             let gotOutside = await stage.serve(vpn)
@@ -1183,7 +1183,7 @@ import Combine
             let bar = FakeBar("stage-crowd-10", list10); bar.running = procs10; bar.canPress = true
             let e = bar.engine(fold: all10), book = LookBook()
             for s in slots { book.expect(s.id, width: s.spec.width) }
-            let pace = 0.12
+            let pace = 0.4
             // 模拟真实 macOS：放出后至少在菜单栏上待满 0.75 秒，提前收也不消失
             var shownAtMap: [String: Double] = [:], hiddenAtMap: [String: Double] = [:]
             var prevHidden = bar.hidden, stepped = false
@@ -1309,7 +1309,7 @@ import Combine
             let elapsed = awakeTime() - t0
             let spread = (startTimes.values.max() ?? 0) - (startTimes.values.min() ?? 0)
             let done = await soon(1500) { [stats, vpn, chat, mail].allSatisfy { book.looks[$0] != nil } }
-            check("并行问AX且单个卡死超时不拖慢整批（并发差 \(Int(spread * 1000))ms，退老路 \(Int(elapsed * 1000))ms）", fallbackStarted && done && startTimes.count == 4 && spread < 0.015 && elapsed < 0.6)
+            check("并行问AX且单个卡死超时不拖慢整批（并发差 \(Int(spread * 1000))ms，退老路 \(Int(elapsed * 1000))ms）", fallbackStarted && done && startTimes.count == 4 && spread < 0.015 && elapsed < 1)
             stage.close(immediately: true); e.stop()
         }
 

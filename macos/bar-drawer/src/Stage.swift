@@ -153,7 +153,6 @@ import AppKit
     /// 把屏幕上这一块现在的样子盖在上面，底下怎么弹都看不见。area 以主屏左上角为原点，下同。用完要 drop()。
     func cover(_ area: CGRect) async -> Cover? { await rig.cover(area) }
     func photo(of window: BarWindow) async -> MenuPhoto? { await rig.photo(of: window) }
-    /// 点真图标时让鼠标穿过幕布
     /// 让鼠标穿过盖着的画面，或者不让。哪个线程都能叫，按叫的先后生效
     static func through(_ stage: Backstage?) -> @Sendable (Bool) -> Void { { on in DispatchQueue.main.async { stage?.rig.letThrough(on) } } }
     /// 没有权限替用户点时：让它上台，返回真图标正中间的位置（CGEvent 那套坐标）。

@@ -27,6 +27,8 @@ import os
     /// 菜单栏好好地待在原位。正在滑的时候，眼前的和幕布画的对不上是当然的
     var isResting: @MainActor () async -> Bool = { true }
     var letThrough: @MainActor (Bool) -> Void = { _ in }
+    /// 把幕布重新放到最上面
+    var raise: @MainActor () -> Void = {}
     var dropCurtains: @MainActor () -> Void = {}
     var stepAside: @MainActor (Bool) -> Void = { Shelf.stepAside($0) }
     var changed: @MainActor () -> Void = { Shelf.changed() }
@@ -89,6 +91,7 @@ import os
             isAway: { await inBackground { SystemBar.isAway(on: bounds) } },
             isResting: { await inBackground { SystemBar.isResting(in: SystemBar.windows().tags, on: bounds) } },
             letThrough: { on in active.forEach { $0.letsThrough = on } },
+            raise: { active.forEach { $0.raise() } },
             dropCurtains: { active.forEach { $0.drop() } }
         )
         return Prepared(rig: rig, runs: front, dark: dark) {
@@ -111,14 +114,17 @@ import os
     /// 各种菜单栏长什么样没法全料到，所以每次都亲眼核对一遍，不靠推断
     func isLeaking(_ places: [ClosedRange<Double>]) async -> Bool? {
         guard !places.isEmpty, covering() != nil else { return false }
-        // 隔一会儿再看一次，两次都对不上才算：菜单栏刚滑回来的一两帧里，幕布还没跟上
-        for _ in 0..<2 {
+        // 隔一会儿再看一次，两次都对不上才算：菜单栏刚滑回来的一两帧里，幕布还没跟上。
+        // 真没盖住，先把幕布重新放到最上面，再看两次。放回去就好了的，不用停手
+        for look in 0..<4 {
+            if look == 2 { raise() }
             guard await isResting() else { return nil }
             guard await differs(places) else { return false }
             guard await isResting() else { return nil }
             // 被取消了就等不满这一会儿，第二次看到的还是刚才那一帧，不作数
             do { try await Task.sleep(for: .milliseconds(Int(max(5, 60 * pace)))) } catch { return nil }
         }
+        Trace.add("放回最上面也没盖住")
         return true
     }
     private func differs(_ places: [ClosedRange<Double>]) async -> Bool {
@@ -159,7 +165,7 @@ extension Backstage {
     private static var closing: [Int: () -> Void] = [:]
     private static var closings = 0
     /// 菜单栏还在动，下一场要等前面几场都揭完，最多两秒。
-    /// atOnce：用户要点菜单栏上别的图标，图标一淡完就揭，不核对了。不能更早：系统放出一个图标至少让它待满 0.75 秒，那时揭开就全看见了
+    /// atOnce：用户要点菜单栏上别的图标，图标一淡完就揭。不能更早：系统放出一个图标至少让它待满 0.75 秒，那时揭开就全看见了
     static func settled(atOnce: Bool = false) async {
         if atOnce { for rush in Array(closing.values) { rush() } }
         let end = awakeTime() + 2
@@ -257,18 +263,22 @@ extension Backstage {
         return goOn()
     }
 
-    /// 等菜单栏变回拉上幕布前的样子，最多一秒。别的图标正好也变了、对不上时，等它有一阵不动。
-    static func restored(_ shoot: @MainActor () async -> CGImage?, scale: CGFloat, _ front: Runs, unless isRushed: @MainActor () -> Bool = { false }) async {
-        let end = awakeTime() + 1
+    /// 等菜单栏变回拉上幕布前的样子，最多一秒。别的图标正好也变了、对不上时，等它连着四分之一秒不动：
+    /// 等得太短，会把还没淡完的当成「别的图标变了」，一揭就看见它
+    /// isRushed：用户等着点菜单栏上别的图标。也得看一眼再揭，慢的机器上图标会多淡一会儿，但最多再等 0.15 秒
+    static func restored(_ shoot: @MainActor () async -> CGImage?, scale: CGFloat, _ front: Runs, isRushed: @MainActor () -> Bool = { false }) async {
+        var end = awakeTime() + 1, wasRushed = false
         var last: Runs?
         var same = 0
-        while !isRushed(), awakeTime() < end, let bar = await shoot() {
+        while true {
+            if isRushed(), !wasRushed { wasRushed = true; end = min(end, awakeTime() + 0.15) }
+            guard awakeTime() < end, let bar = await shoot() else { return }
             let now = await inBackground { Runs(bar, scale: scale) }
             if now.isStill(since: front) { return }
             same = last.map(now.isStill) == true ? same + 1 : 0
             last = now
-            if same >= 4 { return }
-            try? await Task.sleep(for: .milliseconds(30))
+            if same >= 8 { return }
+            try? await Task.sleep(for: .milliseconds(wasRushed ? 10 : 30))
         }
     }
 
@@ -287,7 +297,7 @@ extension Backstage {
         Task {
             // 先等它该淡完，再看恢复没有。刚拨完开关时，截图里它会先没了，几十毫秒后又冒出来慢慢淡，早看的不作数
             try? await Task.sleep(for: .seconds(max(0, soonest - awakeTime())))
-            await restored(rig.bar, scale: rig.scale, front) { isRushed }
+            await restored(rig.bar, scale: rig.scale, front, isRushed: { isRushed })
             once(isRushed ? "用户点了菜单栏" : "菜单栏恢复了") // 日志
             latest.cancel()
         }

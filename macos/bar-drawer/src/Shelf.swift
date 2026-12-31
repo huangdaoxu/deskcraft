@@ -182,6 +182,9 @@ import SwiftUI
         Task { await Backstage.settled(atOnce: true); again() }
     }
 
+    /// 正开着、或者正要点开的是不是它
+    static func isServing(_ id: String) -> Bool { serving?.id == id }
+
     @discardableResult private static func show(_ new: ShelfPanel, at x: CGFloat? = nil) -> Int {
         if let old = panel, old !== new { old.dismiss() }
         openID += 1; let mine = openID; panel = new

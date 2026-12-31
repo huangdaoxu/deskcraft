@@ -176,13 +176,19 @@ extension Curtain {
     /// 菜单栏往下滑出来时，幕布要领先它一点：问位置、挪窗口都要时间，跟在后面的话，下沿会露出一截底下的图标。
     /// 它一帧走七到十五点，领先 20 点够两帧。往上收时老实跟着，慢了也只是多盖一会儿
     struct Lead {
-        private var last: CGFloat?, isComing = false
-        /// 它现在离原位多远 → 幕布该离原位多远
+        private var last: CGFloat?, place: CGFloat?, isComing = false, misses = 0
+        /// 它现在离原位多远 → 幕布该离原位多远。都是 nil 就是收走了
         mutating func next(_ offset: CGFloat?) -> CGFloat? {
+            guard let offset else {
+                misses += 1
+                if misses < 2 { return place } // 系统重排图标时，偶尔有一眼看不到它。连着两眼都没有才算收走，不然图标会光着闪一下
+                (last, place) = (nil, nil); return nil
+            }
+            misses = 0
             // 它一帧才动一格，会连着问到同一个数。这时算它方向没变，不然幕布退回去又冲出来，来回抖
-            if let offset, offset != last { isComing = last.map { offset > $0 } ?? true }
-            last = offset
-            return offset.map { isComing ? min(0, $0 + 20) : $0 }
+            if offset != last { isComing = last.map { offset > $0 } ?? true }
+            last = offset; place = isComing ? min(0, offset + 20) : offset
+            return place
         }
     }
 }

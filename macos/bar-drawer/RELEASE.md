@@ -17,6 +17,7 @@ BarDrawer folds the menu bar icons you choose behind a single icon. Click it and
 - Popovers open right below the row, under the icon you clicked. They used to stay up by the menu bar and push the row out of the way.
 - Icon pictures refresh several at a time: four take about 1.7 seconds instead of 4, and live numbers keep moving meanwhile.
 - Fixed: over a full-screen app, folded icons could show in the real menu bar if it slid away at just the wrong moment.
+- Fixed: after a while in full screen, folded icons could stay visible in the real menu bar for up to five minutes.
 - Fixed: folded icons could show for half a second if you clicked another menu bar icon right after opening the row.
 - Fixed: now and then a panel opened up by the menu bar instead of below the row.
 - Fixed: a panel that took a second to appear could be left on screen if you had already clicked something else.
@@ -42,6 +43,7 @@ This is an early version, tested mainly on one M1 Pro MacBook. Not there yet: ch
 - 气泡面板也开在那一条正下方、对着你点的图标。以前它留在菜单栏底下，那一条只好让开。
 - 图标的样子一次刷新好几个：4 个约 1.7 秒，以前要 4 秒，期间数字照样在变。
 - 修好：在全屏的 App 里，菜单栏正好在那一瞬间滑走时，收着的图标会露在真菜单栏里。
+- 修好：在全屏里用久了，收着的图标偶尔会露在真菜单栏里，最长五分钟。
 - 修好：刚打开那一条就去点菜单栏上别的图标，收着的图标会露出来半秒。
 - 修好：偶尔有面板开在菜单栏底下，没有挪到那一条下面。
 - 修好：有的面板要一秒多才弹出来，这时你已经点了别的，它就留在屏幕上关不掉。

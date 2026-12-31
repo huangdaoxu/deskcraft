@@ -25,7 +25,13 @@ import AppKit
     }
     private func tick() { item.button!.title = "CPU \(Int.random(in: 1...99))%  MEM \(Int.random(in: 30...60))%  ↓\(Int.random(in: 1...999)) KB/s" }
     @objc private func nothing() {}
-    @objc private func togglePopover() { if pop.isShown { pop.close() } else { pop.show(relativeTo: item.button!.bounds, of: item.button!, preferredEdge: .minY) } }
+    /// Delay：答应得很快，过这么多秒才弹出来
+    @objc private func togglePopover() {
+        if pop.isShown { return pop.close() }
+        CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication)
+        let delay = CFPreferencesCopyAppValue("Delay" as CFString, kCFPreferencesCurrentApplication) as? Double ?? 0
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [self] in pop.show(relativeTo: item.button!.bounds, of: item.button!, preferredEdge: .minY) }
+    }
     @objc private func togglePanel() {
         if let panel { panel.orderOut(nil); self.panel = nil; monitor.map(NSEvent.removeMonitor); monitor = nil; return }
         let icon = item.button!.window!.frame

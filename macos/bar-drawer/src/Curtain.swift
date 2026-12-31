@@ -111,6 +111,13 @@ import AppKit
         if abs(window.frame.origin.y - next.origin.y) > 0.5 { window.setFrameOrigin(next.origin) }
         if isHiddenForMenuBar { isHiddenForMenuBar = false; window.orderFrontRegardless() }
     }
+    /// 菜单栏好好地待在原位，幕布却没盖住：回原位，重新放到最上面
+    func raise() {
+        guard Self.active.contains(where: { $0 === self }) else { return }
+        // 日志：为什么没盖住，全靠这一行查
+        Trace.add("幕布 #\(window.windowNumber) 没盖住：藏着 \(isHiddenForMenuBar) 可见 \(window.isVisible) 露出 \(window.occlusionState.contains(.visible)) 在这个空间 \(window.isOnActiveSpace) 位置 \(Int(window.frame.minX)),\(Int(window.frame.minY)) 应在 \(Int(restFrame.minY))；顶上的窗口 \(SystemBar.atTop(of: displayBounds))")
+        isHiddenForMenuBar = false; window.setFrameOrigin(restFrame.origin); window.orderFrontRegardless()
+    }
     private func refreshSoon() {
         pending?.cancel()
         pending = Task { try? await Task.sleep(for: .milliseconds(30)); if !Task.isCancelled { await refresh() } }
@@ -120,17 +127,16 @@ import AppKit
         let band = band, display = displayBounds
         let mine = Set([getpid()] + NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent").map(\.processIdentifier))
         let desktopHide = SystemBar.hidesOnDesktop
-        var last: [Int]?, sawBar = false, barID: Int?
+        var last: [Int]?, sawBar = false
         while !Task.isCancelled {
             let needLayout = !isFixed
             let snap = await inBackground {
                 let s = SystemBar.windows()
                 let autoHide = desktopHide || SystemBar.isFullScreen(in: s.tags, on: display)
                 let offset = autoHide ? SystemBar.offset(in: s.tags, on: display) : 0
-                return (autoHide: autoHide, offset: offset, id: SystemBar.shown(in: s.tags, on: display)?.id, layout: needLayout ? Self.layout(of: s.bars, in: band, except: mine) : [])
+                return (autoHide: autoHide, offset: offset, layout: needLayout ? Self.layout(of: s.bars, in: band, except: mine) : [])
             }
             guard !Task.isCancelled else { return }
-            barID = snap.id ?? barID
             // 先看到过它露着，才跟着它收。认不出菜单栏那个窗口的话，就当它一直在：宁可多盖，也不能让图标露出来
             sawBar = sawBar || snap.offset != nil
             if snap.autoHide, sawBar { follow(snap.offset) }
@@ -138,17 +144,20 @@ import AppKit
                 if let last, last != snap.layout { await refresh() }
                 last = snap.layout
             } else if isFixed, !snap.autoHide { return }
-            // 收着的时候只盯它那一个窗口，它一露头就跟上，不然头一两帧里图标是光着的。隔一秒还是全看一遍
-            if snap.autoHide, isHiddenForMenuBar, let id = barID {
-                for _ in 0..<120 where !Task.isCancelled {
-                    if await inBackground({ SystemBar.isOnScreen(id) }) { break }
+            // 收着、正在滑、忽然看不到它的时候，只盯菜单栏那几个窗口，跟得紧：慢一两帧，图标就光着了。
+            // 隔 0.2 秒还是全看一遍，系统可能新建一个，也可能已经退了全屏
+            if snap.autoHide, sawBar, snap.offset != 0 {
+                let ids = await inBackground { SystemBar.all(in: SystemBar.windows(all: true).tags, on: display).map(\.id) }
+                for _ in 0..<25 {
                     try? await Task.sleep(for: .milliseconds(8))
+                    let offset = await inBackground { SystemBar.offset(in: SystemBar.tags(of: ids), on: display) }
+                    guard !Task.isCancelled else { return }
+                    follow(offset)
+                    if offset == 0 { break }
                 }
                 continue
             }
-            // 正在滑的时候跟紧一点
-            let isSliding = snap.offset.map { $0 != 0 } ?? false
-            try? await Task.sleep(for: .milliseconds(isSliding ? 8 : snap.autoHide ? 30 : 350))
+            try? await Task.sleep(for: .milliseconds(snap.autoHide ? 30 : 350))
         }
     }
     func drop() {

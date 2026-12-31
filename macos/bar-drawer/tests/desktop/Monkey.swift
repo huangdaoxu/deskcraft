@@ -113,7 +113,9 @@ private func resourceSnapshot(pid: pid_t) -> (rssKB: Int, drawerWins: Int, drawe
 
         func currentSpot() -> CGPoint { let h = drawer.handle ?? initialHandle; return CGPoint(x: h.midX, y: 12) }
         func ensureBarForHandle() async { if inFullscreen && !fullBarVisible && drawer.row == nil { await setFullBar(true) } }
-        func currentGap() -> Range<Int> { let h = drawer.handle ?? initialHandle; return 460..<max(461, Int(h.minX) - 3) }
+        // 折栏图标左边那一截本来是空的。常驻的 App 重开以后，折栏图标会换位置，取这一段里它到过的最左边
+        var leftmost = initialHandle.minX
+        func noteHandle() { if let x = drawer.handle?.minX, x > 460 { leftmost = min(leftmost, x) } }
         func drawerLeftovers() -> [Window] { let pid = process(Drawer.id); return windows().filter { $0.pid == pid && $0.layer >= 24 && ($0.frame.width > 50 || $0.frame.height > 35) } }
         func fakeLeftovers() -> [(String, Window)] {
             let wins = windows()
@@ -149,6 +151,18 @@ private func resourceSnapshot(pid: pid_t) -> (rssKB: Int, drawerWins: Int, drawe
                 NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).forEach { $0.forceTerminate() }
                 _ = await wait(1.0) { process(bundleID) == 0 }
             }
+        }
+        /// 已知的限制，不算失败：菜单栏自己收着时，右键没法替用户点，只能把图标放回去请他自己点；那时打开的那一条也没有幕布
+        func knownGaps(since last: String?) -> [ClosedRange<Double>] {
+            let all = drawer.trace, clock = DateFormatter(); clock.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
+            let today = clock.string(from: Date()).prefix(11)
+            func at(_ line: String) -> Double { clock.date(from: String(today) + String(line.prefix(12))).map { now() - Date().timeIntervalSince($0) } ?? now() }
+            var gaps: [ClosedRange<Double>] = [], from: Double?
+            for line in all[(last.flatMap { all.lastIndex(of: $0) }.map { $0 + 1 } ?? 0)...] {
+                if line.contains("unreachable") || line.contains("拍不到，重新找了一遍") { from = from ?? at(line) - 0.3 }
+                if line.contains("打开那一条"), let a = from { gaps.append(a...max(a, at(line) + 1)); from = nil }
+            }
+            return gaps + (from.map { [$0...now()] } ?? [])
         }
         func saveShot(_ name: String) { guard failShots < 12 else { return }; failShots += 1; _ = shellOut("/usr/sbin/screencapture", ["-x", shotsDir.appendingPathComponent(name).path]) }
         func reportFailure(seg: Int, title: String, detail: String, actions: [String], traceBefore: String?) {
@@ -290,7 +304,7 @@ private func resourceSnapshot(pid: pid_t) -> (rssKB: Int, drawerWins: Int, drawe
                     }
                 default: break
                 }
-                counts[kind, default: 0] += 1
+                counts[kind, default: 0] += 1; noteHandle()
                 actions.append("#\(step) [\(ts)]\(fast ? "快" : "") \(desc)")
                 await pause(fast ? rng.double(in: 0.03...0.22) : rng.double(in: 0.25...1.5))
             }
@@ -300,13 +314,16 @@ private func resourceSnapshot(pid: pid_t) -> (rssKB: Int, drawerWins: Int, drawe
             await pause(3.0)
 
             // 1a) 全程录屏逐帧检查：本段内（含打开、乱点、关掉揭幕）收着的图标不能在真菜单栏里冒出来
-            let gap = currentGap()
+            noteHandle()
+            let gap = 460..<max(461, Int(leftmost) - 3)
             let segFrames = film.since(segStart)
-            var badMarks: [String] = []
+            var badMarks: [String] = [], passed = 0
+            let known = knownGaps(since: traceBefore)
             for f in segFrames {
                 if ignoreFilm.contains(where: { $0.contains(f.time) }) { continue }
                 let m = f.marks(film.width, x: gap, y: 4..<26)
                 guard !m.isEmpty else { continue }
+                if known.contains(where: { $0.contains(f.time) }) { passed += 1; continue }
                 if badMarks.count < 4, leakShots < 12 {
                     leakShots += 1
                     f.save(film.width, to: shotsDir.appendingPathComponent("leak-\(leakShots)-seg\(seg)-\(Int((f.time - segStart) * 1000))ms.png"))
@@ -321,7 +338,7 @@ private func resourceSnapshot(pid: pid_t) -> (rssKB: Int, drawerWins: Int, drawe
             let dLeft = drawerLeftovers(), fLeft = fakeLeftovers()
             if !dLeft.isEmpty || !fLeft.isEmpty {
                 saveShot("fail-seg\(seg)-leftover.png")
-                let dStr = dLeft.map { "折栏层\($0.layer)(\(Int($0.frame.minX)),\(Int($0.frame.minY)),\(Int($0.frame.width))x\(Int($0.frame.height)))" }
+                let dStr = dLeft.map { "折栏层\($0.layer)(\(Int($0.frame.minX)),\(Int($0.frame.minY)),\(Int($0.frame.width))x\(Int($0.frame.height)) 透明度\($0.alpha))" }
                 let fStr = fLeft.map { "\($0.0)层\($0.1.layer)(\(Int($0.1.frame.minX)),\(Int($0.1.frame.minY)),\(Int($0.1.frame.width))x\(Int($0.1.frame.height)))" }
                 reportFailure(seg: seg, title: "点空白 3 秒后仍有残余窗口", detail: (dStr + fStr).joined(separator: "；"), actions: actions, traceBefore: traceBefore)
             }
@@ -339,6 +356,7 @@ private func resourceSnapshot(pid: pid_t) -> (rssKB: Int, drawerWins: Int, drawe
             if nowPID != initialPID || !newCrashes.isEmpty {
                 reportFailure(seg: seg, title: "折栏进程异常或崩溃", detail: "PID \(initialPID)→\(nowPID) 新增崩溃日志=\(newCrashes.sorted())", actions: actions, traceBefore: traceBefore)
             }
+            let segRes = resourceSnapshot(pid: nowPID)
 
             // 若当前在全屏且菜单栏收着，先把菜单栏露出来再核对常驻图标与点折栏重开
             if inFullscreen && !fullBarVisible {
@@ -354,7 +372,8 @@ private func resourceSnapshot(pid: pid_t) -> (rssKB: Int, drawerWins: Int, drawe
 
             // 2e) 再点折栏图标，0.5 秒内那一条要弹出来，格子数对（4 格）；从这里起无缝接入下一段录屏
             film.forget()
-            segStart = now()
+            segStart = now(); leftmost = .infinity; noteHandle()
+            if leftmost == .infinity { leftmost = initialHandle.minX }
             let reopenStart = click(currentSpot())
             let openedAt = await wait(0.5) { drawer.row.map { $0.alpha > 0.99 } == true }
             let openMs = openedAt.map { Int(($0 - reopenStart) * 1000) } ?? -1
@@ -375,7 +394,8 @@ private func resourceSnapshot(pid: pid_t) -> (rssKB: Int, drawerWins: Int, drawe
                 await pause(0.6)
             }
 
-            print("完成 第\(seg)段(\(actions.count)步, 累计\(totalSteps)步, \(Int(now() - t0))/\(Int(duration))s, 全屏=\(inFullscreen), 录屏\(segFrames.count)帧, 重开=\(openMs)ms, 累计失败=\(totalFailures))")
+            let segFP = segRes.footprint.isEmpty ? "" : " | \(segRes.footprint)"
+            print("完成 第\(seg)段(\(actions.count)步, 累计\(totalSteps)步, \(Int(now() - t0))/\(Int(duration))s, 全屏=\(inFullscreen), 录屏\(segFrames.count)帧\(passed > 0 ? "（\(passed) 帧属于已知限制）" : ""), 重开=\(openMs)ms, RSS=\(String(format: "%.1f", Double(segRes.rssKB) / 1024))MB, 窗口=\(segRes.drawerWins), 累计失败=\(totalFailures))\(segFP)")
             fflush(stdout)
         }
 
