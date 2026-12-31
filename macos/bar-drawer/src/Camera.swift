@@ -11,6 +11,9 @@ import ScreenCaptureKit
     }
 
     let scale: CGFloat
+    /// 最近一次 bar() 剥出来的底色条（1 像素宽、菜单栏高）；本来就是透明底时是 nil
+    private(set) var fill: CGImage?
+    private var notedNonUniform = false
     private let strip: CGRect
     private let icons: SCContentFilter, everything: SCContentFilter, behind: SCContentFilter
     /// 下面的窗口会在菜单栏上投一层阴影。只截菜单栏那么高的话，系统会把那些窗口连同阴影一起略掉，所以多截一截
@@ -29,8 +32,14 @@ import ScreenCaptureKit
         behind = SCContentFilter(display: display, excludingApplications: apps.filter { ["com.apple.MenuBarAgent", Bundle.main.bundleIdentifier].contains($0.bundleIdentifier) }, exceptingWindows: [])
         icons.includeMenuBar = true; everything.includeMenuBar = true; behind.includeMenuBar = false
     }
-    /// 只有图标，底是透明的
-    func bar() async -> CGImage? { await shoot(icons, strip) }
+    /// 只有图标，底是透明的。菜单栏本身带纯色/半透明底时自动剥掉，底色记在 fill 里。
+    func bar() async -> CGImage? {
+        guard let raw = await shoot(icons, strip) else { return nil }
+        let peeled = await inBackground { Backdrop.peel(raw) }
+        fill = peeled.fill
+        if peeled.isNonUniform, !notedNonUniform { notedNonUniform = true; Trace.add("菜单栏底色不均匀，跳过取底") }
+        return peeled.image
+    }
     /// 连同背后的桌面，和眼睛看到的一样。比菜单栏高一截，上面那部分才是
     func view() async -> CGImage? { await photograph(everything, tall) }
     /// 只有图标背后的桌面，没有图标，也没有折栏自己的窗口。同样高一截

@@ -138,24 +138,26 @@ enum PanelOpener {
     func run(_ stage: Backstage?, right: Bool, ratio: Double, _ row: ShelfPanel) async -> Ending {
         self.stage = stage
         guard let icons = await expose(stage), !icons.isEmpty else { return isOver ? .done : .crowded }
+        let active = stage?.isActive == true ? stage : nil
+        self.stage = active
         let icon = IconPresser.choose(icons, ratio), pids = pids, mind = mind; self.icon = icon
         guard !isOver, let layout = row.layout(id, icon.frame) else { return .done }
         var real = RealMenu(icon: icon, right: right, pids: pids)
-        if let entries = await inBackground({ [real] in real.attached.flatMap { MenuEntry.list($0) } }) { return isOver ? .done : await menu(real, entries, isRead: false, stage, layout, row) }
+        if let entries = await inBackground({ [real] in real.attached.flatMap { MenuEntry.list($0) } }) { return isOver ? .done : await menu(real, entries, isRead: false, active, layout, row) }
         guard !isOver else { return .done }
         // 面板会先在真图标底下露面，挪好之前先挡住
-        let cover = await stage?.cover(layout.reach()); defer { cover?.drop() }
+        let cover = await active?.cover(layout.reach()); defer { cover?.drop() }
         guard !isOver else { return .done } // 截图的工夫，用户可能已经点了别处
-        stage?.letThrough(true) // 不认「按一下」的图标要真的点，鼠标得穿过盖着的画面
+        active?.letThrough(true) // 不认「按一下」的图标要真的点，鼠标得穿过盖着的画面
         let result = await inBackground { PanelOpener.open(icon, right: right, pids, layout, mind) }
-        stage?.letThrough(false); Trace.add("\(id) 点开了：\(result)")
+        active?.letThrough(false); Trace.add("\(id) 点开了：\(result)")
         switch result {
         case .window, .nothing: return .done
         case .menu(let window):
             // 点了才临时弹的菜单：照样在遮挡后面读完、关掉，照着弹
             real.isBrief = true
-            if let stage, cover != nil, let open = await inBackground({ [real] in real.read(window) }), let entries = await real.look(stage, id, open) {
-                cover?.drop(); return isOver ? .done : await menu(real, entries, isRead: true, stage, layout, row)
+            if let active, cover != nil, let open = await inBackground({ [real] in real.read(window) }), let entries = await real.look(active, id, open) {
+                cover?.drop(); return isOver ? .done : await menu(real, entries, isRead: true, active, layout, row)
             }
             cover?.drop(); return await watch(PanelOpener.Panel(id: window.id, natural: window.frame, placed: window.frame, window: nil), layout, row)
         case .panel(let panel):
@@ -166,8 +168,11 @@ enum PanelOpener {
         }
     }
     private func expose(_ stage: Backstage?) async -> [IconPresser.Icon]? {
-        if let stage { return await stage.serve(id) }
-        // 没有「录屏」权限，盖不住菜单栏，就直接放回去
+        if let stage, stage.isActive {
+            if let icons = await stage.serve(id) { return icons }
+            if !stage.isBlind { return nil }
+        }
+        // 没有「录屏」权限、或拍不到当前菜单栏：盖不住菜单栏，就直接只放回这一个
         engine.reveal(id); let list = Array(pids)
         // 菜单栏自己藏着时（全屏）看不出来露没露，它报了图标就试着按
         return await inBackground { IconPresser.find(list, within: 1) ?? { $0.isEmpty ? nil : $0 }(IconPresser.icons(list)) }
@@ -214,6 +219,8 @@ enum PanelOpener {
 
     /// 没有幕布时是自己放出来的，自己收回去
     func putBack() { if engine.mode == .one(id) { engine.fold() } }
+    /// 没有幕布、但面板没关（用户钉住了）：交给引擎守着，关掉后马上收回
+    func leaveOpen() { engine.baseline.subtract(Set(open.map(\.id))); engine.used = !open.isEmpty }
     /// 用户改主意了：还没点下去的就不点了，已经点下去的等它弹出来就关掉。要当场调用，晚几毫秒就点下去了。
     /// 停下来以后要等 run 返回，才能动图标：图标先没了，弹出来的东西就没人管，会留在屏幕上
     func stop() { mind.set(); popup?.cancel(); stage?.interrupt() }

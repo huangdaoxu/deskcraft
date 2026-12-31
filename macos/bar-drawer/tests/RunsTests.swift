@@ -94,6 +94,96 @@ import AppKit
         check("没有刘海时，从 App 菜单右边开始盖", Runs(bar(base), scale: 2).changing(notch: nil).lowerBound < 210)
         func dark(_ ink: NSColor) -> Bool { let i = bar(base, ink: ink), r = Runs(i, scale: 2); return Runs.isDark(i, r.icons.last!, scale: 2) }
         check("分得清深色字和浅色字", dark(.black) && !dark(.white))
+        backdropTests(base: base, addedIcon: .plain(18, 0b100111100), slot: slot)
         print(failed == 0 ? "全部通过" : "\(failed) 项失败"); exit(failed == 0 ? 0 : 1)
+    }
+
+    /// 造带底色的菜单栏：透明底、不透明灰底（带底部透明行）、半透明底、不透明黑底，以及彩色图标和渐变非纯色底
+    static func backdropTests(base: [Icon], addedIcon: Icon, slot: Double) {
+        let w = 1512 * 2, h = 33 * 2
+        let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
+        let info = CGImageAlphaInfo.premultipliedLast.rawValue
+        func pixels(_ img: CGImage) -> [UInt8] {
+            var px = [UInt8](repeating: 0, count: img.width * img.height * 4)
+            CGContext(data: &px, width: img.width, height: img.height, bitsPerComponent: 8, bytesPerRow: img.width * 4, space: srgb, bitmapInfo: info)!.draw(img, in: CGRect(x: 0, y: 0, width: img.width, height: img.height))
+            return px
+        }
+        /// 把透明底图标图叠到指定每行底色上（bottomClear：最底两行留透明，模拟 30pt 菜单栏配 31pt 条）
+        func over(_ fg: CGImage, rowColor: (Int) -> (CGFloat, CGFloat, CGFloat, CGFloat)) -> CGImage {
+            let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: srgb, bitmapInfo: info)!
+            for y in 0..<h {
+                let (r, g, b, a) = rowColor(y)
+                ctx.setFillColor(CGColor(colorSpace: srgb, components: [r, g, b, a])!)
+                // CGContext 原点在左下，行号 y=0 是顶部
+                ctx.fill(CGRect(x: 0, y: h - 1 - y, width: w, height: 1))
+            }
+            ctx.draw(fg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return ctx.makeImage()!
+        }
+        /// 把 peel 出来的图标叠回 fill，和原图逐像素比，返回最大通道差
+        func maxRoundTripDiff(_ raw: CGImage, _ res: Backdrop.Result) -> Int {
+            guard let fill = res.fill else { return 999 }
+            let ctx = CGContext(data: nil, width: raw.width, height: raw.height, bitsPerComponent: 8, bytesPerRow: raw.width * 4, space: srgb, bitmapInfo: info)!
+            ctx.interpolationQuality = .none
+            ctx.draw(fill, in: CGRect(x: 0, y: 0, width: raw.width, height: raw.height))
+            ctx.draw(res.image, in: CGRect(x: 0, y: 0, width: raw.width, height: raw.height))
+            let a = pixels(raw), b = pixels(ctx.makeImage()!)
+            return zip(a, b).reduce(0) { max($0, abs(Int($1.0) - Int($1.1))) }
+        }
+        /// 在透明底菜单栏上再画两个彩色半透明抗锯齿图标，验证彩色保真
+        func withColors(_ fg: CGImage) -> CGImage {
+            let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: srgb, bitmapInfo: info)!
+            ctx.draw(fg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            ctx.setFillColor(CGColor(colorSpace: srgb, components: [0.15, 0.78, 0.35, 1])!)
+            ctx.fillEllipse(in: CGRect(x: 920 * 2, y: 8 * 2, width: 16 * 2, height: 16 * 2))
+            ctx.setFillColor(CGColor(colorSpace: srgb, components: [0.95, 0.3, 0.1, 0.65])!)
+            ctx.fillEllipse(in: CGRect(x: 950 * 2, y: 8 * 2, width: 16 * 2, height: 16 * 2))
+            return ctx.makeImage()!
+        }
+
+        let clearBefore = bar(base, ink: .black), clearAfter = bar([base[0], base[1], base[2], base[3], addedIcon, base[4], base[5], base[6]], ink: .black)
+        let refBefore = Runs(clearBefore, scale: 2), refAfter = Runs(clearAfter, scale: 2)
+
+        // 1. 透明底原样返回
+        let rClear = Backdrop.peel(clearBefore)
+        check("去底色：透明底原样返回，fill 为 nil", rClear.fill == nil && !rClear.isNonUniform && rClear.image === clearBefore)
+
+        // 2. 不透明灰底（顶部有微弱竖向渐变、最底两行透明）与半透明底：切出一样的段、一样的样子、叠回去最多差 1
+        let opaqueGrey: (Int) -> (CGFloat, CGFloat, CGFloat, CGFloat) = { y in y >= h - 2 ? (0, 0, 0, 0) : (0.855 - CGFloat(y) * 0.0005, 0.855 - CGFloat(y) * 0.0005, 0.855 - CGFloat(y) * 0.0005, 1) }
+        let semiGrey: (Int) -> (CGFloat, CGFloat, CGFloat, CGFloat) = { _ in (0.92, 0.92, 0.92, 0.55) }
+        for (name, bg) in [("不透明灰底", opaqueGrey), ("半透明底", semiGrey)] {
+            let rawB = over(clearBefore, rowColor: bg), rawA = over(clearAfter, rowColor: bg)
+            let pB = Backdrop.peel(rawB), pA = Backdrop.peel(rawA)
+            let runsB = Runs(pB.image, scale: 2), runsA = Runs(pA.image, scale: 2)
+            let sameCount = runsB.icons.count == refBefore.icons.count && runsA.icons.count == refAfter.icons.count
+            let sameLooks = zip(runsB.icons, refBefore.icons).allSatisfy { abs($0.start - $1.start) <= 1 && abs($0.end - $1.end) <= 1 && $0.difference($1) < 0.08 }
+            let found = Runs.added(before: runsB, after: runsA)
+            let darkOK = Runs.isDark(pB.image, runsB.icons.last!, scale: 2)
+            let colorRaw = over(withColors(clearBefore), rowColor: bg)
+            let colorDiff = maxRoundTripDiff(colorRaw, Backdrop.peel(colorRaw))
+            check("去底色（\(name)）：切出同样的段与样子、找对新增图标、深色字判断对", pB.fill != nil && !pB.isNonUniform && sameCount && sameLooks && fits(found, 18, right: slot) && darkOK)
+            check("去底色（\(name)）：彩色和抗锯齿图标叠回底色最多差 1（实测 \(colorDiff)）", colorDiff <= 1)
+        }
+
+        // 3. 不透明黑底 + 浅色字（全屏深色菜单栏）
+        let whiteBefore = bar(base, ink: .white), whiteAfter = bar([base[0], base[1], base[2], base[3], addedIcon, base[4], base[5], base[6]], ink: .white)
+        let darkBg: (Int) -> (CGFloat, CGFloat, CGFloat, CGFloat) = { _ in (0.08, 0.08, 0.08, 1) }
+        let pDarkB = Backdrop.peel(over(whiteBefore, rowColor: darkBg)), pDarkA = Backdrop.peel(over(whiteAfter, rowColor: darkBg))
+        let rDarkB = Runs(pDarkB.image, scale: 2), rDarkA = Runs(pDarkA.image, scale: 2)
+        let darkColorRaw = over(withColors(whiteBefore), rowColor: darkBg)
+        let darkColorDiff = maxRoundTripDiff(darkColorRaw, Backdrop.peel(darkColorRaw))
+        check("去底色（不透明黑底浅色字）：认出全部图标且识别为浅色字", pDarkB.fill != nil && rDarkB.icons.count == refBefore.icons.count && fits(Runs.added(before: rDarkB, after: rDarkA), 18, right: slot) && !Runs.isDark(pDarkB.image, rDarkB.icons.last!, scale: 2))
+        check("去底色（不透明黑底浅色字）：叠回底色最多差 1（实测 \(darkColorDiff)）", darkColorDiff <= 1)
+
+        // 4. 横向彩色渐变（非纯色底，没有任何像素占到三成）：标记 isNonUniform、不强行去底
+        let gradCtx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: srgb, bitmapInfo: info)!
+        for x in 0..<w {
+            let t = CGFloat(x) / CGFloat(w)
+            gradCtx.setFillColor(CGColor(colorSpace: srgb, components: [t, 1 - t, 0.5, 1])!)
+            gradCtx.fill(CGRect(x: x, y: 0, width: 1, height: h))
+        }
+        let gradImg = gradCtx.makeImage()!
+        let rGrad = Backdrop.peel(gradImg)
+        check("去底色（非纯色横向渐变）：标 isNonUniform 且原样返回", rGrad.isNonUniform && rGrad.fill == nil && rGrad.image === gradImg)
     }
 }

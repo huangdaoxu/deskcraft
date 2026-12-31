@@ -31,14 +31,15 @@ import UniformTypeIdentifiers
     private var blankFile: URL? { home?.appendingPathComponent("looks/none.json") }
     private var widthsFile: URL? { home?.appendingPathComponent("looks/widths.json") }
 
+    private struct BlankStore: Codable { var v = 2; var items: [String: Date] }
+
     func load(_ home: URL) {
         self.home = home
-        inSession = false; sessionMax = [:]; history = [:]; widths = [:]
-        if let blankFile, let data = try? Data(contentsOf: blankFile) { blank = (try? JSONDecoder().decode([String: Date].self, from: data)) ?? [:] }
-        if let widthsFile, let data = try? Data(contentsOf: widthsFile) {
-            if let h = try? JSONDecoder().decode([String: [Double]].self, from: data) { history = h }
-            else if let old = try? JSONDecoder().decode([String: Double].self, from: data) { history = old.mapValues { [$0] } }
-            widths = history.compactMapValues { $0.max() }
+        inSession = false; sessionMax = [:]; history = [:]; widths = [:]; blank = [:]
+        // 0.1.0 以前的格式不认：那时菜单栏有底色就看不懂画面，会把好好的图标记成没有图标
+        if let blankFile, let data = try? Data(contentsOf: blankFile), let saved = try? JSONDecoder().decode(BlankStore.self, from: data), saved.v == 2 { blank = saved.items }
+        if let widthsFile, let data = try? Data(contentsOf: widthsFile), let h = try? JSONDecoder().decode([String: [Double]].self, from: data) {
+            history = h; widths = h.compactMapValues { $0.max() }
         }
         reload()
     }
@@ -127,20 +128,19 @@ import UniformTypeIdentifiers
         }
         if looks[id] == nil { blank[id] = Date(); saveBlank() }
     }
-    private func saveBlank() {
-        guard let url = blankFile else { return }
-        let snap = blank
-        io.async {
-            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? JSONEncoder().encode(snap).write(to: url, options: .atomic)
-        }
+    /// 证实它其实有图标（比如 AX 报出了位置）：从空白名单里挪掉。
+    func unblank(_ ids: [String]) {
+        var changed = false
+        for id in ids where blank.removeValue(forKey: id) != nil { seen.removeValue(forKey: id); changed = true }
+        if changed { saveBlank() }
     }
-    private func saveWidths() {
-        guard let url = widthsFile else { return }
-        let snap = history
+    private func saveBlank() { write(BlankStore(items: blank), to: blankFile) }
+    private func saveWidths() { write(history, to: widthsFile) }
+    private func write(_ value: some Encodable & Sendable, to url: URL?) {
+        guard let url else { return }
         io.async {
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? JSONEncoder().encode(snap).write(to: url, options: .atomic)
+            try? JSONEncoder().encode(value).write(to: url, options: .atomic)
         }
     }
     /// 该重看了：有图标的 20 秒，没图标的 10 分钟
