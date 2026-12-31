@@ -31,8 +31,8 @@ import Combine
 
     /// 外面的世界。测试在 start() 之前换成假的。
     var world = Surroundings.live
-    /// one：别的照旧，只借出这一个。solo：常驻的也先收起来，只留这一个（或一个不留），给它单独拍照
-    enum Mode: Equatable { case folded, open, all, one(String), solo(String?) }
+    /// one：只借出这一个。some：同时放出这几个（solo 为 true 时常驻的也先收）。solo：只留这一个（或全收）单独拍照
+    enum Mode: Equatable { case folded, open, all, one(String), some(Set<String>, solo: Bool = false), solo(String?) }
     var mode = Mode.folded
     /// 后台正拿着它们拍照，先别自动收
     var staged = false { didSet { quietSince = world.now() } }
@@ -264,14 +264,14 @@ import Combine
     }
     /// 现在该关着哪些开关。
     private func wanted(_ list: [SwitchList.Entry], ours: Set<String>) -> Set<String> {
-        var ids: [String] = []
-        let a = settings.arrangement
+        var ids: [String] = []; let a = settings.arrangement
         if settings.enabled {
             switch mode {
             case .folded: ids = a.fold + a.never
             case .open: ids = a.never
             case .all: break
             case .one(let id): ids = (a.fold + a.never).filter { $0 != id }
+            case .some(let set, let solo): ids = ((solo ? apps.filter(\.isRunning).map(\.id) : []) + a.fold + a.never).filter { !set.contains($0) }
             case .solo(let id): ids = (apps.filter(\.isRunning).map(\.id) + a.fold + a.never).filter { $0 != id }
             }
         }

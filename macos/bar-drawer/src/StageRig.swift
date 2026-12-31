@@ -1,5 +1,6 @@
 // 后台拍菜单栏、认图标、搭和揭真机幕布的手段：不带后台状态，测试时可以把 StageRig 换成假的。
 import AppKit
+import os
 
 /// 后台拍菜单栏和盖幕布的手段。真机上接 Camera 和 Curtain，测试时换成假的。
 @MainActor struct StageRig {
@@ -340,5 +341,44 @@ extension Backstage {
         let lastRun = place.flatMap { lastBar.run(in: $0) }
         let sameLook = run.flatMap { nowRun in lastRun.map { nowRun.difference($0) < 0.03 } } ?? false
         return SteadyCheck(now: now, isSteady: sameLook, place: place, run: run)
+    }
+
+    /// 成批拍照里从整条菜单栏截图里认出来的单个图标
+    struct CrowdItem: Sendable {
+        let place: ClosedRange<Double>
+        let run: Runs.Run
+        let steady: Bool
+    }
+
+    /// 成批拍照时对一整张截图的核对结果
+    struct CrowdCheck: Sendable {
+        let now: Runs
+        let changedFromBefore: Bool
+        let barStill: Bool
+        let items: [String: CrowdItem]
+    }
+
+    /// 最多等 seconds 秒；超时就先返回 nil，不等卡住的那个。
+    nonisolated static func askWithTimeout<T: Sendable>(
+        _ seconds: Double,
+        _ work: @escaping @Sendable () async -> T
+    ) async -> T? {
+        await withCheckedContinuation { cont in
+            let done = OSAllocatedUnfairLock(initialState: false)
+            let finish: @Sendable (T?) -> Void = { value in
+                let first = done.withLock { sent -> Bool in
+                    guard !sent else { return false }
+                    sent = true
+                    return true
+                }
+                if first { cont.resume(returning: value) }
+            }
+            let job = Task { finish(await work()) }
+            Task {
+                try? await Task.sleep(for: .milliseconds(Int(max(10, seconds * 1000))))
+                job.cancel()
+                finish(nil)
+            }
+        }
     }
 }

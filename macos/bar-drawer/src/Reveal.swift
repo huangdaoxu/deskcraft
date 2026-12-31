@@ -45,6 +45,14 @@ extension FoldEngine {
         reconcile { mode = .one(id); showsNever = false }
         baseline = floating(shownPids); used = false; quietSince = world.now()
     }
+    /// 同时放出这几个，别的照旧收着。solo：常驻的也先收起来（后台一次拍多个用）。
+    func reveal(_ ids: Set<String>, solo: Bool = false) {
+        guard !stopped, (!solo || (phase == .ready && settings.enabled)) else { return }
+        let valid = solo ? ids : ids.filter { settings.arrangement.zone(of: $0) != .keep }
+        guard !valid.isEmpty else { return }
+        reconcile { mode = .some(valid, solo: solo); if !solo { showsNever = false } }
+        if !solo { baseline = floating(shownPids); used = false; quietSince = world.now() }
+    }
     /// 给它单独拍照：别的全收起来，常驻的也收。nil 是一个都不留。暂停时不动。
     func solo(_ id: String?) { if !stopped, phase == .ready, settings.enabled { reconcile { mode = .solo(id) } } }
     /// 拍完，回到原来的样子。

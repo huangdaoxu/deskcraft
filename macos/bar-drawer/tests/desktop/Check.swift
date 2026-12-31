@@ -66,18 +66,20 @@ final class Eye: @unchecked Sendable {
             }
 
             // 打开
-            var start = click(spot); await pause(2.5)
+            var start = click(spot); await pause(3)
             let log = eye.close()
             check("\(mode)：点一下，那一条弹出来", !log.isEmpty, log.first.map { ms(start, $0.time) } ?? "")
             check("\(mode)：弹出来以后大小和位置没再变", log.count == 1, log.count > 1 ? log.map { "\(ms(start, $0.time)) \($0.frame)" }.joined(separator: " → ") : "")
             calm("打开的时候，菜单栏上别的都没动", since: start, strict: true)
             guard let row = drawer.row else { return }
             guard let cell = drawer.cell("Stats") else { return check("\(mode)：找得到 Stats 那一格", false) }
-            // 不去点它，里面的数字也在变
-            start = now(); await pause(4.5)
-            var changes = 0, last: Frame?
-            for f in film.since(start) { if let last, !f.changes(from: last, film.width, x: Int(cell.x) - 80..<Int(cell.x) + 80, y: 42..<78).isEmpty { changes += 1 }; last = f }
-            check("\(mode)：收在里面的数字会实时变", changes >= 2, "4.5 秒里变了 \(changes) 次")
+            // 不去点它，里面的数字也在变。它每秒变一次；刚打开的一秒要拍别的图标，后面就不能停
+            var changes: [Double] = [], last: Frame?
+            for f in film.since(start + 0.5) {
+                if let last, !f.changes(from: last, film.width, x: Int(cell.x) - 80..<Int(cell.x) + 80, y: 42..<78).isEmpty, f.time - (changes.last ?? 0) > 0.3 { changes.append(f.time) }
+                last = f
+            }
+            check("\(mode)：打开后三秒里，里面的数字一直在变", changes.count >= 2, "在 \(changes.map { ms(start, $0) }.joined(separator: "、")) 变的")
             // 点开大面板
             start = click(cell)
             let opened = await wait(2) { panel().map { abs($0.frame.minY - row.frame.maxY - 5) < 3 } == true }
@@ -91,6 +93,14 @@ final class Eye: @unchecked Sendable {
                 await pause(0.6); click(boxes); await pause(0.8)
                 check("\(mode)：再点一次只关菜单，那一条还在", drawer.row != nil && !windows().contains { $0.pid == drawer.pid && $0.layer == Int(CGWindowLevelForKey(.popUpMenuWindow)) })
                 calm("换来换去的时候，没有图标冒出来", since: start, strict: false)
+            }
+            // 再换一个：气泡。它四周各有 13 点空白，小三角藏在那一条后面
+            if let clips = drawer.cell("Clips") {
+                func bubble() -> Window? { windows().first { $0.pid == process("lab.fake.clips") && $0.layer > 24 && $0.frame.height > 100 } }
+                start = click(clips)
+                let shown = await wait(3) { bubble().map { (-14...6).contains($0.frame.minY - row.frame.maxY) && abs($0.frame.midX - clips.x) < 60 } == true }
+                check("\(mode)：换到 Clips，气泡贴在那一条下面、对着它", shown != nil && drawer.row != nil, shown.map { ms(start, $0) } ?? bubble().map { "气泡在 \($0.frame)，那一条在 \(row.frame)" } ?? "没有气泡")
+                await pause(0.6); calm("气泡出来的时候，没有图标冒出来", since: start, strict: false)
             }
             // 关掉
             move(spot); await pause(0.8); start = click(spot)

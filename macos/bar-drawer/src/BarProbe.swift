@@ -119,6 +119,7 @@ extension FoldEngine {
         case .open: Set(a.fold)
         case .all: Set(a.fold + a.never)
         case .one(let id): [id]
+        case .some(let set, let solo): solo ? [] : set
         }
         return apps.filter { ids.contains($0.id) }.reduce(into: []) { $0.formUnion($1.pids) }
     }
@@ -141,8 +142,8 @@ extension FoldEngine {
         if let vigil { ProcessInfo.processInfo.endActivity(vigil) }
         vigil = nil
     }
-    /// 从下方那一条里只借出来一个
-    var isBorrowing: Bool { if case .one = mode { true } else { false } }
+    /// 从下方那一条里借出来一个或几个
+    var isBorrowing: Bool { switch mode { case .one, .some(_, false): true; default: false } }
     func tick() {
         let now = world.now()
         if holdOpen || staged || trying != nil { quietSince = now; return }

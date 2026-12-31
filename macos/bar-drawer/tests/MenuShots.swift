@@ -18,6 +18,45 @@ extension Snapshots {
         check("遮挡只挡菜单栏下面，不出屏幕", l.reach() == CGRect(x: 562, y: 33, width: 950, height: 949) && l.reach(100, 200) == CGRect(x: 942, y: 33, width: 201, height: 200))
         let three = [0.0, 40, 80].map { x in IconPresser.Icon(item: AXItem(element: AXUIElementCreateSystemWide()), frame: CGRect(x: 900 + x, y: 4, width: 30, height: 24)) }
         check("一个 App 有三个图标：点在哪一段就是哪个", [0.1, 0.5, 0.95].map { IconPresser.choose(three, $0).frame.minX } == [900, 940, 980])
+
+        // 气泡（NSPopover）：hangs、摆法 A 藏小三角 13 点、太高或那一条盖不住小三角时退回原放法、isCovered 只看身子、沿父链找 AXPopover
+        let popIcon = CGRect(x: 722, y: 3, width: 36, height: 24), pop = CGRect(x: 607, y: 26, width: 266, height: 206)
+        let popL = Layout(icon: popIcon, cell: CGRect(x: 624, y: 42, width: 34, height: 34), row: CGRect(x: 556, y: 36, width: 316, height: 46), screen: CGRect(x: 0, y: 0, width: 1024, height: 768), barHeight: 31)
+        check("气泡顶在菜单栏下边（含刘海略偏上）：算 hangs", popL.hangs(pop) && Layout(icon: popIcon, cell: popL.cell, row: popL.row, screen: popL.screen, barHeight: 38).hangs(pop))
+        let dummy = AXItem(element: AXUIElementCreateSystemWide())
+        let spotA = popL.spot(pop, popover: true)
+        let panelA = PanelOpener.Panel(id: 1, natural: pop, placed: CGRect(origin: spotA, size: pop.size), window: dummy, isPopover: true, isTucked: popL.canTuck(pop, at: spotA.x))
+        check("气泡正常高度且那一条盖住小三角：藏进下边 13 点、身子紧贴且不隐去那一条", spotA == CGPoint(x: 508, y: 69) && panelA.isTucked && !panelA.body.intersects(popL.row))
+
+        let tallPop = CGRect(x: 607, y: 26, width: 266, height: 720)
+        let tallSpot = popL.spot(tallPop, popover: true)
+        let tallPanel = PanelOpener.Panel(id: 2, natural: tallPop, placed: CGRect(origin: tallSpot, size: tallPop.size), window: dummy, isPopover: true, isTucked: popL.canTuck(tallPop, at: tallSpot.x))
+        check("气泡太高放不下：退回贴菜单栏放，且隐去那一条", tallSpot.y == 33 && !tallPanel.isTucked && tallPanel.body.intersects(popL.row))
+
+        let narrowRow = Layout(icon: popIcon, cell: CGRect(x: 624, y: 42, width: 34, height: 34), row: CGRect(x: 618, y: 36, width: 46, height: 46), screen: popL.screen, barHeight: 31)
+        let narrowSpot = narrowRow.spot(pop, popover: true)
+        check("那一条太窄盖不住小三角：退回放在那一条下面 5 点", narrowSpot == CGPoint(x: 508, y: 87) && !narrowRow.canTuck(pop, at: narrowSpot.x))
+
+        let cornerRow = Layout(icon: popIcon, cell: popL.cell, row: CGRect(x: 730, y: 36, width: 120, height: 46), screen: popL.screen, barHeight: 31)
+        check("小三角落在那一条圆角边缘盖不住：退回放在那一条下面 5 点", cornerRow.spot(pop, popover: true).y == 87 && !cornerRow.canTuck(pop, at: 508))
+
+        let highRow = Layout(icon: popIcon, cell: popL.cell, row: CGRect(x: 556, y: 10, width: 316, height: 24), screen: popL.screen, barHeight: 31)
+        check("那一条不在菜单栏下方时：不往上挤进菜单栏，退回原放法", !highRow.canTuck(pop, at: 508) && highRow.spot(pop, popover: true).y == 39)
+
+        let fracRow = Layout(icon: popIcon, cell: popL.cell, row: CGRect(x: 556, y: 36.33333333333334, width: 316, height: 46), screen: popL.screen, barHeight: 31)
+        let fracSpot = fracRow.spot(pop, popover: true)
+        let fracPanel = PanelOpener.Panel(id: 4, natural: pop, placed: CGRect(origin: fracSpot, size: pop.size), window: dummy, isPopover: true, isTucked: true)
+        check("小数坐标下气泡身子去掉四周 13 点空白后不误判压住那一条", fracPanel.body.width == 240 && !fracPanel.body.intersects(fracRow.row))
+
+        let unmoved = PanelOpener.Panel(id: 3, natural: pop, placed: pop, window: nil, isPopover: true, isTucked: false)
+        check("气泡挪不了留在原处：正常隐去那一条", unmoved.body.intersects(popL.row))
+
+        let roles = [0: kAXStaticTextRole, 1: kAXGroupRole, 2: kAXPopoverRole, 3: kAXMenuBarRole, 10: kAXWindowRole]
+        let parents = [0: 1, 1: 2, 2: 3, 10: 3]
+        check("沿父元素链找 AXPopover：找到返回气泡，没有返回 nil", PanelOpener.walkPopover(0, role: { roles[$0] }, parent: { parents[$0] }) == 2 && PanelOpener.walkPopover(10, role: { roles[$0] }, parent: { parents[$0] }) == nil)
+        check("沿父元素链找 AXPopover：超过上限不死循环", PanelOpener.walkPopover(0, role: { _ in kAXGroupRole }, parent: { $0 + 1 }) == nil)
+        check("找气泡区分没回话与明确不是", [.cannotComplete, .noValue, .failure, .invalidUIElement].allSatisfy { PanelOpener.classifyPopoverError($0) == .busy } && [.apiDisabled, .attributeUnsupported, .notImplemented].allSatisfy { PanelOpener.classifyPopoverError($0) == .none })
+        check("关气泡只等 0.15 秒，普通面板等 0.45 秒，强关不等", Serving.dismissWait(clicked: true, isPopover: true) == 0.15 && Serving.dismissWait(clicked: true, isPopover: false) == 0.45 && Serving.dismissWait(clicked: false, isPopover: true) == 0 && Serving.dismissWait(clicked: false, isPopover: false) == 0)
     }
 
     private static let sample: [MenuEntry] = [

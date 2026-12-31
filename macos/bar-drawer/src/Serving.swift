@@ -17,18 +17,31 @@ struct Layout: Sendable {
     /// 真图标、被点的那一格、那一条、屏幕
     var icon: CGRect, cell: CGRect, row: CGRect, screen: CGRect, barHeight: CGFloat
 
-    /// 挂在菜单栏下面、离图标不远的，才是图标弹出来的面板。App 自己的大窗口不是。
+    /// 挂在菜单栏下面、离图标不远的，才是图标弹出来的面板或气泡。App 自己的大窗口不是。
     func hangs(_ f: CGRect) -> Bool {
-        (-6...60).contains(f.minY - screen.minY - barHeight) && f.width > 40 && f.height > 40 && f.width < 900 && abs(f.midX - icon.midX) < f.width / 2 + 200
+        (-16...60).contains(f.minY - screen.minY - barHeight) && f.width > 40 && f.height > 40 && f.width < 900 && abs(f.midX - icon.midX) < f.width / 2 + 200
     }
-    /// 该放在哪：和图标的左右关系不变，只是改成对着那一格，贴在那一条下面。太高放不下，就贴着菜单栏放。
-    func spot(_ f: CGRect) -> CGPoint {
-        let x = f.minX + cell.midX - icon.midX
-        return CGPoint(x: max(min(x, screen.maxX - f.width - 6), screen.minX + 6), y: fits(f) ? row.maxY + Self.gap : screen.minY + barHeight + 2)
+    /// 该放在哪：和图标的左右关系不变，只是改成对着那一格，贴在那一条下面。
+    /// 气泡挪走后小三角会歪着指原图标，能藏进那一条下面时就把顶上 13 点藏进去；放不下或那一条盖不住小三角时退回原来的放法。
+    func spot(_ f: CGRect, popover: Bool = false) -> CGPoint {
+        let x = max(min(f.minX + cell.midX - icon.midX, screen.maxX - f.width - 6), screen.minX + 6)
+        let y = popover && canTuck(f, at: x) ? row.maxY - Self.popoverInset
+            : fits(f) ? row.maxY + Self.gap : screen.minY + barHeight + 2
+        return CGPoint(x: x, y: y)
     }
     func fits(_ f: CGRect) -> Bool { row.maxY + Self.gap + f.height <= screen.maxY - 6 }
+    /// 气泡四周各有 13 点空白（含顶上小三角）；放得下、且那一条正好盖住歪掉的小三角时才藏进去。
+    func canTuck(_ f: CGRect, at x: CGFloat) -> Bool {
+        let top = row.maxY - Self.popoverInset
+        guard top >= screen.minY + barHeight, top + f.height - Self.popoverInset <= screen.maxY - 6 else { return false }
+        guard row.height >= Self.popoverInset, f.width >= 40 else { return false }
+        let arrowX = min(max(icon.midX, x + 20), x + f.width - 20)
+        return arrowX >= row.minX + 20 && arrowX <= row.maxX - 20
+    }
     /// 那一条和弹出来的东西之间空多少
     static let gap: CGFloat = 5
+    /// 气泡窗口四周的外边距（顶上含小三角），藏进那一条下面后气泡身子正好紧贴那一条下边
+    static let popoverInset: CGFloat = 13
     /// 点开时要挡住的一块：图标左右各 width 点，从菜单栏底下往下 height 点
     func reach(_ width: CGFloat = 480, _ height: CGFloat = 4000) -> CGRect {
         CGRect(x: icon.midX - width, y: screen.minY + barHeight, width: width * 2, height: height).intersection(screen).integral
@@ -45,16 +58,34 @@ final class ChangedMind: Sendable {
 /// 点真图标，看它弹出了什么。都在后台线程调用。
 enum PanelOpener {
     /// window 是 nil：挪不了，留在它自己弹出来的地方
-    struct Panel: Sendable { let id: Int; var natural: CGRect, placed: CGRect; let window: AXItem? }
+    struct Panel: Sendable {
+        let id: Int; var natural: CGRect, placed: CGRect; let window: AXItem?
+        var isPopover = false, isTucked = false
+        /// 去掉气泡窗口四周 13 点空白和小三角后，身子真正占的区域（用来判断要不要隐去那一条）
+        var body: CGRect {
+            guard isTucked else { return placed }
+            let m = Layout.popoverInset
+            return CGRect(x: placed.minX + m, y: placed.minY + m + 0.5, width: max(0, placed.width - m * 2), height: max(0, placed.height - m * 2 - 0.5))
+        }
+    }
     enum Result: Sendable, CustomStringConvertible {
         case panel(Panel), menu(BarWindow), window, nothing
         var description: String {
             switch self {
-            case .panel(let p): "面板 \(p.placed)\(p.window == nil ? "，挪不了" : "")" // 日志
+            case .panel(let p): "\(p.isPopover ? "气泡" : "面板") \(p.placed)\(p.window == nil ? "，挪不了" : "")" // 日志
             case .menu(let w): "临时弹的菜单 \(w.frame)" // 日志
             case .window: "App 自己的窗口" // 日志
             case .nothing: "没有弹出东西" // 日志
             }
+        }
+    }
+
+    /// 问 App 这个位置是不是气泡：找到了、明确不是，还是它还没回话（冷启动超时或 AX 树没建好）
+    enum PopoverHit: Equatable, Sendable { case found(AXItem), none, busy }
+    static func classifyPopoverError(_ error: AXError) -> PopoverHit {
+        switch error {
+        case .cannotComplete, .noValue, .failure, .invalidUIElement: .busy
+        default: .none
         }
     }
 
@@ -65,30 +96,76 @@ enum PanelOpener {
         func isFront() -> Bool { NSWorkspace.shared.frontmostApplication.map { pids.contains($0.processIdentifier) } ?? false }
         let before = Set(list().map(\.id)), old = pids.flatMap(windows), wasFront = isFront()
         func fresh() -> [BarWindow] { list().filter { !before.contains($0.id) } }
+        func place(_ w: AXItem, natural f: CGRect, isPopover: Bool) -> Result {
+            let to = layout.spot(f, popover: isPopover), moved = move(w, to), placed = moved ? CGRect(origin: to, size: f.size) : f
+            let tucked = moved && isPopover && layout.canTuck(f, at: to.x)
+            func off(_ g: CGRect) -> CGFloat { hypot(g.minX - placed.minX, g.minY - placed.minY) }
+            var panel: BarWindow?
+            for _ in 0..<40 { // 等屏幕上那个也到位
+                panel = fresh().min { off($0.frame) < off($1.frame) }
+                if let panel, off(panel.frame) < 2 { break }
+                usleep(5000)
+            }
+            return panel.map { .panel(Panel(id: $0.id, natural: f, placed: placed, window: moved ? w : nil, isPopover: isPopover, isTucked: tucked)) } ?? .nothing
+        }
         Thread { IconPresser.click(icon, right: right) }.start()
+        var seen: BarWindow?
         // 改主意的那一下点击，可能让它刚开就自己关了，等不到的。但也不能不等：它要是慢半拍才弹出来，就没人管了
         while awakeTime() - start < (mind.isSet ? 0.6 : 1.5) {
             for w in pids.flatMap(windows) where !old.contains(w) {
                 guard let f = BarReader.frame(w.element), layout.hangs(f) else { continue }
-                let to = layout.spot(f), moved = move(w, to), placed = moved ? CGRect(origin: to, size: f.size) : f
-                func off(_ g: CGRect) -> CGFloat { hypot(g.minX - placed.minX, g.minY - placed.minY) }
-                var panel: BarWindow?
-                for _ in 0..<40 { // 等屏幕上那个也到位
-                    panel = fresh().min { off($0.frame) < off($1.frame) }
-                    if let panel, off(panel.frame) < 2 { break }
-                    usleep(5000)
-                }
-                return panel.map { .panel(Panel(id: $0.id, natural: f, placed: placed, window: moved ? w : nil)) } ?? .nothing
+                return place(w, natural: f, isPopover: false)
             }
             if let c = fresh().first {
                 if RealMenu.isMenu(c) { return .menu(c) } // 系统菜单不在 App 的窗口名单里，也挪不了
                 if !layout.hangs(c.frame) { return .window }
-                if awakeTime() - start > 0.6 { return .panel(Panel(id: c.id, natural: c.frame, placed: c.frame, window: nil)) }
+                seen = c
+                // NSPopover 不在 AXWindows 名单里，按窗口中点往上找 AXPopover；它还没回话就多等到 1.2 秒
+                switch popover(at: CGPoint(x: c.frame.midX, y: c.frame.midY), c.pid) {
+                case .found(let pop): return place(pop, natural: BarReader.frame(pop.element) ?? c.frame, isPopover: true)
+                case .none where awakeTime() - start > 0.6: return .panel(Panel(id: c.id, natural: c.frame, placed: c.frame, window: nil))
+                case .busy where awakeTime() - start > 1.2: return .panel(Panel(id: c.id, natural: c.frame, placed: c.frame, window: nil))
+                default: break
+                }
             }
             if !wasFront, awakeTime() - start > 0.5, isFront() { return .window }
             usleep(8000)
         }
-        return .nothing
+        return seen.map { .panel(Panel(id: $0.id, natural: $0.frame, placed: $0.frame, window: nil)) } ?? .nothing
+    }
+    /// 沿父元素链往上找 AXPopover，最多查 12 层。
+    static func walkPopover<T>(_ start: T, role: (T) -> String?, parent: (T) -> T?) -> T? {
+        var cur = start
+        for _ in 0..<12 {
+            if role(cur) == kAXPopoverRole { return cur }
+            guard let up = parent(cur) else { return nil }
+            cur = up
+        }
+        return nil
+    }
+    static func popover(at point: CGPoint, _ pid: pid_t) -> PopoverHit {
+        let app = AXUIElementCreateApplication(pid); AXUIElementSetMessagingTimeout(app, 0.2)
+        var hit: AXUIElement?
+        let err = AXUIElementCopyElementAtPosition(app, Float(point.x), Float(point.y), &hit)
+        guard err == .success, let hit else { return classifyPopoverError(err) }
+        var busy = false
+        func attr(_ e: AXUIElement, _ name: String) -> CFTypeRef? {
+            AXUIElementSetMessagingTimeout(e, 0.2)
+            var v: CFTypeRef?
+            let r = AXUIElementCopyAttributeValue(e, name as CFString, &v)
+            if r == .cannotComplete || r == .invalidUIElement { busy = true }
+            return r == .success ? v : nil
+        }
+        guard let firstRole = attr(hit, kAXRoleAttribute) as? String else { return busy ? .busy : .none }
+        // 冷启动时窗口刚建好还没挂进 AX 树，会先落到 App 自己头上，当成还没回话
+        if firstRole == kAXApplicationRole { return .busy }
+        if let pop = walkPopover(hit, role: { attr($0, kAXRoleAttribute) as? String }, parent: {
+            guard let up = attr($0, kAXParentAttribute), CFGetTypeID(up) == AXUIElementGetTypeID() else { return nil }
+            return (up as! AXUIElement)
+        }) {
+            return .found(AXItem(element: pop))
+        }
+        return busy ? .busy : .none
     }
     private static func windows(_ pid: pid_t) -> [AXItem] {
         let app = AXUIElementCreateApplication(pid); AXUIElementSetMessagingTimeout(app, 0.2)
@@ -130,6 +207,8 @@ enum PanelOpener {
     private weak var stage: Backstage?
     /// 它开着的面板，连旁边再弹出来的小面板
     private(set) var open: [BarWindow] = []
+    /// 正开着的是不是 NSPopover 气泡
+    var isPopover: Bool { panel?.isPopover == true }
 
     init(_ id: String, _ engine: FoldEngine) {
         self.id = id; self.engine = engine; pids = Set((engine.processes[id] ?? []).map(\.pid))
@@ -207,21 +286,39 @@ enum PanelOpener {
 
     /// 守着面板：App 自己又把它摆回去了，或者变了大小，就再放一次。用户自己拖走的不管。
     private func watch(_ first: PanelOpener.Panel, _ layout: Layout, _ row: ShelfPanel) async -> Ending {
-        var panel = first, missing = 0
+        var panel = first, missing = 0, retryPopover = first.window == nil && !first.isPopover
         let start = awakeTime(); self.panel = first
         while !isOver, missing < 3 {
             // 面板太高、或者挪不了，要占用那一条的地方时，那一条先隐去，不压在它上面
-            row.isCovered = panel.placed.intersects(layout.row)
+            row.isCovered = panel.body.intersects(layout.row)
             try? await Task.sleep(for: .milliseconds(awakeTime() - start < 0.8 ? 16 : 100)) // 刚打开时盯紧一点
             let pids = pids, before = before, panelID = panel.id
             open = await inBackground { BarWindow.onScreen().filter { pids.contains($0.pid) && $0.isVisible && !before.contains($0.id) && ($0.layer > 0 || $0.id == panelID) } }
-            guard let now = open.first(where: { $0.id == panel.id })?.frame else { missing += 1; continue }
-            missing = 0
+            guard let item = open.first(where: { $0.id == panel.id }) else { missing += 1; continue }
+            let now = item.frame; missing = 0
+            // 极慢的冷启动过了 1.2 秒才醒来：头一秒里再找一次气泡，找到就补挪到位
+            if retryPopover, awakeTime() - start < 1.0 {
+                switch await inBackground({ PanelOpener.popover(at: CGPoint(x: now.midX, y: now.midY), item.pid) }) {
+                case .found(let pop):
+                    retryPopover = false
+                    let natural = await inBackground { BarReader.frame(pop.element) } ?? now
+                    let to = layout.spot(natural, popover: true)
+                    if await inBackground({ PanelOpener.move(pop, to) }) {
+                        panel = PanelOpener.Panel(id: panel.id, natural: natural, placed: CGRect(origin: to, size: natural.size), window: pop, isPopover: true, isTucked: layout.canTuck(natural, at: to.x))
+                        self.panel = panel; Trace.add("\(id) 补挪了气泡 \(panel.placed)")
+                    }
+                    continue
+                case .none: retryPopover = false
+                case .busy: break
+                }
+            }
             guard let window = panel.window else { continue }
             let isBack = hypot(now.minX - panel.natural.minX, now.minY - panel.natural.minY) < 3, isResized = abs(now.width - panel.placed.width) > 1 || abs(now.height - panel.placed.height) > 1
             guard isBack || isResized else { continue }
-            panel.natural.size = now.size; panel.placed = CGRect(origin: layout.spot(panel.natural), size: now.size)
-            let to = panel.placed.origin
+            panel.natural.size = now.size
+            let to = layout.spot(panel.natural, popover: panel.isPopover)
+            panel.placed = CGRect(origin: to, size: now.size)
+            panel.isTucked = panel.isPopover && layout.canTuck(panel.natural, at: to.x)
             if hypot(now.minX - to.x, now.minY - to.y) > 1 { _ = await inBackground { PanelOpener.move(window, to) } }
         }
         if !isOver { row.isCovered = false }
@@ -235,8 +332,10 @@ enum PanelOpener {
     /// 用户改主意了：还没点下去的就不点了，已经点下去的等它弹出来就关掉。要当场调用，晚几毫秒就点下去了。
     /// 停下来以后要等 run 返回，才能动图标：图标先没了，弹出来的东西就没人管，会留在屏幕上
     func stop() { mind.set(); popup?.cancel(); stage?.interrupt() }
-    /// 关掉它。鼠标点了那一条，多半的面板自己就在关了，等一等，不然又给点开了；还开着才再点一下图标。
-    func dismiss(clicked: Bool) async { if await !gone(within: clicked ? 0.45 : 0) { await shut() } }
+    /// 关掉前等多久让它自己关：气泡要么立刻自己关、要么不会自关，只等 0.15 秒；普通面板等 0.45 秒。
+    static func dismissWait(clicked: Bool, isPopover: Bool) -> Double { clicked ? (isPopover ? 0.15 : 0.45) : 0 }
+    /// 关掉它。鼠标点了别处或那一条，多半的面板自己就在关了，等一等免得又点开；还开着才再点一下图标。
+    func dismiss(clicked: Bool) async { if await !gone(within: Self.dismissWait(clicked: clicked, isPopover: isPopover)) { await shut() } }
     /// 它的面板在 seconds 秒内关没关
     func gone(within seconds: Double) async -> Bool {
         guard let panelID = panel?.id else { return true }

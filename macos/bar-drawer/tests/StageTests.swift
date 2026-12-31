@@ -520,6 +520,9 @@ import Combine
         // 13-15. macOS 27 过渡动画（55–70ms 开始淡出、200ms 消失；100ms 淡入、250ms 站稳）下换人拍照与点开
         await transitionTests(list: list, procs: procs, handleSpec: handleSpec, keptSpec: keptSpec)
 
+        // 16-22. 成批放出一次拍完：全放得下且只剩最宽的、放不下退老路、重叠双弃、中途点别的/关掉、权限不够、Mode.some
+        await crowdTests(list: list, procs: procs, handleSpec: handleSpec, keptSpec: keptSpec)
+
         print(failed == 0 ? "全部通过" : "\(failed) 项失败")
         exit(failed == 0 ? 0 : 1)
     }
@@ -740,6 +743,573 @@ import Combine
             let mSt = pixelStats(book.looks[mail])
             check("solo 让位模式下换人拍照（宽红→窄绿）：零红残影且满不透明度（red=\(mSt.redPx) green=\(mSt.greenPx) a=\(mSt.maxAlpha)）", soloDone && mSt.redPx == 0 && mSt.bluePx == 0 && mSt.greenPx > 40 && mSt.maxAlpha >= 245)
             stage.close(immediately: true); watch.cancel(); e.stop()
+        }
+    }
+
+    /// 成批拍照测试：模拟多个图标同时按次序排在菜单栏上，各有不同暗色调（对 Runs 亮度一致），核对串格、提速、回退与中断。
+    @MainActor static func crowdTests(list: [Any], procs: [RunningApp], handleSpec: Spec, keptSpec: Spec) async {
+        let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
+        let info = CGImageAlphaInfo.premultipliedLast.rawValue
+        let tint: CGFloat = 60.0 / 255.0
+        // 四个折叠图标用四种可分辨暗色调，按固定从左到右的相对顺序摆在折栏图标左边
+        struct Item { let id: String; let pid: pid_t; let spec: Spec; let rgb: (CGFloat, CGFloat, CGFloat) }
+        let items: [Item] = [
+            Item(id: stats, pid: 104, spec: Spec(width: 120, seed: 0b111111111), rgb: (tint, 0, 0)),
+            Item(id: vpn, pid: 103, spec: Spec(width: 26, seed: 0b100111100), rgb: (tint, tint, 0)),
+            Item(id: chat, pid: 101, spec: Spec(width: 22, seed: 0b011110011), rgb: (0, 0, tint)),
+            Item(id: mail, pid: 102, spec: Spec(width: 18, seed: 0b110101110), rgb: (0, tint, 0)),
+        ]
+        let byID = Dictionary(uniqueKeysWithValues: items.map { ($0.id, $0) })
+        let byPID = Dictionary(uniqueKeysWithValues: items.map { ($0.pid, $0) })
+
+        /// 画出当前所有没藏起来的图标，并返回每个已画图标精确的菜单栏坐标。
+        func renderCrowd(shown: [String], withHandle: Bool, withKept: Bool) -> (image: CGImage, frames: [String: CGRect]) {
+            let w = 1024, h = 33
+            let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: srgb, bitmapInfo: info)!
+            func fill(_ rect: CGRect, _ rgb: (CGFloat, CGFloat, CGFloat)) {
+                ctx.setFillColor(CGColor(colorSpace: srgb, components: [rgb.0, rgb.1, rgb.2, 1])!)
+                ctx.fill(rect)
+            }
+            for x in [20, 54, 125, 170] { fill(CGRect(x: x, y: 10, width: 24, height: 13), (0, 0, 0)) }
+            var x = 1002.0
+            func paint(_ spec: Spec, _ rgb: (CGFloat, CGFloat, CGFloat)) -> CGRect {
+                x -= spec.width
+                for k in 0..<9 where (spec.seed >> k) & 1 == 1 {
+                    fill(CGRect(x: x + spec.width * Double(k % 3) / 3, y: 8 + Double(k / 3) * 6, width: max(spec.width / 3, 2), height: 6), rgb)
+                }
+                fill(CGRect(x: x, y: 7, width: spec.width, height: 1), rgb)
+                let frame = CGRect(x: x - 2, y: 3, width: spec.width + 4, height: 24)
+                x -= 20
+                return frame
+            }
+            x -= 64; fill(CGRect(x: x, y: 9, width: 64, height: 14), (0, 0, 0))
+            x -= 6 + 38; fill(CGRect(x: x, y: 9, width: 38, height: 14), (0, 0, 0))
+            x -= 22
+            _ = paint(Spec(width: 15, seed: 0b101101101), (0, 0, 0))
+            _ = paint(Spec(width: 17, seed: 0b111010010), (0, 0, 0))
+            if withKept { _ = paint(keptSpec, (0, 0, 0)) }
+            if withHandle { _ = paint(handleSpec, (0, 0, 0)) }
+            var frames: [String: CGRect] = [:]
+            for id in shown.reversed() {
+                if let item = byID[id] { frames[id] = paint(item.spec, item.rgb) }
+            }
+            return (ctx.makeImage()!, frames)
+        }
+
+        /// 统计红(stats)/绿(mail)/蓝(chat)/黄(vpn) 像素数，确认零串格。
+        func colors(_ image: NSImage?) -> (r: Int, g: Int, b: Int, y: Int, maxA: Int) {
+            guard let cg = image?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return (999, 999, 999, 999, 0) }
+            let w = cg.width, h = cg.height
+            var px = [UInt8](repeating: 0, count: w * h * 4)
+            CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: srgb, bitmapInfo: info)?
+                .draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            var r = 0, g = 0, b = 0, y = 0, maxA = 0
+            for i in stride(from: 0, to: px.count, by: 4) {
+                let a = Int(px[i + 3]); maxA = max(maxA, a)
+                guard a > 0 else { continue }
+                let rv = px[i] >= 2, gv = px[i + 1] >= 2, bv = px[i + 2] >= 2
+                if rv && gv { y += 1 } else if rv { r += 1 } else if gv { g += 1 } else if bv { b += 1 }
+            }
+            return (r, g, b, y, maxA)
+        }
+
+        func seedWidths(_ book: LookBook, _ ids: [String]) {
+            for id in ids { book.expect(id, width: byID[id]!.spec.width) }
+        }
+
+        // 16. FoldEngine.Mode.some 语义：normal 照 .one 借出多个，solo 连常驻一起收
+        do {
+            let listPlus = list + entry(clock)
+            let procsPlus = procs + [app(clock, 106)]
+            let bar = FakeBar("stage-crowd-mode", listPlus); bar.running = procsPlus
+            let e = bar.engine(fold: [chat, mail, vpn])
+            e.reveal([chat, mail])
+            check("Mode.some（普通）：只放出指定几个，保留常驻且 isBorrowing", e.mode == .some([chat, mail], solo: false) && e.isBorrowing && e.shownPids == [101, 102] && !bar.hidden.contains(chat) && !bar.hidden.contains(mail) && bar.hidden.contains(vpn) && !bar.hidden.contains(clock))
+            e.reveal([chat, mail], solo: true)
+            check("Mode.some（solo）：连常驻也收起来，shownPids 为空且不算借出", e.mode == .some([chat, mail], solo: true) && !e.isBorrowing && e.shownPids.isEmpty && !bar.hidden.contains(chat) && !bar.hidden.contains(mail) && bar.hidden.contains(vpn) && bar.hidden.contains(clock))
+            e.back(to: .folded)
+            check("Mode.some 退回 folded：全部收好", e.mode == .folded && bar.hidden.isSuperset(of: [chat, mail, vpn]) && !bar.hidden.contains(clock))
+            e.stop()
+        }
+
+        // 17. 全放得下：4 个图标一次全放出来拍完，每格零串格、漏光只查一次、最宽的 stats 一直不下台且最后只剩它
+        do {
+            let bar = FakeBar("stage-crowd-all", list); bar.running = procs; bar.canPress = true
+            let e = bar.engine(fold: [stats, vpn, chat, mail]), book = LookBook()
+            seedWidths(book, [stats, vpn, chat, mail])
+            var modes: [FoldEngine.Mode] = [], statsHiddenAfterShown = false, statsEverShown = false, leakChecks = 0, stepped = false
+            let watch = e.objectWillChange.sink { _ in
+                DispatchQueue.main.async {
+                    modes.append(e.mode)
+                    let shown = !bar.hidden.contains(stats)
+                    if shown { statsEverShown = true }
+                    if statsEverShown && !shown { statsHiddenAfterShown = true }
+                }
+            }
+            func current() -> (CGImage, [String: CGRect]) {
+                let shown = [stats, vpn, chat, mail].filter { !bar.hidden.contains($0) }
+                return renderCrowd(shown: shown, withHandle: !stepped, withKept: false)
+            }
+            let frontImg = current().0
+            let allRect = CGRect(x: 0, y: 0, width: frontImg.width, height: frontImg.height)
+            let rig = StageRig(
+                scale: 1, displayID: 61, notch: nil, corner: .zero, barHeight: 33,
+                bar: { current().0 },
+                view: { leakChecks += 1; return frontImg },
+                covering: { (frontImg, allRect) },
+                icons: { pids in
+                    let frames = current().1
+                    return pids.compactMap { byPID[$0] }.compactMap { item in
+                        frames[item.id].map { IconPresser.Icon(item: AXItem(element: AXUIElementCreateSystemWide()), frame: $0) }
+                    }
+                },
+                systemIcons: { [] }, dropCurtains: {}, stepAside: { stepped = $0 }, changed: {}, pace: 0.25
+            )
+            let stage = Backstage.start(e, rig: rig, book: book, front: Runs(frontImg, scale: 1), old: .folded)
+            let t0 = awakeTime()
+            stage.play([stats, vpn, chat, mail])
+            let done = await soon(400) { [stats, vpn, chat, mail].allSatisfy { book.looks[$0] != nil } && e.mode == .one(stats) }
+            let elapsed = (awakeTime() - t0) / 0.25
+            let cs = colors(book.looks[stats]), cv = colors(book.looks[vpn]), cc = colors(book.looks[chat]), cm = colors(book.looks[mail])
+            let pure = cs.r > 40 && cs.g == 0 && cs.b == 0 && cs.y == 0
+                && cv.y > 40 && cv.r == 0 && cv.g == 0 && cv.b == 0
+                && cc.b > 40 && cc.r == 0 && cc.g == 0 && cc.y == 0
+                && cm.g > 40 && cm.r == 0 && cm.b == 0 && cm.y == 0
+            let sawCrowd = modes.contains(.some([stats, vpn, chat, mail], solo: false))
+            check("成批拍照全放得下：一次全放、只剩最宽的且它一直不下台（等效 \(Int(elapsed * 1000))ms）", done && sawCrowd && !statsHiddenAfterShown && e.mode == .one(stats) && elapsed < 0.7)
+            check("成批拍照每格零串格、漏光核对只查头一次（leakChecks=\(leakChecks)）", pure && leakChecks == 1)
+            stage.close(immediately: true); watch.cancel(); e.stop()
+        }
+
+        // 18. 放不下分批或退老路：a) 刘海屏让位后一次只够 2 个，自动分批且最宽的不下台；b) 空地只够 1 个，全程走老路
+        do {
+            // 18a: 刘海在 630，front(带 handle 在 782) 空地 152pt，clear 后 before(820) 空地 190pt：stats(136)+一个窄图标<=190，分 3 批拍完
+            let bar = FakeBar("stage-crowd-partial", list); bar.running = procs; bar.canPress = true
+            let e = bar.engine(fold: [stats, vpn, chat, mail]), book = LookBook()
+            seedWidths(book, [stats, vpn, chat, mail])
+            var modes: [FoldEngine.Mode] = [], stepped = false, statsEver = false, statsHidden = false
+            let watch = e.objectWillChange.sink { _ in
+                DispatchQueue.main.async {
+                    modes.append(e.mode)
+                    let on = !bar.hidden.contains(stats)
+                    if on { statsEver = true }
+                    if statsEver && !on { statsHidden = true }
+                }
+            }
+            func current() -> (CGImage, [String: CGRect]) {
+                let shown = [stats, vpn, chat, mail].filter { !bar.hidden.contains($0) }
+                return renderCrowd(shown: shown, withHandle: !stepped, withKept: false)
+            }
+            let frontImg = current().0
+            let rig = StageRig(
+                scale: 1, displayID: 62, notch: 630, corner: .zero, barHeight: 33,
+                bar: { current().0 },
+                icons: { pids in
+                    let frames = current().1
+                    return pids.compactMap { byPID[$0] }.compactMap { item in
+                        frames[item.id].map { IconPresser.Icon(item: AXItem(element: AXUIElementCreateSystemWide()), frame: $0) }
+                    }
+                },
+                systemIcons: { [] }, dropCurtains: {}, stepAside: { stepped = $0 }, changed: {}, pace: 0.12
+            )
+            let stage = Backstage.start(e, rig: rig, book: book, front: Runs(frontImg, scale: 1), old: .folded)
+            stage.play([stats, vpn, chat, mail])
+            let done = await soon(1500) { [stats, vpn, chat, mail].allSatisfy { book.looks[$0] != nil } && e.mode == .solo(stats) }
+            let soloBatches = Set(modes.compactMap { m -> Set<String>? in if case .some(let s, true) = m { return s }; return nil })
+            let cm = colors(book.looks[mail]), cc = colors(book.looks[chat])
+            check("刘海屏先让位、自动分批拍完且最宽的一直不下台：全部拍到且零串格", done && stepped && soloBatches.count >= 2 && soloBatches.allSatisfy { $0.count == 2 && $0.contains(stats) } && !statsHidden && cm.g > 40 && cm.r == 0 && cm.b == 0 && cc.b > 40 && cc.r == 0 && cc.g == 0)
+            stage.close(immediately: true); watch.cancel(); e.stop()
+
+            // 18b: 刘海逼近 765，让位后空地 55pt 只够 1 个窄图标，完全不进成批
+            let bar2 = FakeBar("stage-crowd-tiny", list); bar2.running = procs; bar2.canPress = true
+            let e2 = bar2.engine(fold: [chat, mail]), book2 = LookBook()
+            seedWidths(book2, [chat, mail])
+            var modes2: [FoldEngine.Mode] = [], stepped2 = false
+            let watch2 = e2.objectWillChange.sink { _ in DispatchQueue.main.async { modes2.append(e2.mode) } }
+            func current2() -> (CGImage, [String: CGRect]) {
+                let shown = [chat, mail].filter { !bar2.hidden.contains($0) }
+                return renderCrowd(shown: shown, withHandle: !stepped2, withKept: false)
+            }
+            let front2 = current2().0
+            let rig2 = StageRig(
+                scale: 1, displayID: 63, notch: 765, corner: .zero, barHeight: 33,
+                bar: { current2().0 },
+                icons: { pids in
+                    let frames = current2().1
+                    return pids.compactMap { byPID[$0] }.compactMap { item in
+                        frames[item.id].map { IconPresser.Icon(item: AXItem(element: AXUIElementCreateSystemWide()), frame: $0) }
+                    }
+                },
+                systemIcons: { [] }, dropCurtains: {}, stepAside: { stepped2 = $0 }, changed: {}, pace: 0.2
+            )
+            let stage2 = Backstage.start(e2, rig: rig2, book: book2, front: Runs(front2, scale: 1), old: .folded)
+            stage2.play([chat, mail])
+            let done2 = await soon(500) { book2.looks[chat] != nil && book2.looks[mail] != nil }
+            let neverCrowd = !modes2.contains { if case .some = $0 { true } else { false } }
+            check("空地连两个都放不下：完全退回老路，不进成批", done2 && neverCrowd)
+            stage2.close(immediately: true); watch2.cancel(); e2.stop()
+        }
+
+        // 19. P0：两个 App 报同一个位置（模拟藏着报旧位置），两个都不收，留给老路单独拍，绝不串格；同时测旧位置落在原有图标上也不认
+        do {
+            let bar = FakeBar("stage-crowd-overlap", list); bar.running = procs; bar.canPress = true
+            let e = bar.engine(fold: [stats, vpn, chat, mail]), book = LookBook()
+            seedWidths(book, [stats, vpn, chat, mail])
+            var modes: [FoldEngine.Mode] = [], stepped = false
+            let watch = e.objectWillChange.sink { _ in DispatchQueue.main.async { modes.append(e.mode) } }
+            func current() -> (CGImage, [String: CGRect]) {
+                let inCrowd: Bool = { if case .some = e.mode { true } else { false } }()
+                // 成批时故意不画 mail（模拟被系统藏起），且让 mail 报和 chat 一模一样的旧坐标
+                let shown = [stats, vpn, chat, mail].filter { !bar.hidden.contains($0) && !(inCrowd && $0 == mail) }
+                var res = renderCrowd(shown: shown, withHandle: !stepped, withKept: false)
+                if inCrowd, let chatFrame = res.frames[chat] { res.frames[mail] = chatFrame }
+                return res
+            }
+            let frontImg = current().0
+            let rig = StageRig(
+                scale: 1, displayID: 64, notch: nil, corner: .zero, barHeight: 33,
+                bar: { current().0 },
+                icons: { pids in
+                    let frames = current().1
+                    return pids.compactMap { byPID[$0] }.compactMap { item in
+                        frames[item.id].map { IconPresser.Icon(item: AXItem(element: AXUIElementCreateSystemWide()), frame: $0) }
+                    }
+                },
+                systemIcons: { [] }, dropCurtains: {}, stepAside: { stepped = $0 }, changed: {}, pace: 0.2
+            )
+            // 先直接测 matchCrowd：两个报重叠位置双弃 + 报在 before 原有图标上不认
+            let sample = renderCrowd(shown: [stats, chat], withHandle: true, withKept: false)
+            let beforeRuns = Runs(frontImg, scale: 1)
+            let handleX = beforeRuns.icons.first!.start...beforeRuns.icons.first!.end
+            let direct = Backstage.matchCrowd(
+                sample.image, scale: 1, before: beforeRuns,
+                frames: [
+                    stats: [sample.frames[stats]!.minX...sample.frames[stats]!.maxX],
+                    chat: [sample.frames[chat]!.minX...sample.frames[chat]!.maxX],
+                    mail: [sample.frames[chat]!.minX...sample.frames[chat]!.maxX], // 与 chat 完全重叠
+                    vpn: [handleX], // 落在折栏原有图标上
+                ],
+                lastBar: Runs(sample.image, scale: 1), lastLooks: [:]
+            )
+            check("matchCrowd P0：报同一位置的双方都不要，落在原有图标上的也不要", direct.items[stats] != nil && direct.items[chat] == nil && direct.items[mail] == nil && direct.items[vpn] == nil)
+
+            let stage = Backstage.start(e, rig: rig, book: book, front: beforeRuns, old: .folded)
+            stage.play([stats, vpn, chat, mail])
+            let done = await soon(2000) { [stats, vpn, chat, mail].allSatisfy { book.looks[$0] != nil } }
+            let wentFallback = [stats, vpn, chat, mail].allSatisfy { modes.contains(.one($0)) }
+            let cc = colors(book.looks[chat]), cm = colors(book.looks[mail])
+            check("成批里两个报同一位置：整批作废全退老路单独拍，绝不把别人剪进来", done && wentFallback && stage.badCrowds.contains([stats, vpn, chat, mail]) && cc.b > 40 && cc.g == 0 && cm.g > 40 && cm.b == 0)
+            stage.close(immediately: true); watch.cancel(); e.stop()
+        }
+
+        // 20. 中途点别的：a) 点已在台上的直接返回不重换开关；b) 点不在批里的立刻打断成批走 expose
+        do {
+            let bar = FakeBar("stage-crowd-pick", list); bar.running = procs; bar.canPress = true
+            let e = bar.engine(fold: [stats, vpn, chat, mail]), book = LookBook()
+            seedWidths(book, [stats, vpn, chat, mail])
+            var stepped = false
+            func current() -> (CGImage, [String: CGRect]) {
+                let shown = [stats, vpn, chat, mail].filter { !bar.hidden.contains($0) }
+                return renderCrowd(shown: shown, withHandle: !stepped, withKept: false)
+            }
+            let frontImg = current().0
+            let rig = StageRig(
+                scale: 1, displayID: 65, notch: nil, corner: .zero, barHeight: 33,
+                bar: { current().0 },
+                icons: { pids in
+                    let frames = current().1
+                    return pids.compactMap { byPID[$0] }.compactMap { item in
+                        frames[item.id].map { IconPresser.Icon(item: AXItem(element: AXUIElementCreateSystemWide()), frame: $0) }
+                    }
+                },
+                systemIcons: { [] }, dropCurtains: {}, stepAside: { stepped = $0 }, changed: {}, pace: 0.5
+            )
+            let stage = Backstage.start(e, rig: rig, book: book, front: Runs(frontImg, scale: 1), old: .folded)
+            stage.play([stats, chat, mail]) // 故意不带 vpn，留给 20b 点不在台上的
+            let ready = await soon(300) { stage.crowd.icons[mail]?.isEmpty == false }
+            let writesBefore = e.writes, t0 = awakeTime()
+            let gotInCrowd = await stage.serve(mail)
+            let fastDT = awakeTime() - t0
+            check("成批中途点已在台上的 mail：直接返回不重拨开关（\(Int(fastDT * 1000))ms）", ready && gotInCrowd?.isEmpty == false && e.writes == writesBefore && fastDT < 0.05)
+
+            // 20b: 再点不在成批里的 vpn，立刻切去 expose(.one(vpn))
+            let gotOutside = await stage.serve(vpn)
+            check("成批中途点不在台上的 vpn：立刻切去单独放出并返回图标", gotOutside?.isEmpty == false && e.mode == .one(vpn) && stage.crowd.ids.isEmpty)
+            stage.close(immediately: true); e.stop()
+        }
+
+        // 21. 成批刚放出来就关掉：遵守 fade 等淡完再揭幕布，图标全收好
+        do {
+            let bar = FakeBar("stage-crowd-close", list); bar.running = procs; bar.canPress = true
+            let e = bar.engine(fold: [stats, chat, mail]), book = LookBook()
+            seedWidths(book, [stats, chat, mail])
+            var dropped = 0, stepped = false
+            func current() -> (CGImage, [String: CGRect]) {
+                let shown = [stats, chat, mail].filter { !bar.hidden.contains($0) }
+                return renderCrowd(shown: shown, withHandle: !stepped, withKept: false)
+            }
+            let frontImg = current().0
+            let rig = StageRig(
+                scale: 1, displayID: 66, notch: nil, corner: .zero, barHeight: 33,
+                bar: { current().0 },
+                icons: { pids in
+                    let frames = current().1
+                    return pids.compactMap { byPID[$0] }.compactMap { item in
+                        frames[item.id].map { IconPresser.Icon(item: AXItem(element: AXUIElementCreateSystemWide()), frame: $0) }
+                    }
+                },
+                systemIcons: { [] }, dropCurtains: { dropped += 1 }, stepAside: { stepped = $0 }, changed: {}, pace: 0.5
+            )
+            let stage = Backstage.start(e, rig: rig, book: book, front: Runs(frontImg, scale: 1), old: .folded)
+            stage.play([stats, chat, mail])
+            let isCrowd = await soon(300) { if case .some = e.mode { true } else { false } }
+            stage.close()
+            try? await Task.sleep(for: .milliseconds(220))
+            let held = dropped == 0
+            let lifted = await soon(300) { dropped == 1 }
+            check("成批中途关掉：遵守 fade 多盖一会儿再揭，且所有图标全收好", isCrowd && held && lifted && e.mode == .folded && bar.hidden.isSuperset(of: [stats, chat, mail]))
+            e.stop()
+        }
+
+        // 22. 权限不够（canPress == false）：完全走老路，不进成批
+        do {
+            let bar = FakeBar("stage-crowd-noax", list); bar.running = procs; bar.canPress = false
+            let e = bar.engine(fold: [stats, chat, mail]), book = LookBook()
+            seedWidths(book, [stats, chat, mail])
+            var modes: [FoldEngine.Mode] = [], stepped = false
+            let watch = e.objectWillChange.sink { _ in DispatchQueue.main.async { modes.append(e.mode) } }
+            func current() -> (CGImage, [String: CGRect]) {
+                let shown = [stats, chat, mail].filter { !bar.hidden.contains($0) }
+                return renderCrowd(shown: shown, withHandle: !stepped, withKept: false)
+            }
+            let frontImg = current().0
+            let rig = StageRig(
+                scale: 1, displayID: 67, notch: nil, corner: .zero, barHeight: 33,
+                bar: { current().0 },
+                icons: { _ in [] }, systemIcons: { [] },
+                dropCurtains: {}, stepAside: { stepped = $0 }, changed: {}, pace: 0.15
+            )
+            let stage = Backstage.start(e, rig: rig, book: book, front: Runs(frontImg, scale: 1), old: .folded)
+            stage.play([stats, chat, mail])
+            let done = await soon(500) { [stats, chat, mail].allSatisfy { book.looks[$0] != nil } && e.mode == .one(stats) }
+            let neverCrowd = !modes.contains { if case .some = $0 { true } else { false } }
+            check("没有辅助功能权限：走老路一个个拍，不进成批", done && neverCrowd)
+            stage.close(immediately: true); watch.cancel(); e.stop()
+        }
+
+        // 23. P0：A(mail) 被系统藏起报旧位置、B(chat) 画在那里但报的位置慢一拍（落空）→ 整批作废不收、不重试；另测 faces 防撞脸
+        do {
+            let bar = FakeBar("stage-crowd-lag", list); bar.running = procs; bar.canPress = true
+            let e = bar.engine(fold: [stats, chat, mail]), book = LookBook()
+            seedWidths(book, [stats, chat, mail])
+            var modes: [FoldEngine.Mode] = [], stepped = false, savedDuringCrowd = false
+            let watch = e.objectWillChange.sink { _ in DispatchQueue.main.async { modes.append(e.mode) } }
+            func current() -> (CGImage, [String: CGRect]) {
+                let inCrowd: Bool = { if case .some = e.mode { true } else { false } }()
+                // 成批时 mail 被藏起不画、但报旧位置正好压在 chat 身上；chat 真画在那里、但 AX 慢一拍报在左边空地
+                let shown = [stats, chat, mail].filter { !bar.hidden.contains($0) && !(inCrowd && $0 == mail) }
+                var res = renderCrowd(shown: shown, withHandle: !stepped, withKept: false)
+                if inCrowd, let chatFrame = res.frames[chat] {
+                    res.frames[mail] = chatFrame
+                    res.frames[chat] = chatFrame.offsetBy(dx: -160, dy: 0)
+                }
+                return res
+            }
+            let frontImg = current().0
+            let beforeRuns = Runs(frontImg, scale: 1)
+
+            // faces 撞脸防护：A 报在 B 的笔画上、B 没报位置，但书里记着 B 的 face → 拒掉 A
+            let sample = renderCrowd(shown: [chat], withHandle: true, withKept: false)
+            let chatRun = Runs(sample.image, scale: 1).run(in: sample.frames[chat]!.minX...sample.frames[chat]!.maxX)!
+            let faceGuard = Backstage.matchCrowd(
+                sample.image, scale: 1, before: beforeRuns,
+                frames: [mail: [sample.frames[chat]!.minX...sample.frames[chat]!.maxX]],
+                faces: [chat: chatRun],
+                lastBar: Runs(sample.image, scale: 1), lastLooks: [:]
+            )
+            check("matchCrowd P0：剪出来像书里别的 App、不像自己的，直接拒掉", faceGuard.items[mail] == nil)
+
+            let rig = StageRig(
+                scale: 1, displayID: 68, notch: nil, corner: .zero, barHeight: 33,
+                bar: {
+                    if case .some = e.mode, book.looks[mail] != nil || book.looks[stats] != nil { savedDuringCrowd = true }
+                    return current().0
+                },
+                icons: { pids in
+                    let frames = current().1
+                    return pids.compactMap { byPID[$0] }.compactMap { item in
+                        frames[item.id].map { IconPresser.Icon(item: AXItem(element: AXUIElementCreateSystemWide()), frame: $0) }
+                    }
+                },
+                systemIcons: { [] }, dropCurtains: {}, stepAside: { stepped = $0 }, changed: {}, pace: 0.15
+            )
+            let stage = Backstage.start(e, rig: rig, book: book, front: beforeRuns, old: .folded)
+            stage.play([stats, chat, mail])
+            let done = await soon(2000) { [stats, chat, mail].allSatisfy { book.looks[$0] != nil } && e.mode == .one(stats) }
+            let cm = colors(book.looks[mail]), cc = colors(book.looks[chat]), cs = colors(book.looks[stats])
+            let allFallback = [stats, chat, mail].allSatisfy { modes.contains(.one($0)) }
+            let remembered = stage.badCrowds.contains([stats, chat, mail])
+            // 同一场再 play 一次，不再重试已经拉黑的这一批
+            let crowdCountBefore = modes.filter { if case .some = $0 { true } else { false } }.count
+            stage.play([stats, chat, mail])
+            try? await Task.sleep(for: .milliseconds(80))
+            let crowdCountAfter = modes.filter { if case .some = $0 { true } else { false } }.count
+            check("A报旧位置+B慢一拍：整批作废零串格、全退老路且不再重试", done && !savedDuringCrowd && allFallback && remembered && crowdCountAfter == crowdCountBefore && cm.g > 40 && cm.b == 0 && cc.b > 40 && cc.g == 0 && cs.r > 40 && cs.g == 0 && cs.b == 0)
+            stage.close(immediately: true); watch.cancel(); e.stop()
+        }
+
+        // 24. 10 个图标（最宽 214 点 + 9 个窄图标），刘海屏让位后空地 440 点每批只够 5 个：分批拍完、遵守 0.75 秒滞留、最宽的一直不下台
+        do {
+            struct Slot { let id: String; let pid: pid_t; let spec: Spec; let rgb: (CGFloat, CGFloat, CGFloat) }
+            let starID = "com.example.wide"
+            let narrowIDs = (1...9).map { "com.example.n\($0)" }
+            let all10 = [starID] + narrowIDs
+            let narrowSpecs: [Spec] = [
+                Spec(width: 34, seed: 0b111100111), Spec(width: 34, seed: 0b101010101), Spec(width: 34, seed: 0b001011111),
+                Spec(width: 32, seed: 0b111001001), Spec(width: 32, seed: 0b100111001), Spec(width: 32, seed: 0b010111010),
+                Spec(width: 30, seed: 0b111000001), Spec(width: 30, seed: 0b000111001), Spec(width: 30, seed: 0b100100101),
+            ]
+            var slots: [Slot] = [Slot(id: starID, pid: 200, spec: Spec(width: 214, seed: 0b111111111), rgb: (tint, 0, 0))]
+            for i in 1...9 {
+                let g: CGFloat = i % 2 == 0 ? tint : 0
+                let b: CGFloat = i % 2 == 1 ? tint : tint / 2
+                slots.append(Slot(id: "com.example.n\(i)", pid: pid_t(200 + i), spec: narrowSpecs[i - 1], rgb: (0, g, b)))
+            }
+            let slotByID = Dictionary(uniqueKeysWithValues: slots.map { ($0.id, $0) })
+            let slotByPID = Dictionary(uniqueKeysWithValues: slots.map { ($0.pid, $0) })
+            let list10 = all10.flatMap { entry($0) }
+            let procs10 = slots.map { app($0.id, $0.pid) }
+            let bar = FakeBar("stage-crowd-10", list10); bar.running = procs10; bar.canPress = true
+            let e = bar.engine(fold: all10), book = LookBook()
+            for s in slots { book.expect(s.id, width: s.spec.width) }
+            let pace = 0.12
+            // 模拟真实 macOS：放出后至少在菜单栏上待满 0.75 秒，提前收也不消失
+            var shownAtMap: [String: Double] = [:], hiddenAtMap: [String: Double] = [:]
+            var prevHidden = bar.hidden, stepped = false
+            var modes: [FoldEngine.Mode] = [], starEver = false, starHidden = false
+            func syncHold() {
+                let now = awakeTime()
+                for id in all10 {
+                    let isH = bar.hidden.contains(id), wasH = prevHidden.contains(id)
+                    if wasH && !isH { shownAtMap[id] = now; hiddenAtMap[id] = nil }
+                    if !wasH && isH { hiddenAtMap[id] = now }
+                }
+                prevHidden = bar.hidden
+            }
+            let watch = e.objectWillChange.sink { _ in
+                syncHold()
+                DispatchQueue.main.async {
+                    modes.append(e.mode)
+                    let on = !bar.hidden.contains(starID)
+                    if on { starEver = true }
+                    if starEver && !on { starHidden = true }
+                }
+            }
+            // 屏宽 1200；clear 后最左系统图标在 x=1000；notch=560 → 空地 440pt；star(230)+4*窄(50)=430<=440（每批恰好 5 个）
+            let notchX = 560.0
+            func render10() -> (CGImage, [String: CGRect]) {
+                syncHold()
+                let now = awakeTime()
+                let visible = all10.filter { id in
+                    if !bar.hidden.contains(id) { return true }
+                    guard let s = shownAtMap[id], hiddenAtMap[id] != nil else { return false }
+                    return now < s + 0.75 * pace
+                }
+                let w = 1200, h = 33
+                let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: srgb, bitmapInfo: info)!
+                func fill(_ rect: CGRect, _ rgb: (CGFloat, CGFloat, CGFloat)) {
+                    ctx.setFillColor(CGColor(colorSpace: srgb, components: [rgb.0, rgb.1, rgb.2, 1])!)
+                    ctx.fill(rect)
+                }
+                for x in [20, 54, 125, 170] { fill(CGRect(x: x, y: 10, width: 24, height: 13), (0, 0, 0)) }
+                var x = 1178.0
+                func paint(_ spec: Spec, _ rgb: (CGFloat, CGFloat, CGFloat)) -> CGRect {
+                    x -= spec.width
+                    for k in 0..<9 where (spec.seed >> k) & 1 == 1 {
+                        fill(CGRect(x: x + spec.width * Double(k % 3) / 3, y: 8 + Double(k / 3) * 6, width: max(spec.width / 3, 2), height: 6), rgb)
+                    }
+                    fill(CGRect(x: x, y: 7, width: spec.width, height: 1), rgb)
+                    let frame = CGRect(x: x - 2, y: 3, width: spec.width + 4, height: 24)
+                    x -= 16
+                    return frame
+                }
+                x -= 64; fill(CGRect(x: x, y: 9, width: 64, height: 14), (0, 0, 0))
+                x -= 6 + 38; fill(CGRect(x: x, y: 9, width: 38, height: 14), (0, 0, 0))
+                x -= 22
+                _ = paint(Spec(width: 16, seed: 0b101101101), (0, 0, 0))
+                _ = paint(Spec(width: 16, seed: 0b111010010), (0, 0, 0))
+                // 此时 x == 1000（距 notchX=560 恰好 440pt）
+                if !stepped { _ = paint(handleSpec, (0, 0, 0)) }
+                var frames: [String: CGRect] = [:]
+                for id in visible.reversed() {
+                    let s = slotByID[id]!
+                    // 超过刘海会被系统藏掉，不画也不报新位置
+                    guard x - s.spec.width >= notchX else { continue }
+                    frames[id] = paint(s.spec, s.rgb)
+                }
+                return (ctx.makeImage()!, frames)
+            }
+            let frontImg = render10().0
+            let rig = StageRig(
+                scale: 1, displayID: 69, notch: notchX, corner: .zero, barHeight: 33,
+                bar: { render10().0 },
+                icons: { pids in
+                    let frames = render10().1
+                    return pids.compactMap { slotByPID[$0] }.compactMap { slot in
+                        frames[slot.id].map { IconPresser.Icon(item: AXItem(element: AXUIElementCreateSystemWide()), frame: $0) }
+                    }
+                },
+                systemIcons: { [] }, dropCurtains: {}, stepAside: { stepped = $0 }, changed: {}, pace: pace
+            )
+            let stage = Backstage.start(e, rig: rig, book: book, front: Runs(frontImg, scale: 1), old: .folded)
+            stage.play(all10)
+            let done = await soon(2500) { all10.allSatisfy { book.looks[$0] != nil } && e.mode == .solo(starID) }
+            let batches = Set(modes.compactMap { m -> Set<String>? in if case .some(let s, true) = m { return s }; return nil })
+            let starColor = colors(book.looks[starID])
+            let narrowNoRed = narrowIDs.allSatisfy { let c = colors(book.looks[$0]); return c.r == 0 && (c.g + c.b) > 40 }
+            let sizesOK = batches.count == 3 && batches.allSatisfy { $0.count <= 5 && $0.contains(starID) }
+            check("10图标刘海屏分批拍完（每批<=5）：全部拍齐、零串格、最宽的一直不下台", done && stepped && sizesOK && !starHidden && starColor.r > 200 && starColor.g == 0 && narrowNoRed)
+            stage.close(immediately: true); watch.cancel(); e.stop()
+        }
+
+        // 25. 并行问 AX + 单个卡住超时不拖慢整批
+        do {
+            let bar = FakeBar("stage-crowd-ax-timeout", list); bar.running = procs; bar.canPress = true
+            let e = bar.engine(fold: [stats, vpn, chat, mail]), book = LookBook()
+            seedWidths(book, [stats, vpn, chat, mail])
+            var stepped = false, startTimes: [pid_t: Double] = [:]
+            func current() -> (CGImage, [String: CGRect]) {
+                let shown = [stats, vpn, chat, mail].filter { !bar.hidden.contains($0) }
+                return renderCrowd(shown: shown, withHandle: !stepped, withKept: false)
+            }
+            let frontImg = current().0
+            let rig = StageRig(
+                scale: 1, displayID: 70, notch: nil, corner: .zero, barHeight: 33,
+                bar: { current().0 },
+                icons: { pids in
+                    for p in pids { if startTimes[p] == nil { startTimes[p] = awakeTime() } }
+                    // 成批时故意让 vpn 卡死 1.5 秒；如果串行或不等超时，整批会被卡住超 1.5 秒
+                    if case .some = e.mode, pids.contains(103) {
+                        try? await Task.sleep(for: .milliseconds(1500))
+                    } else {
+                        try? await Task.sleep(for: .milliseconds(20))
+                    }
+                    let frames = current().1
+                    return pids.compactMap { byPID[$0] }.compactMap { item in
+                        frames[item.id].map { IconPresser.Icon(item: AXItem(element: AXUIElementCreateSystemWide()), frame: $0) }
+                    }
+                },
+                systemIcons: { [] }, dropCurtains: {}, stepAside: { stepped = $0 }, changed: {}, pace: 0.15
+            )
+            let stage = Backstage.start(e, rig: rig, book: book, front: Runs(frontImg, scale: 1), old: .folded)
+            let t0 = awakeTime()
+            stage.play([stats, vpn, chat, mail])
+            let fallbackStarted = await soon(600) { stage.badCrowds.contains([stats, vpn, chat, mail]) }
+            let elapsed = awakeTime() - t0
+            let spread = (startTimes.values.max() ?? 0) - (startTimes.values.min() ?? 0)
+            let done = await soon(1500) { [stats, vpn, chat, mail].allSatisfy { book.looks[$0] != nil } }
+            check("并行问AX且单个卡死超时不拖慢整批（并发差 \(Int(spread * 1000))ms，退老路 \(Int(elapsed * 1000))ms）", fallbackStarted && done && startTimes.count == 4 && spread < 0.015 && elapsed < 0.6)
+            stage.close(immediately: true); e.stop()
         }
     }
 }
