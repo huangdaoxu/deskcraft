@@ -5,7 +5,7 @@ import AppKit
 
 enum SystemBar {
     /// 一个窗口是谁的、叫什么、在哪。以主屏左上角为原点，下同
-    struct Tag: Sendable { let owner: String, name: String, layer: Int, onScreen: Bool, frame: CGRect; var alpha = 1.0 }
+    struct Tag: Sendable { let owner: String, name: String, layer: Int, onScreen: Bool, frame: CGRect; var alpha = 1.0, id = 0 }
 
     /// 屏幕上现在的窗口，只问系统一次：bars 给幕布看谁投了阴影，tags 用来找菜单栏。all：连看不见的也要
     static func windows(all: Bool = false) -> (bars: [BarWindow], tags: [Tag]) {
@@ -27,7 +27,8 @@ enum SystemBar {
                 layer: layer,
                 onScreen: w[kCGWindowIsOnscreen as String] as? Bool ?? true,
                 frame: CGRect(x: x, y: y, width: width, height: height),
-                alpha: alpha
+                alpha: alpha,
+                id: w[kCGWindowNumber as String] as? Int ?? 0
             ))
         }
         return (bars, tags)
@@ -41,12 +42,20 @@ enum SystemBar {
         }
     }
     /// 菜单栏离它原来的位置多远：0 是好好露着，负数是正往上滑，nil 是看不见了
-    static func offset(in windows: [Tag], on display: CGRect) -> CGFloat? {
+    static func offset(in windows: [Tag], on display: CGRect) -> CGFloat? { shown(in: windows, on: display).map { min(0, $0.frame.minY - display.minY) } }
+    /// 菜单栏那个窗口，看得见才有
+    static func shown(in windows: [Tag], on display: CGRect) -> Tag? {
         windows.first { w in
             w.onScreen && w.alpha > 0.05 && w.owner == "Window Server" && w.name == "Menubar" && w.layer >= 24
                 && w.frame.width > 100 && w.frame.height > 10 && (display.minX...display.maxX).contains(w.frame.midX)
                 && w.frame.maxY > display.minY + 1 && w.frame.minY < display.minY + 40
-        }.map { min(0, $0.frame.minY - display.minY) }
+        }
+    }
+    /// 只问这一个窗口在不在屏幕上，比列出全部窗口快得多，可以盯得很紧
+    static func isOnScreen(_ id: Int) -> Bool {
+        var one = [UnsafeRawPointer(bitPattern: UInt(id))]
+        let found = CFArrayCreate(nil, &one, 1, nil).flatMap { CGWindowListCreateDescriptionFromArray($0) } as? [[String: Any]]
+        return found?.first?[kCGWindowIsOnscreen as String] as? Bool ?? false
     }
     /// 菜单栏那个窗口有多高，收着的也算
     static func height(in windows: [Tag], on display: CGRect) -> CGFloat? {
@@ -60,6 +69,10 @@ enum SystemBar {
         (hidesOnDesktop || isFullScreen(in: windows, on: display)) && offset(in: windows, on: display) == nil
     }
     static func isAway(on display: CGRect) -> Bool { isAway(in: windows().tags, on: display) }
+    /// 菜单栏好好地待在原位：没收走，也没在滑
+    static func isResting(in windows: [Tag], on display: CGRect, hidesOnDesktop: Bool = hidesOnDesktop) -> Bool {
+        !(hidesOnDesktop || isFullScreen(in: windows, on: display)) || offset(in: windows, on: display) == 0
+    }
     /// 看这一点所在的那块屏幕
     static func isAway(at point: CGPoint) -> Bool {
         var id: CGDirectDisplayID = 0, count: UInt32 = 0

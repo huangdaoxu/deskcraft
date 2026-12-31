@@ -116,6 +116,9 @@ extension StageTests {
         check("菜单栏正在往上滑（y=-12）：报偏移 -12", SystemBar.offset(in: [backdrop, barSliding], on: main) == -12)
         check("菜单栏收起（on=false 或 y=-62）：报 nil", SystemBar.offset(in: [backdrop, barOff], on: main) == nil && SystemBar.offset(in: [backdrop, barWayUp], on: main) == nil)
         check("菜单栏多高：收着的也问得到，别的屏幕的不算", SystemBar.height(in: [backdrop, barOff], on: main) == 30 && SystemBar.height(in: [sideBar], on: main) == nil)
+        check("菜单栏在不在原位：全屏时露着才算，正在滑、收走了都不算；平时一直算", SystemBar.isResting(in: [backdrop, barShown], on: main, hidesOnDesktop: false) && !SystemBar.isResting(in: [backdrop, barSliding], on: main, hidesOnDesktop: false)
+              && !SystemBar.isResting(in: [backdrop, barOff], on: main, hidesOnDesktop: false) && SystemBar.isResting(in: [], on: main, hidesOnDesktop: false) && !SystemBar.isResting(in: [barOff], on: main, hidesOnDesktop: true))
+        check("只问一个窗口在不在：没有这个窗口就是不在", !SystemBar.isOnScreen(0) && !SystemBar.isOnScreen(999_999_999))
         check("副屏菜单栏不干扰主屏判断", SystemBar.offset(in: [backdrop, sideBar], on: main) == nil && SystemBar.offset(in: [backdrop, sideBar], on: side) == 0)
 
         // 菜单栏是不是自己收走了

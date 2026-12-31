@@ -120,16 +120,17 @@ import AppKit
         let band = band, display = displayBounds
         let mine = Set([getpid()] + NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent").map(\.processIdentifier))
         let desktopHide = SystemBar.hidesOnDesktop
-        var last: [Int]?, sawBar = false
+        var last: [Int]?, sawBar = false, barID: Int?
         while !Task.isCancelled {
             let needLayout = !isFixed
             let snap = await inBackground {
                 let s = SystemBar.windows()
                 let autoHide = desktopHide || SystemBar.isFullScreen(in: s.tags, on: display)
                 let offset = autoHide ? SystemBar.offset(in: s.tags, on: display) : 0
-                return (autoHide: autoHide, offset: offset, layout: needLayout ? Self.layout(of: s.bars, in: band, except: mine) : [])
+                return (autoHide: autoHide, offset: offset, id: SystemBar.shown(in: s.tags, on: display)?.id, layout: needLayout ? Self.layout(of: s.bars, in: band, except: mine) : [])
             }
             guard !Task.isCancelled else { return }
+            barID = snap.id ?? barID
             // 先看到过它露着，才跟着它收。认不出菜单栏那个窗口的话，就当它一直在：宁可多盖，也不能让图标露出来
             sawBar = sawBar || snap.offset != nil
             if snap.autoHide, sawBar { follow(snap.offset) }
@@ -137,6 +138,14 @@ import AppKit
                 if let last, last != snap.layout { await refresh() }
                 last = snap.layout
             } else if isFixed, !snap.autoHide { return }
+            // 收着的时候只盯它那一个窗口，它一露头就跟上，不然头一两帧里图标是光着的。隔一秒还是全看一遍
+            if snap.autoHide, isHiddenForMenuBar, let id = barID {
+                for _ in 0..<120 where !Task.isCancelled {
+                    if await inBackground({ SystemBar.isOnScreen(id) }) { break }
+                    try? await Task.sleep(for: .milliseconds(8))
+                }
+                continue
+            }
             // 正在滑的时候跟紧一点
             let isSliding = snap.offset.map { $0 != 0 } ?? false
             try? await Task.sleep(for: .milliseconds(isSliding ? 8 : snap.autoHide ? 30 : 350))

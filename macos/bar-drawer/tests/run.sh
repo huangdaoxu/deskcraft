@@ -9,7 +9,7 @@ build() { swiftc -parse-as-library "${@:2}" -o "$T/$1"; }
 build core src/{SystemSwitch,Ledger}.swift tests/CoreTests.swift & core=$!
 build runs src/{Backdrop,Runs,BarMap}.swift tests/RunsTests.swift & runs=$!
 build engine src/{SystemSwitch,Ledger,Model,FoldEngine,AppCatalog,BarProbe,SystemBar,Repair,Reveal,BarReader,Trace}.swift tests/{EngineFakes,WindowFakes,EngineTests,EdgeTests}.swift & engine=$!
-build stage $(ls src/*.swift | grep -v /App.swift) tests/{EngineFakes,StageTests,CurtainTests}.swift & stage=$!
+build stage $(ls src/*.swift | grep -v /App.swift) tests/{EngineFakes,StageTests,CrowdTests,CurtainTests}.swift & stage=$!
 wait $core; wait $engine; wait $runs; wait $stage
 
 # 大部分时间在等系统写盘，所以分几份同时跑

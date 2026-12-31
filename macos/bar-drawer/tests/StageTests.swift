@@ -452,7 +452,7 @@ import Combine
             let bar = draw([handleSpec, keptSpec]), narrow = CGRect(x: 1650, y: 0, width: 74, height: 66)
             let rig = StageRig(scale: 2, displayID: 53, notch: nil, corner: .zero, barHeight: 33, bar: { bar }, view: { bar }, covering: { (bar.cropping(to: narrow)!, narrow) })
             let outside = await rig.isLeaking([600...620]), inside = await rig.isLeaking([830...850]), none = await rig.isLeaking([])
-            check("图标落在幕布外面：没盖住；落在里面、画面一样：盖住了", outside && !inside && !none)
+            check("图标落在幕布外面：没盖住；落在里面、画面一样：盖住了", outside == true && inside == false && none == false)
         }
 
         // 没有幕布时点了一个，还没弹出来就改了主意：谁放出来的谁收回去，别人放的不动
@@ -468,7 +468,7 @@ import Combine
             e.stop()
         }
 
-        // 刚放出来就关掉：系统会先收掉、再完整地冒出来一下，所以幕布多盖一会儿。用户这时点了菜单栏上别的，就马上揭开
+        // 刚放出来就关掉：系统会先收掉、再完整地冒出来一下，所以幕布多盖一会儿。用户这时点了菜单栏上别的，也得等它淡完，只是不再核对
         for impatient in [false, true] {
             let (bar, e) = setup("young-\(impatient)", fold: [chat])
             var dropped = 0
@@ -478,7 +478,10 @@ import Combine
             let stage = Backstage.start(e, rig: rig, book: LookBook(), front: Runs(liveBar(), scale: 2), old: .folded)
             stage.play([chat]); let isOut = await soon { e.mode == .one(chat) }
             stage.close(); let start = awakeTime()
-            if impatient { await Backstage.settled(atOnce: true); check("盖着时用户点了别的图标：马上揭开", isOut && dropped == 1 && awakeTime() - start < 0.1) } else {
+            if impatient {
+                await Backstage.settled(atOnce: true); let waited = awakeTime() - start
+                check("盖着时用户点了别的图标：一淡完就揭，不早也不晚（\(Int(waited * 1000)) 毫秒）", isOut && dropped == 1 && waited > 0.25 && waited < 0.55)
+            } else {
                 try? await Task.sleep(for: .milliseconds(250)); let held = dropped == 0, isLifted = await soon { dropped == 1 }
                 check("刚放出来就关：幕布多盖一会儿，再揭开", isOut && held && isLifted && e.mode == .folded)
             }
@@ -1311,5 +1314,7 @@ import Combine
             check("并行问AX且单个卡死超时不拖慢整批（并发差 \(Int(spread * 1000))ms，退老路 \(Int(elapsed * 1000))ms）", fallbackStarted && done && startTimes.count == 4 && spread < 0.015 && elapsed < 0.6)
             stage.close(immediately: true); e.stop()
         }
+
+        await CrowdTests.run({ check($0, $1) }, { await soon($0, $1) })
     }
 }

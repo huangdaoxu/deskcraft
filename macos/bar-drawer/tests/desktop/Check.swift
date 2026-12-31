@@ -2,19 +2,20 @@
 // 菜单栏上放着 6 个假 App，收着 4 个：Boxes 和 Cloud 点开是菜单，Clips 是气泡，Stats 很宽、数字一直变、点开是大面板。
 import AppKit
 
-/// 在后台盯着下方那一条，记下它每一次变化
-final class Eye: @unchecked Sendable {
+/// 在后台盯着一样东西（那一条在哪、系统菜单栏在哪），记下它每一次变化。nil 是不在屏幕上
+final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
     private let lock = NSLock()
-    private var log: [(time: Double, frame: CGRect)] = [], isOver = false
-    init(_ drawer: Drawer) {
+    private var log: [(time: Double, seen: Seen?)] = [], isOver = false
+    init(_ look: @escaping @Sendable () -> Seen?) {
         Thread { [self] in
             while !lock.withLock({ isOver }) {
-                if let row = drawer.row, row.alpha > 0.99 { lock.withLock { if log.last?.frame != row.frame { log.append((now(), row.frame)) } } }
+                let seen = look()
+                lock.withLock { if log.isEmpty || log.last!.seen != seen { log.append((now(), seen)) } }
                 usleep(4000)
             }
         }.start()
     }
-    func close() -> [(time: Double, frame: CGRect)] { lock.withLock { isOver = true; return log } }
+    func close() -> [(time: Double, seen: Seen?)] { lock.withLock { isOver = true; return log } }
 }
 
 @main struct Check {
@@ -41,6 +42,8 @@ final class Eye: @unchecked Sendable {
         func left() -> [Window] { windows().filter { $0.pid == drawer.pid && $0.layer > 24 && $0.frame.width > 60 } }
         /// Stats 点开的大面板
         func panel() -> Window? { windows().first { $0.pid == stats && $0.layer > 24 && $0.frame.height > 200 } }
+        /// Clips 点开的气泡
+        func bubble() -> Window? { windows().first { $0.pid == process("lab.fake.clips") && $0.layer > 24 && $0.frame.height > 100 } }
 
         func tour(_ mode: String) async {
             print("== \(mode)")
@@ -49,7 +52,7 @@ final class Eye: @unchecked Sendable {
                 if failed > failedBefore { let all = drawer.trace; print("-- 折栏的日志"); let from = traceBefore.flatMap { all.lastIndex(of: $0) }.map { $0 + 1 } ?? 0; for line in all[from...] { print("   ", line) } }
             }
             move(spot); await pause(0.5)
-            film.forget(); let base = film.last!, eye = Eye(drawer)
+            film.forget(); let base = film.last!, eye = Eye { drawer.row.flatMap { $0.alpha > 0.99 ? $0.frame : nil } }
             /// 从 since 起有没有图标冒出来；strict：折栏图标以外，任何一点都不能变
             func calm(_ name: String, since: Double, strict: Bool) {
                 let frames = film.since(since), right = Int(handle.maxX) + 3, end = Int(drawer.icon(process("lab.fake.chat"))?.maxX ?? handle.maxX + 60)
@@ -67,7 +70,7 @@ final class Eye: @unchecked Sendable {
 
             // 打开
             var start = click(spot); await pause(3)
-            let log = eye.close()
+            let log = eye.close().compactMap { entry in entry.seen.map { (time: entry.time, frame: $0) } }
             check("\(mode)：点一下，那一条弹出来", !log.isEmpty, log.first.map { ms(start, $0.time) } ?? "")
             check("\(mode)：弹出来以后大小和位置没再变", log.count == 1, log.count > 1 ? log.map { "\(ms(start, $0.time)) \($0.frame)" }.joined(separator: " → ") : "")
             calm("打开的时候，菜单栏上别的都没动", since: start, strict: true)
@@ -96,7 +99,6 @@ final class Eye: @unchecked Sendable {
             }
             // 再换一个：气泡。它四周各有 13 点空白，小三角藏在那一条后面
             if let clips = drawer.cell("Clips") {
-                func bubble() -> Window? { windows().first { $0.pid == process("lab.fake.clips") && $0.layer > 24 && $0.frame.height > 100 } }
                 start = click(clips)
                 let shown = await wait(3) { bubble().map { (-14...6).contains($0.frame.minY - row.frame.maxY) && abs($0.frame.midX - clips.x) < 60 } == true }
                 check("\(mode)：换到 Clips，气泡贴在那一条下面、对着它", shown != nil && drawer.row != nil, shown.map { ms(start, $0) } ?? bubble().map { "气泡在 \($0.frame)，那一条在 \(row.frame)" } ?? "没有气泡")
@@ -141,16 +143,45 @@ final class Eye: @unchecked Sendable {
         }
         check("全屏的菜单栏露出来了", await showBar(true)); await pause(1.5)
         await tour("全屏")
-        // 真机上鼠标一离开顶边，菜单栏就自己收走，所以用户点那一条里的图标时，它正好不在
+        // 真机上鼠标一离开顶边，菜单栏就自己收走，所以用户点那一条里的图标时，它正好不在。点开以后，系统又会把它滑出来
+        move(spot); await pause(0.6); film.forget(); let base = film.last!
+        /// 点那一条里的一格。逐帧看：图标不能在真菜单栏里冒出来；菜单栏要是滑出来停稳了，得和原来一模一样
+        func clickHidden(_ name: String, covered: Bool = true, _ isOpen: @escaping (Window) -> Bool) async {
+            guard let row = drawer.row, let cell = drawer.cell(name) else { return check("菜单栏收走以后，那一条还在", false) }
+            let bar = Eye { windows().first { $0.layer == 24 && $0.frame.width == screen.width && $0.frame.height < 80 }?.frame.minY }
+            let start = click(cell), opened = await wait(3) { isOpen(row) }
+            check("菜单栏收走以后，点 \(name) 照样在那一条下面打开", opened.map { $0 - start < 1.2 } ?? false, opened.map { ms(start, $0) } ?? "\(windows().filter { $0.pid == process("lab.fake." + name.lowercased()) || $0.pid == drawer.pid })")
+            await pause(1.2)
+            let log = bar.close(), frames = film.since(start), right = Int(handle.maxX) + 3, end = Int(drawer.icon(process("lab.fake.chat"))?.maxX ?? handle.maxX + 60)
+            func isResting(_ time: Double) -> Bool { log.last { $0.time <= time - 0.06 }?.seen == 0 && log.last { $0.time <= time }?.seen == 0 }
+            var bad: [String] = [], rested = 0
+            for f in frames {
+                var wrong = f.marks(film.width, x: gap, y: 4..<26)
+                if isResting(f.time) { rested += 1; wrong += f.changes(from: base, film.width, x: 0..<gap.upperBound, y: 0..<30) + f.changes(from: base, film.width, x: right..<end, y: 0..<30) }
+                guard !wrong.isEmpty else { continue }
+                if bad.count < 4 { f.save(film.width, to: shots.appendingPathComponent("收走-\(name)-\(covered)-\(Int((f.time - start) * 1000)).png")) }
+                bad.append("\(ms(start, f.time)) \(wrong.map { "\($0.lowerBound)–\($0.upperBound)" }.joined(separator: " "))")
+            }
+            let slid = log.map { "\(ms(start, $0.time)) \($0.seen.map { "\(Int($0))" } ?? "收着")" }
+            let more = "（看了 \(frames.count) 帧，停稳的 \(rested) 帧；菜单栏：\(slid.count > 8 ? slid.prefix(4).joined(separator: "，") + " … " + slid.suffix(3).joined(separator: "，") : slid.joined(separator: "，"))）"
+            let said = bad.isEmpty ? more : "\(bad.count)/\(frames.count) 帧不对：" + bad.prefix(5).joined(separator: "，") + more
+            if covered { check("菜单栏收走以后，点 \(name)，真菜单栏上看不到它", bad.isEmpty, said) } else { print("   （没有幕布时点 \(name)：\(bad.isEmpty ? "也看不到它" : "看得到它")，\(said)）") }
+        }
+        func isUnder(_ w: Window?, _ row: Window, _ gap: ClosedRange<Double>) -> Bool { w.map { gap.contains($0.frame.minY - row.frame.maxY) } ?? false }
+        func leave() async { click(away); let gone = await wait(3) { left().isEmpty && panel() == nil && bubble() == nil }; await pause(1); check("点别处，全收干净", gone != nil && drawer.closed == 4, "收着 \(drawer.closed) 个，\(left())") }
         click(spot); await pause(1.5)
         check("全屏的菜单栏收走了", await showBar(false)); await pause(0.5)
         check("菜单栏收走以后，上面没有留下盖着的画面", !left().contains { $0.frame.minY < 30 }, "\(left())")
-        if let row = drawer.row, let cell = drawer.cell("Stats") {
-            let start = click(cell), opened = await wait(3) { panel().map { abs($0.frame.minY - row.frame.maxY - 5) < 3 } == true }
-            check("菜单栏收走以后，点 Stats 照样在那一条下面打开", opened.map { $0 - start < 1.2 } ?? false, opened.map { ms(start, $0) } ?? "\(windows().filter { $0.pid == stats || $0.pid == drawer.pid })")
-            await pause(1); click(away); let gone = await wait(3) { left().isEmpty && panel() == nil }
-            await pause(1); check("点别处，全收干净", gone != nil && drawer.closed == 4, "收着 \(drawer.closed) 个，\(left())")
-        } else { check("菜单栏收走以后，那一条还在", false) }
+        await clickHidden("Stats") { isUnder(panel(), $0, 2...8) }
+        await clickHidden("Clips") { isUnder(bubble(), $0, -14...6) }
+        await clickHidden("Stats") { isUnder(panel(), $0, 2...8) }
+        await leave()
+        // 菜单栏收着的时候也能用快捷键打开那一条。这里用命令行代替
+        let open = Process(); open.executableURL = URL(fileURLWithPath: "/Applications/BarDrawer.app/Contents/MacOS/BarDrawer"); open.arguments = ["unfold"]; try open.run(); open.waitUntilExit()
+        check("菜单栏收着的时候也能打开那一条", await wait(2) { drawer.row != nil } != nil); await pause(1)
+        await clickHidden("Clips", covered: false) { isUnder(bubble(), $0, -14...6) }
+        await clickHidden("Stats", covered: false) { isUnder(panel(), $0, 2...8) }
+        await leave()
         await film.stop()
         print(failed == 0 ? "全部通过" : "\(failed) 项失败"); exit(failed == 0 ? 0 : 1)
     }

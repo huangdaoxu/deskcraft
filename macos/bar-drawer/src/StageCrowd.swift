@@ -11,13 +11,6 @@ extension Backstage {
         var icons: [String: [IconPresser.Icon]] = [:]
     }
 
-    /// 菜单栏现在应该处在哪种模式，用来和 engine.mode 对账
-    var expectedMode: FoldEngine.Mode {
-        if !crowd.ids.isEmpty { return .some(crowd.ids, solo: isSolo) }
-        if isSolo { return .solo(onStage) }
-        return onStage.map { .one($0) } ?? old
-    }
-
     /// 这一批还没被打断，台上还是预期的这几个
     func stillCrowd(_ batch: Set<String>, _ mine: Int) -> Bool {
         mine == turn && isMine && crowd.ids == batch && !Task.isCancelled
@@ -51,11 +44,10 @@ extension Backstage {
             )))
             if needsClear {
                 // 刘海屏空地不够时先请常驻和折栏让位，再按让位后的空地分批
-                guard await clear(mine) else {
-                    if await isAway() { return }
-                    if mine == turn, isMine, !Task.isCancelled { giveUp() }
-                    return
-                }
+                let isClear = await clear(mine)
+                guard mine == turn, isMine, !Task.isCancelled else { return }
+                if isClear == false { giveUp() }
+                guard isClear == true else { return }
             }
             let room = (isEmpty ? before : front).room(notch: rig.notch)
             let batch = packCrowd(eligible, room: room)
@@ -78,7 +70,7 @@ extension Backstage {
                 crowd.ids = batchSet
                 shownAt = awakeTime()
                 cleanAt = max(cleanAt, shownAt + 0.30 * rig.pace)
-                engine.reveal(batchSet, solo: isSolo)
+                guard pose(.some(batchSet, solo: isSolo)) else { return }
             }
             let progressed = await appearCrowd(batch, mine: mine)
             if !progressed {
@@ -98,7 +90,7 @@ extension Backstage {
         place = keepPlace
         look = keepLook
         cleanAt = max(cleanAt, awakeTime() + oldFade)
-        if isSolo { engine.solo(keep) } else { engine.reveal(keep) }
+        guard pose(isSolo ? .solo(keep) : .one(keep)) else { return false }
         return await waitOthersGone(keeping: keep, mine: mine, atLeast: oldFade - 0.07 * rig.pace)
     }
 
@@ -205,10 +197,11 @@ extension Backstage {
                 if await isAway() { foldCrowdIfAway(batchSet, mine); return false }
                 continue
             }
+            let reporting = batch.filter { !(reported[$0] ?? []).isEmpty }, isSilent = reporting.count < batch.count
             let frameMap = reported.mapValues { rig.spans(of: $0) }
             let (prevBar, prevLooks, knownFaces) = (lastBar, lastLooks, book.faces)
             let check = await inBackground {
-                Self.matchCrowd(bar, scale: scale, before: base, frames: frameMap, faces: knownFaces, lastBar: prevBar, lastLooks: prevLooks)
+                Self.matchCrowd(bar, scale: scale, before: base, frames: frameMap, faces: knownFaces, silent: isSilent, lastBar: prevBar, lastLooks: prevLooks)
             }
             guard stillCrowd(batchSet, mine) else { return false }
             if check.now.icons.isEmpty, await isAway() { foldCrowdIfAway(batchSet, mine); return false }
@@ -226,12 +219,12 @@ extension Backstage {
             guard stillCrowd(batchSet, mine) else { return false }
             let clearItems = check.items.filter { !Self.isCovered($0.value.place, by: others) }
             if !isProven, !clearItems.isEmpty {
-                if await leaks(clearItems.values.map(\.place)) { return false }
-                guard stillCrowd(batchSet, mine) else { return false }
+                let isLeaking = await leaks(clearItems.values.map(\.place))
+                if isLeaking == nil { foldCrowdIfAway(batchSet, mine) }
+                guard isLeaking == false, stillCrowd(batchSet, mine) else { return false }
                 isProven = true
             }
             // 凡是报了位置的，必须每一个都配上且互不重叠、没超时、没撞脸，才算数
-            let reporting = batch.filter { !(reported[$0] ?? []).isEmpty }
             let allMatched = !reporting.isEmpty && timedOut.isEmpty
                 && clearItems.count == reporting.count
                 && reporting.allSatisfy { clearItems[$0] != nil }
@@ -250,6 +243,11 @@ extension Backstage {
             lastLooks = allMatched ? clearItems.mapValues(\.run) : [:]
             guard awakeTime() >= cleanAt, check.barStill, sameFrames, allSteady else { continue }
             let places = clearItems.mapValues(\.place)
+            // 常驻的要是正好在这时变了样子（比如网速），也像是新冒出来的：问一遍它们都在哪，压着谁就不收
+            if !isSolo {
+                let kept = await keptPlaces(timeout: axTimeout)
+                guard stillCrowd(batchSet, mine), !places.values.contains(where: { a in kept.contains { Self.overlap(a, $0) > 4 } }) else { return false }
+            }
             let crops: [String: CGImage] = await inBackground {
                 places.compactMapValues { Self.crop(bar, $0, scale: scale) }
             }
@@ -264,8 +262,8 @@ extension Backstage {
             Trace.add("一批拍好了 \(crops.count)/\(batch.count) 个，\(Trace.ms(start))")
             return savedOld > 0
         }
-        guard stillCrowd(batchSet, mine) else { return false }
         if await isAway() { foldCrowdIfAway(batchSet, mine); return false }
+        guard stillCrowd(batchSet, mine) else { return false } // 问的时候用户点了别的：台上已经是他点的那个，不能动
         if !verified { giveUp(); return false }
         // 超时没全部对上：整批都不收，清空位置缓存留给老路单独拍
         crowd.places = [:]
@@ -277,7 +275,12 @@ extension Backstage {
     private func foldCrowdIfAway(_ batch: Set<String>, _ mine: Int) {
         guard stillCrowd(batch, mine) else { return }
         clearSlot()
-        if isSolo { engine.solo(nil) } else { engine.back(to: old) }
+        _ = pose(isSolo ? .solo(nil) : old)
+    }
+    /// 常驻的图标现在各在哪
+    private func keptPlaces(timeout: Double) async -> [ClosedRange<Double>] {
+        let ids = engine.apps.filter { $0.isRunning && engine.settings.arrangement.zone(of: $0.id) == .keep && engine.canPress($0) }.map(\.id)
+        return await queryCrowdIcons(ids, timeout: timeout).reported.values.flatMap { rig.spans(of: $0) }
     }
 
     /// 把最宽的留在台上继续实时刷新；如果它已经在刚才那批里，直接收掉别人、它不下台。
@@ -291,109 +294,25 @@ extension Backstage {
             place = starPlace
             look = starLook
             if othersFading { cleanAt = max(cleanAt, awakeTime() + oldFade) }
-            if isSolo { engine.solo(star) } else { engine.reveal(star) }
+            _ = pose(isSolo ? .solo(star) : .one(star))
             return
         }
-        if onStage != star, await !showWhenBack(star) {
-            if !isClosed, !Task.isCancelled, isMine {
-                clearSlot()
-                isSolo = false
-                isEmpty = false
-                engine.back(to: old)
-                rig.stepAside(false)
-            }
-        }
+        if onStage != star, await !showWhenBack(star), isMine, !Task.isCancelled { retreat() }
     }
 
-    /// 用户中途点了某个已经在台上的图标：位置已经认准了就直接返回，不用再换开关。
+    /// 用户点的正好在台上这一批里：不用再换，马上就能开。
     func serveFromCrowd(_ id: String) async -> [IconPresser.Icon]? {
-        guard crowd.ids.contains(id), let ready = crowd.icons[id], !ready.isEmpty,
-              let knownPlace = crowd.places[id], let knownLook = crowd.looks[id] else { return nil }
+        guard crowd.ids.contains(id), let known = crowd.icons[id], !known.isEmpty, let itsPlace = crowd.places[id], let itsLook = crowd.looks[id] else { return nil }
+        let asked = turn, ids = crowd.ids, ask = rig.icons, pids = (engine.processes[id] ?? []).map(\.pid)
+        // 位置要现问：旁边的走了，它会挪；右键是真的点在那一点上，差一格就点到别人
+        let now = await Self.askWithTimeout(0.25) { await ask(pids) }
+        guard asked == turn, isMine, crowd.ids == ids, now == known else { return nil }
+        if !isProven, await leaks([itsPlace]) != false { return nil }
+        guard asked == turn, isMine, crowd.ids == ids else { return nil }
         turn += 1
-        let mine = turn
-        if !isProven, await leaks([knownPlace]) { return nil }
-        guard mine == turn, isMine, crowd.ids.contains(id), !Task.isCancelled else { return nil }
         isProven = true
-        (onStage, place, look, steady) = (id, knownPlace, knownLook, nil)
-        Trace.add("\(id) 已在台上，直接用，\(ready.count) 个图标")
-        return ready
-    }
-
-    /// 在一张截图里把这批 App 报的位置和真实笔画一一配对；
-    /// 任意两个重叠、落到旧图标上、或长得像别的 App 不像自己，都拒掉（P0：绝不串格）。
-    nonisolated static func matchCrowd(
-        _ bar: CGImage,
-        scale: CGFloat,
-        before: Runs,
-        frames: [String: [ClosedRange<Double>]],
-        faces: [String: Runs.Run] = [:],
-        lastBar: Runs?,
-        lastLooks: [String: Runs.Run]
-    ) -> CrowdCheck {
-        let now = Runs(bar, scale: scale)
-        let changed = !now.isStill(since: before)
-        let barStill = lastBar.map { now.isStill(since: $0) } ?? false
-        let validStart = now.iconsStart
-        let validEnd = now.list.count - now.clockCount
-        let preExisting = Set(now.list.indices.filter { i in
-            let r = now.list[i]
-            return before.list.contains { abs($0.start - r.start) < 2.5 && abs($0.end - r.end) < 2.5 && r.looksLike($0) }
-        })
-
-        // 第一关：任意两个 App 报的 AX 区域明显重叠（> 4pt，避开相邻 2pt 轻触），双方弃用
-        let ids = Array(frames.keys)
-        var conflicted: Set<String> = []
-        for i in 0..<ids.count {
-            guard let fa = frames[ids[i]], !fa.isEmpty else { continue }
-            for j in (i + 1)..<ids.count {
-                guard let fb = frames[ids[j]], !fb.isEmpty else { continue }
-                let touches = fa.contains { a in fb.contains { min(a.upperBound, $0.upperBound) - max(a.lowerBound, $0.lowerBound) > 4 } }
-                if touches { conflicted.insert(ids[i]); conflicted.insert(ids[j]) }
-            }
-        }
-
-        // 第二关：逐个配真实笔画，要求落在有效区、不是旧图标、不是折叠箭头 «，也不像书里别的 App
-        struct Candidate { let place: ClosedRange<Double>; let run: Runs.Run; let ink: ClosedRange<Double>; let indices: ClosedRange<Int> }
-        var cands: [String: Candidate] = [:]
-        for id in ids where !conflicted.contains(id) {
-            guard let appFrames = frames[id], !appFrames.isEmpty else { continue }
-            let mine = now.list.indices.filter { idx in
-                let mid = (now.list[idx].start + now.list[idx].end) / 2
-                return appFrames.contains { $0.contains(mid) }
-            }
-            guard let first = mine.first, let last = mine.last else { continue }
-            let clean = (first...last).allSatisfy {
-                $0 >= validStart && $0 < validEnd && !preExisting.contains($0) && !now.list[$0].isChevron
-            }
-            guard clean, let place = now.span(of: appFrames) else { continue }
-            let run = now.joined(first, last)
-            let likeOwn = faces[id].map { run.looksLike($0) } ?? false
-            let likeOther = !likeOwn && faces.contains { $0.key != id && run.looksLike($0.value) }
-            guard !likeOther else { continue }
-            cands[id] = Candidate(place: place, run: run, ink: now.list[first].start...now.list[last].end, indices: first...last)
-        }
-
-        // 第三关：配出来的段或笔画有任何重叠，双方全部拒掉
-        let matchedIDs = Array(cands.keys)
-        var bad: Set<String> = []
-        for i in 0..<matchedIDs.count {
-            let a = cands[matchedIDs[i]]!
-            for j in (i + 1)..<matchedIDs.count {
-                let b = cands[matchedIDs[j]]!
-                let spanOverlap = min(a.place.upperBound, b.place.upperBound) - max(a.place.lowerBound, b.place.lowerBound) > 4
-                if a.indices.overlaps(b.indices) || a.ink.overlaps(b.ink) || spanOverlap {
-                    bad.insert(matchedIDs[i]); bad.insert(matchedIDs[j])
-                }
-            }
-        }
-
-        var items: [String: CrowdItem] = [:]
-        for (id, c) in cands where !bad.contains(id) {
-            let steady = lastLooks[id].map {
-                abs($0.start - c.run.start) < 1 && abs($0.end - c.run.end) < 1 && $0.difference(c.run) < 0.03
-            } ?? false
-            items[id] = CrowdItem(place: c.place, run: c.run, steady: steady)
-        }
-        return CrowdCheck(now: now, changedFromBefore: changed, barStill: barStill, items: items)
+        (onStage, place, look, steady) = (id, itsPlace, itsLook, nil)
+        Trace.add("\(id) 已在台上，直接用，\(known.count) 个图标")
+        return known
     }
 }

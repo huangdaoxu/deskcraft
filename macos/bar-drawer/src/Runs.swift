@@ -88,6 +88,7 @@ struct Runs: Sendable {
 
     /// 图标进出时会动的那一段：从左右两边内容之间最大的空白（刘海在里面）开始，到日期左边为止。
     func changing(notch: Double?) -> ClosedRange<Double> {
+        guard !list.isEmpty else { return (notch ?? 0)...(notch ?? 0) + 1 } // 菜单栏收走了，拍到的是空的
         let start = max(iconsStart > 0 ? list[iconsStart - 1].end + 8 : 0, notch ?? 0)
         let date = list.count - clockCount
         return start...max(start + 1, (date > iconsStart ? (list[date].start + list[date - 1].end) / 2 : list[date].start) - 1)
@@ -107,32 +108,43 @@ struct Runs: Sendable {
     static func added(before: Runs, after: Runs) -> ClosedRange<Double>? {
         guard !before.icons.isEmpty, !after.icons.isEmpty else { return nil }
         let old = Array(before.icons.dropLast(before.clockCount)), new = after.icons, m = new.count - after.clockCount, n = old.count
+        // 有「«」就是放不下了，系统收走了几个
+        let crowded = new[..<m].contains(where: \.isChevron)
+        var found: ClosedRange<Int>?, i0 = 0, j0 = 0
+        func size(_ r: ClosedRange<Int>) -> Double { new[r.upperBound].end - new[r.lowerBound].start }
+        for (i, j) in pairs(old, Array(new[..<m])) + [(n, m)] { // 上一对和这一对之间，两边各剩下的
+            defer { i0 = i + 1; j0 = j + 1 }
+            let fresh = (j0..<j).filter { !new[$0].isChevron }
+            guard let a = fresh.first, let b = fresh.last else { continue }
+            // 中间的空当没变宽：是同一个图标换了数字，不是多出来的
+            let was = before.icons[i].start - (i0 > 0 ? old[i0 - 1].end : i > i0 ? old[i0].start : before.icons[i].start)
+            let now = new[j].start - (j0 > 0 ? new[j0 - 1].end : new[a].start)
+            if !crowded, now - was < 14 { continue }
+            if found.map({ size($0) < size(a...b) }) ?? true { found = a...b }
+        }
+        guard let found else { return nil }
+        let a = found.lowerBound, b = found.upperBound
+        return max(new[a].start - 4, a > 0 ? new[a - 1].end + 1 : 0)...min(new[b].end + 4, b + 1 < new.count ? new[b + 1].start - 1 : after.width)
+    }
+    /// after 里哪几段是新冒出来的（在 list 里排第几）。原来就在的，被挤到旁边去了也认得出
+    static func fresh(before: Runs, after: Runs) -> Set<Int> {
+        let new = Array(after.icons.dropLast(after.clockCount)), kept = Set(pairs(Array(before.icons.dropLast(before.clockCount)), new).map(\.1))
+        return Set(new.indices.filter { !kept.contains($0) && !new[$0].isChevron }.map { $0 + after.iconsStart })
+    }
+    /// 按先后给两张图里的图标配对，返回（旧的第几个，新的第几个）
+    private static func pairs(_ old: [Run], _ new: [Run]) -> [(Int, Int)] {
+        let n = old.count, m = new.count
         // 配得上的记 2 分，位置也没动的记 3 分：好几个长得像时，不会错开一格去配
-        let like = old.map { a in new[..<m].map { b in a.looksLike(b) ? abs(a.start - b.start) < 2.5 ? 3 : 2 : 0 } }
+        let like = old.map { a in new.map { b in a.looksLike(b) ? abs(a.start - b.start) < 2.5 ? 3 : 2 : 0 } }
         var most = [[Int]](repeating: [Int](repeating: 0, count: m + 1), count: n + 1) // 从这里往后最多能得几分
         for i in stride(from: n - 1, through: 0, by: -1) { for j in stride(from: m - 1, through: 0, by: -1) {
             most[i][j] = max(most[i + 1][j], most[i][j + 1], like[i][j] > 0 ? most[i + 1][j + 1] + like[i][j] : 0)
         } }
-        // 有「«」就是放不下了，系统收走了几个
-        let crowded = new[..<m].contains(where: \.isChevron)
-        var found: ClosedRange<Int>?, i = 0, j = 0, i0 = 0, j0 = 0
-        func size(_ r: ClosedRange<Int>) -> Double { new[r.upperBound].end - new[r.lowerBound].start }
-        func gap() { // 上一对和这一对之间，两边各剩下的
-            let fresh = (j0..<j).filter { !new[$0].isChevron }
-            guard let a = fresh.first, let b = fresh.last else { return }
-            // 中间的空当没变宽：是同一个图标换了数字，不是多出来的
-            let was = before.icons[i].start - (i0 > 0 ? old[i0 - 1].end : i > i0 ? old[i0].start : before.icons[i].start)
-            let now = new[j].start - (j0 > 0 ? new[j0 - 1].end : new[a].start)
-            if !crowded, now - was < 14 { return }
-            if found.map({ size($0) < size(a...b) }) ?? true { found = a...b }
-        }
+        var found: [(Int, Int)] = [], i = 0, j = 0
         while i < n, j < m {
-            if like[i][j] > 0, most[i][j] == most[i + 1][j + 1] + like[i][j] { gap(); i += 1; j += 1; i0 = i; j0 = j } else if most[i + 1][j] >= most[i][j + 1] { i += 1 } else { j += 1 }
+            if like[i][j] > 0, most[i][j] == most[i + 1][j + 1] + like[i][j] { found.append((i, j)); i += 1; j += 1 } else if most[i + 1][j] >= most[i][j + 1] { i += 1 } else { j += 1 }
         }
-        i = n; j = m; gap()
-        guard let found else { return nil }
-        let a = found.lowerBound, b = found.upperBound
-        return max(new[a].start - 4, a > 0 ? new[a - 1].end + 1 : 0)...min(new[b].end + 4, b + 1 < new.count ? new[b + 1].start - 1 : after.width)
+        return found
     }
     /// 两次拍下来位置一样，就是不动了。时钟不算，它自己会跳。
     func isStill(since last: Runs) -> Bool {

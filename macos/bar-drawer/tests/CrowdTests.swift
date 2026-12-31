@@ -1,0 +1,261 @@
+// 一批图标一起拍的测试，专测「认错人」和「中途变卦」。每一条都是审查时真的复现过的毛病。
+import AppKit
+
+@MainActor enum CrowdTests {
+    /// 假图标：多宽、什么图案、什么颜色。颜色用来认出格子里剪进了谁
+    struct Look { var width: Double, seed: Int, rgb: (CGFloat, CGFloat, CGFloat) }
+    nonisolated static let looks: [String: Look] = [
+        chat: Look(width: 22, seed: 0b101010101, rgb: (0, 0, 1)), mail: Look(width: 18, seed: 0b110011010, rgb: (0, 1, 0)),
+        vpn: Look(width: 26, seed: 0b100111100, rgb: (1, 1, 0)), stats: Look(width: 120, seed: 0b111100111, rgb: (1, 0, 0)),
+    ]
+    static let ids = [101: chat, 102: mail, 103: vpn, 104: stats] as [pid_t: String]
+    static let space = CGColorSpace(name: CGColorSpace.sRGB)!, info = CGImageAlphaInfo.premultipliedLast.rawValue
+
+    /// 从右往左画：时钟、一个系统图标、折栏自己、再是 shown（按从左到右给）。返回画面和每个图标报的位置
+    /// menus：左边 App 菜单画到哪，画宽了空地就窄
+    static func bar(_ shown: [String], handle: Bool = true, looks: [String: Look] = looks, menus: Double = 194) -> (image: CGImage, frames: [String: CGRect]) {
+        let ctx = CGContext(data: nil, width: 1024, height: 33, bitsPerComponent: 8, bytesPerRow: 4096, space: space, bitmapInfo: info)!
+        func fill(_ r: CGRect, _ c: (CGFloat, CGFloat, CGFloat)) { ctx.setFillColor(CGColor(colorSpace: space, components: [c.0, c.1, c.2, 1])!); ctx.fill(r) }
+        for x in stride(from: 20.0, to: menus, by: 34) { fill(CGRect(x: x, y: 10, width: 24, height: 13), (0, 0, 0)) }
+        var x = 1002.0
+        func paint(_ l: Look) -> CGRect {
+            x -= l.width
+            for k in 0..<9 where (l.seed >> k) & 1 == 1 { fill(CGRect(x: x + l.width * Double(k % 3) / 3, y: 8 + Double(k / 3) * 6, width: l.width / 3, height: 6), l.rgb) }
+            fill(CGRect(x: x, y: 7, width: l.width, height: 1), l.rgb)
+            defer { x -= 20 }
+            return CGRect(x: x - 2, y: 3, width: l.width + 4, height: 24)
+        }
+        x -= 64; fill(CGRect(x: x, y: 9, width: 64, height: 14), (0, 0, 0)); x -= 28
+        _ = paint(Look(width: 17, seed: 0b111010010, rgb: (0, 0, 0)))
+        if handle { _ = paint(Look(width: 18, seed: 0b110110110, rgb: (0, 0, 0))) }
+        var frames: [String: CGRect] = [:]
+        for id in shown.reversed() { frames[id] = paint(looks[id]!) }
+        return (ctx.makeImage()!, frames)
+    }
+    static let empty = CGContext(data: nil, width: 1024, height: 33, bitsPerComponent: 8, bytesPerRow: 4096, space: space, bitmapInfo: info)!.makeImage()!
+    static func span(_ r: CGRect) -> ClosedRange<Double> { r.minX...r.maxX }
+    /// 这张图里有谁的颜色
+    static func who(_ image: NSImage?) -> Set<String> {
+        guard let cg = image?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return [] }
+        var px = [UInt8](repeating: 0, count: cg.width * cg.height * 4)
+        CGContext(data: &px, width: cg.width, height: cg.height, bitsPerComponent: 8, bytesPerRow: cg.width * 4, space: space, bitmapInfo: info)!.draw(cg, in: CGRect(x: 0, y: 0, width: cg.width, height: cg.height))
+        var found: Set<String> = []
+        for i in stride(from: 0, to: px.count, by: 4) where px[i + 3] > 200 {
+            let (r, g, b) = (px[i] > 128, px[i + 1] > 128, px[i + 2] > 128)
+            if r, g { found.insert(vpn) } else if r { found.insert(stats) } else if g { found.insert(mail) } else if b { found.insert(chat) }
+        }
+        return found
+    }
+
+    /// 一套假的：引擎、相机、AX。draw 说现在画面上有谁、各报什么位置
+    @MainActor final class Scene {
+        let world: FakeBar, engine: FoldEngine, book = LookBook()
+        var stepped = false, away: @MainActor () async -> Bool = { false }
+        /// 眼前的样子、幕布上画的、菜单栏在不在原位。只有查「盖没盖住」的测试要填
+        var view: @MainActor () -> CGImage? = { nil }, cover: CGImage?, isResting: @MainActor () -> Bool = { true }
+        var draw: @MainActor (Scene) -> (image: CGImage?, frames: [String: CGRect]) = { s in let b = bar(s.out, handle: !s.stepped); return (b.image, b.frames) }
+        /// 现在放出来的，从左到右
+        var out: [String] { [mail, vpn, chat, stats].filter { !world.hidden.contains($0) } }
+        var isCrowd: Bool { if case .some = engine.mode { true } else { false } }
+        init(_ name: String, fold: [String], seen: [String]? = nil) {
+            world = FakeBar("crowd-\(name)", entry(chat) + entry(mail) + entry(vpn) + entry(stats))
+            world.running = [app(chat, 101), app(mail, 102), app(vpn, 103), app(stats, 104)]; world.canPress = true
+            engine = world.engine(fold: fold)
+            for id in seen ?? fold { book.expect(id, width: looks[id]!.width + 8) }
+        }
+        func stage(_ display: CGDirectDisplayID, notch: Double? = nil, pace: Double = 0.2) -> Backstage {
+            let rig = StageRig(
+                scale: 1, displayID: display, notch: notch, corner: .zero, barHeight: 33,
+                bar: { [self] in draw(self).image },
+                view: { [self] in view() }, covering: { [self] in cover.map { ($0, CGRect(x: 0, y: 0, width: $0.width, height: $0.height)) } },
+                icons: { [self] pids in let f = draw(self).frames; return pids.compactMap { ids[$0] }.compactMap { f[$0] }.map { IconPresser.Icon(item: AXItem(element: AXUIElementCreateSystemWide()), frame: $0) } },
+                systemIcons: { [] }, isAway: { [self] in await away() }, isResting: { [self] in isResting() }, dropCurtains: {}, stepAside: { [self] in stepped = $0 }, changed: {}, pace: pace
+            )
+            return Backstage.start(engine, rig: rig, book: book, front: Runs(draw(self).image!, scale: 1), old: .folded)
+        }
+    }
+
+    static func run(_ check: (String, Bool) -> Void, _ soon: (Int, @MainActor () -> Bool) async -> Bool) async {
+        // 1. 全屏时菜单栏正好收走，拍到的是空的
+        let none = Runs(empty, scale: 1)
+        check("拍到空的菜单栏：算空地不崩", none.room(notch: 500) == 0 && none.room(notch: nil) == 0 && none.changing(notch: 500) == 500...501)
+        do {
+            let s = Scene("away", fold: [stats, chat, mail]); var isGone = false
+            s.draw = { s in
+                if s.stepped { isGone = true } // 一请常驻的让位，菜单栏就收走了
+                let b = bar(s.out, handle: !s.stepped); return (isGone ? empty : b.image, b.frames)
+            }
+            s.away = { false }; s.isResting = { !isGone } // 正滑到一半：不在原位，也还没收走
+            let stage = s.stage(80, notch: 700) // 700 到折栏之间放不下三个，要让位
+            stage.play([stats, chat, mail])
+            let went = await soon(300) { isGone }
+            try? await Task.sleep(for: .milliseconds(500))
+            let nothing = s.book.looks.isEmpty && !stage.before.icons.isEmpty && !stage.isBlind
+            stage.close(immediately: true)
+            check("让位的时候菜单栏收走了：不崩、不拿空的当底、关掉后全收着", went && nothing && s.engine.mode == .folded && s.world.hidden == [stats, chat, mail] && !s.stepped)
+            s.engine.stop()
+        }
+
+        // 2. 两批之间，用户把下一批里的一个改成常驻
+        do {
+            let s = Scene("changed", fold: [stats, chat, mail]); var didChange = false
+            s.draw = { s in let b = bar(s.out, handle: !s.stepped, menus: 580); return (b.image, b.frames) } // 一次只放得下最宽的和另一个
+            let stage = s.stage(81, pace: 0.5)
+            let watch = Task { @MainActor in
+                while !didChange, !Task.isCancelled {
+                    // 第一批拍完了，只剩最宽的在台上，正等别人淡掉
+                    if s.book.looks[stats] != nil, s.engine.mode == .one(stats) {
+                        didChange = [chat, mail].contains { s.book.looks[$0] == nil } // 第二批还没拍
+                        for id in [chat, mail] { s.engine.move(id, to: .keep) } // 和在排列页里拖过去一样
+                    }
+                    try? await Task.sleep(for: .milliseconds(1))
+                }
+            }
+            stage.play([stats, chat, mail])
+            _ = await soon(500) { didChange }; try? await Task.sleep(for: .milliseconds(400))
+            stage.close(immediately: true); watch.cancel()
+            check("两批之间改了排列：关掉以后照样收干净，改成常驻的留在外面", didChange && s.engine.mode == .folded && s.world.hidden == [stats] && !s.stepped)
+            s.engine.stop()
+        }
+
+        // 3. 常驻的被新放出来的挤到左边，正好站到被藏起来的那个报的老地方
+        let alone = bar([vpn]), pushed = bar([vpn, chat]), old = Runs(alone.image, scale: 1)
+        func match(_ now: (image: CGImage, frames: [String: CGRect]), _ frames: [String: CGRect], faces: [String: Runs.Run] = [:], silent: Bool = false, before: Runs = old) -> Set<String> {
+            Set(Backstage.matchCrowd(now.image, scale: 1, before: before, frames: frames.mapValues { [span($0)] }, faces: faces, silent: silent, lastBar: nil, lastLooks: [:]).items.keys)
+        }
+        check("常驻的被挤到别人报的老地方：不会存进别人那一格", match(pushed, [chat: pushed.frames[chat]!, mail: pushed.frames[vpn]!]) == [chat])
+        check("被挤走的常驻图标认得出是原来就在的", Runs.fresh(before: old, after: Runs(pushed.image, scale: 1)).count == 1)
+
+        // 4. 冒出来的那个没报位置，藏着的那个报的老地方正好在它身上
+        func face(_ id: String) -> Runs.Run { let b = bar([id]); return Runs(b.image, scale: 1).run(in: span(b.frames[id]!))! }
+        let nobody = Runs(bar([]).image, scale: 1), one = bar([chat])
+        check("有人没报位置：不让别人冒领，没见过样子的一律不认", match(one, [mail: one.frames[chat]!], silent: true, before: nobody).isEmpty && match(one, [mail: one.frames[chat]!], faces: [mail: face(mail)], silent: true, before: nobody).isEmpty)
+        check("有人没报位置：长得像自己的照样认", match(one, [chat: one.frames[chat]!], faces: [chat: face(chat)], silent: true, before: nobody) == [chat])
+
+        // 两个都很宽，宽度也差不多：不能只看宽度
+        var twins = looks; twins[vpn] = Look(width: 118, seed: 0b000111000, rgb: (1, 1, 0))
+        let wide = bar([vpn], looks: twins), wideRun = Runs(wide.image, scale: 1).run(in: span(wide.frames[vpn]!))!
+        check("两个都很宽：更像没报位置的那个，就不让别人冒领", match(wide, [stats: wide.frames[vpn]!], faces: [stats: face(stats), vpn: wideRun], silent: true, before: nobody).isEmpty)
+        check("很宽的数字变了：没有别人这么宽，照样认", match(bar([stats], looks: { var l = looks; l[stats]!.seed = 0b101110111; return l }()), [stats: bar([stats]).frames[stats]!], faces: [stats: face(stats), chat: face(chat)], silent: true, before: nobody) == [stats])
+
+        // 5. 点了批里的一个，它右边的刚走，它已经挪了
+        do {
+            let s = Scene("moved", fold: [chat, stats, mail]); var isGone = false
+            s.draw = { s in let b = bar(s.out.filter { !(isGone && $0 == stats) }, handle: !s.stepped); return (b.image, b.frames) }
+            let stage = s.stage(82, pace: 0.5)
+            stage.play([chat, stats, mail])
+            let ready = await soon(300) { stage.crowd.icons[mail]?.isEmpty == false }, before = stage.crowd.icons[mail]?.first?.frame
+            isGone = true; let start = awakeTime()
+            let got = await stage.serve(mail)?.first?.frame, waited = awakeTime() - start
+            check("点的时候它已经挪了：给的是现在的位置，不是拍照时的，也不用等很久（\(Int(waited * 1000)) 毫秒）", ready && got != nil && got != before && got == s.draw(s).frames[mail] && waited < 0.2)
+            stage.close(immediately: true); s.engine.stop()
+        }
+
+        // 6. 面板开着时实时刷新：它被挤没了，站在那里的是同批的别人
+        var crowd = Backstage.CrowdState()
+        let both = bar([mail, chat, stats]), seen = Runs(both.image, scale: 1)
+        for id in [mail, chat, stats] { crowd.places[id] = span(both.frames[id]!); crowd.looks[id] = seen.run(in: span(both.frames[id]!))! }
+        crowd.ids = [mail, chat, stats]
+        check("实时刷新：站在它位置上的是别人，不剪", Backstage.isOwn(crowd.looks[chat]!, at: crowd.places[chat]!, chat, in: crowd) && !Backstage.isOwn(crowd.looks[mail]!, at: crowd.places[chat]!, chat, in: crowd))
+        var wider = looks; wider[stats]!.width = 127; wider[stats]!.seed = 0b101110111
+        let grown = bar([mail, chat, stats], looks: wider), bigger = Runs(grown.image, scale: 1).run(in: span(grown.frames[stats]!))!
+        check("实时刷新：很宽的数字变了、宽了几点，照样认", Backstage.isOwn(bigger, at: span(grown.frames[stats]!), stats, in: crowd))
+        check("实时刷新：把旁边的也框进来了，不剪", !Backstage.isOwn(crowd.looks[stats]!, at: crowd.places[chat]!.lowerBound...crowd.places[stats]!.upperBound, stats, in: crowd))
+        let steady = Backstage.checkSteady(pushed.image, scale: 1, before: old, icons: [span(pushed.frames[vpn]!)], lastBar: Runs(pushed.image, scale: 1), sameIcons: true)
+        check("实时刷新：站在它位置上的是常驻的，不剪", steady.place == nil)
+
+        // 7. 常驻的正好在这时变了样子，藏着的那个报的老地方就在它身上
+        do {
+            let s = Scene("meter", fold: [chat, mail])
+            s.draw = { s in
+                var l = looks; if s.isCrowd { l[vpn]!.seed = 0b011010111 }
+                var b = bar(s.out.filter { !(s.isCrowd && $0 == mail) }, handle: !s.stepped, looks: l) // 一批放出来时，mail 放不下
+                if s.isCrowd { b.frames[mail] = b.frames[vpn] }
+                return (b.image, b.frames)
+            }
+            let stage = s.stage(83)
+            stage.play([chat, mail])
+            let done = await soon(1000) { s.book.looks[chat] != nil && s.book.looks[mail] != nil }
+            check("常驻的正好变了样子：不会被当成别人存下来（mail 那格里有 \(who(s.book.looks[mail]).sorted())）", done && who(s.book.looks[mail]) == [mail] && who(s.book.looks[chat]) == [chat])
+            stage.close(immediately: true); s.engine.stop()
+        }
+
+        // 8. 一批没拍成、正要停手时，用户点了另一个
+        do {
+            let s = Scene("late", fold: [vpn, chat, mail]); var isAsking = false
+            s.draw = { s in let b = bar(s.isCrowd ? [stats] : s.out, handle: !s.stepped); return (b.image, s.isCrowd ? [:] : b.frames) } // 一批放出来时画面一点没变
+            s.away = { [unowned s] in
+                if s.isCrowd { isAsking = true; try? await Task.sleep(for: .milliseconds(150)) }
+                return false
+            }
+            let stage = s.stage(84)
+            stage.play([chat, mail])
+            let asked = await soon(500) { isAsking }
+            let got = await stage.serve(vpn); try? await Task.sleep(for: .milliseconds(250))
+            check("一批没拍成正要停手，用户点了另一个：不撤他点的那个", asked && got?.isEmpty == false && s.engine.mode == .one(vpn) && !stage.isBlind && stage.isActive)
+            stage.close(immediately: true); s.engine.stop()
+        }
+
+        // 9. 让位的时候全屏的菜单栏正好滑走：眼前和幕布当然对不上，但不是没盖住。拉黑了这块屏幕，后面点开的图标就全露着
+        do {
+            let s = Scene("slid", fold: [stats, chat]); var isGone = false
+            s.draw = { s in if s.stepped { isGone = true }; let b = bar(s.out, handle: !s.stepped); return (isGone ? empty : b.image, b.frames) }
+            s.cover = bar([vpn]).image; s.view = { isGone ? empty : bar([vpn]).image }
+            s.away = { isGone }; s.isResting = { !isGone }
+            let stage = s.stage(85, notch: 760)
+            stage.play([stats, chat])
+            let went = await soon(300) { isGone }; try? await Task.sleep(for: .milliseconds(400))
+            let icons = await stage.serve(chat)
+            check("菜单栏正好滑走：不当成没盖住，不拉黑这块屏幕，点了照样打开", went && !stage.isBlind && stage.isActive && !Backstage.isLeaky(85) && icons?.isEmpty == false)
+            stage.close(immediately: true); s.engine.stop()
+        }
+        // 真没盖住：看两次都对不上才算；只有一两帧对不上的（幕布还没跟上）不算
+        do {
+            let s = Scene("late-cover", fold: [chat]); s.cover = bar([]).image; var looks = 0
+            s.view = { looks += 1; return looks == 1 ? bar([chat]).image : bar([]).image }
+            let stage = s.stage(86), place = span(bar([chat]).frames[chat]!)
+            let once = await stage.rig.isLeaking([place])
+            s.view = { bar([chat]).image }; let always = await stage.rig.isLeaking([place])
+            s.isResting = { false }; let sliding = await stage.rig.isLeaking([place])
+            check("盖没盖住：晃一下的不算，一直对不上的才算，正在滑的看不准", once == false && always == true && sliding == nil)
+            stage.close(immediately: true); s.engine.stop()
+        }
+
+        // 10. 揭幕布：刚拨完开关时画面会先「恢复」一下，那张不作数；到点还有尾巴，就等它没了
+        for isRushed in [false, true] {
+            let s = Scene("tail-\(isRushed)", fold: [chat]), stage = s.stage(87), start = awakeTime(); var liftedAt: Double?
+            let clean = bar([]).image, tail = bar([chat]).image
+            s.draw = { _ in ((0.05..<0.45).contains(awakeTime() - start) ? tail : clean, [:]) }
+            Backstage.whenRestored(stage.rig, Runs(clean, scale: 1), notBefore: start + 0.3) { _ in liftedAt = awakeTime() - start }
+            if isRushed { await Backstage.settled(atOnce: true) }
+            _ = await soon(150) { liftedAt != nil }
+            let at = liftedAt ?? 9
+            check("揭幕布：\(isRushed ? "用户催了，图标该淡完就揭，不更早" : "到点还有尾巴，等它没了再揭")（\(Int(at * 1000)) 毫秒）", isRushed ? (0.29..<0.42).contains(at) : (0.45..<0.7).contains(at))
+            stage.close(immediately: true); s.engine.stop()
+        }
+
+        // 11. 刚放出来就半路清空，再马上关掉：它还得待满时间，幕布不能先揭
+        do {
+            let s = Scene("cleared", fold: [chat]), stage = s.stage(88, pace: 0.5)
+            stage.play([chat]); let isOut = await soon(300) { s.engine.mode == .one(chat) }, shown = stage.shownAt
+            stage.retreat(); var liftedAt: Double?
+            stage.close { liftedAt = awakeTime() - shown }
+            _ = await soon(150) { liftedAt != nil }
+            check("刚放出来就清空再关掉：等它淡完才揭（放出后 \(Int((liftedAt ?? 9) * 1000)) 毫秒，至少 425）", isOut && (0.42..<0.8).contains(liftedAt ?? 9) && s.engine.mode == .folded)
+            s.engine.stop()
+        }
+
+        // 12. 全屏里菜单栏收着时点开一个，系统把菜单栏滑了出来，用户接着点另一个：不用停下来重拍
+        do {
+            let s = Scene("back", fold: [chat, mail]); var isGone = true
+            s.away = { isGone }; s.isResting = { !isGone }
+            s.draw = { s in let b = bar(s.out, handle: !s.stepped); return (isGone && !s.world.hidden.isSuperset(of: [chat, mail]) ? empty : b.image, b.frames) }
+            let stage = s.stage(89, pace: 0.5), first = await stage.serve(chat)
+            isGone = false
+            var modes: [FoldEngine.Mode] = []; let watch = s.engine.objectWillChange.sink { _ in DispatchQueue.main.async { modes.append(s.engine.mode) } }
+            let start = awakeTime(), second = await stage.serve(mail), waited = awakeTime() - start
+            check("菜单栏滑回来以后接着点另一个：马上打开，不重拍（\(Int(waited * 1000)) 毫秒）", first?.isEmpty == false && second?.first?.frame == s.draw(s).frames[mail] && s.engine.mode == .solo(mail) && !modes.contains(.solo(nil)) && waited < 0.15)
+            stage.close(immediately: true); watch.cancel(); s.engine.stop()
+        }
+    }
+}

@@ -162,7 +162,7 @@ import SwiftUI
         func again() { if BarReader.allowed { Task { Trace.add("替用户点菜单栏 \(await inBackground { IconPresser.clickBar(at: there, right: right) })") } } }
         if panel != nil {
             close(then: onHandle ? {} : again)
-            // 用户等着点别的图标：到了平时该揭的时候就揭，不为了遮住一闪让他多等
+            // 用户等着点别的图标：收着的一淡完就揭，不再核对画面，免得让他多等
             if !onHandle { Task { try? await Task.sleep(for: .seconds(0.3)); await Backstage.settled(atOnce: true) } }
             return
         }

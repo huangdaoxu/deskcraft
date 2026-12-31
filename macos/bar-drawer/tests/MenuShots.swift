@@ -51,11 +51,17 @@ extension Snapshots {
         let unmoved = PanelOpener.Panel(id: 3, natural: pop, placed: pop, window: nil, isPopover: true, isTucked: false)
         check("气泡挪不了留在原处：正常隐去那一条", unmoved.body.intersects(popL.row))
 
-        let roles = [0: kAXStaticTextRole, 1: kAXGroupRole, 2: kAXPopoverRole, 3: kAXMenuBarRole, 10: kAXWindowRole]
-        let parents = [0: 1, 1: 2, 2: 3, 10: 3]
-        check("沿父元素链找 AXPopover：找到返回气泡，没有返回 nil", PanelOpener.walkPopover(0, role: { roles[$0] }, parent: { parents[$0] }) == 2 && PanelOpener.walkPopover(10, role: { roles[$0] }, parent: { parents[$0] }) == nil)
-        check("沿父元素链找 AXPopover：超过上限不死循环", PanelOpener.walkPopover(0, role: { _ in kAXGroupRole }, parent: { $0 + 1 }) == nil)
-        check("找气泡区分没回话与明确不是", [.cannotComplete, .noValue, .failure, .invalidUIElement].allSatisfy { PanelOpener.classifyPopoverError($0) == .busy } && [.apiDisabled, .attributeUnsupported, .notImplemented].allSatisfy { PanelOpener.classifyPopoverError($0) == .none })
+        let roles = [0: kAXStaticTextRole, 1: kAXGroupRole, 2: kAXPopoverRole, 3: kAXMenuBarRole, 10: kAXWindowRole, 20: kAXMenuItemRole, 21: kAXMenuRole]
+        let parents = [0: 1, 1: 2, 2: 3, 10: 3, 20: 21, 21: 3], wanted = [kAXPopoverRole, kAXMenuRole]
+        func climb(_ from: Int) -> Int? { PanelOpener.climb(from, to: wanted, role: { roles[$0] }, parent: { parents[$0] })?.0 }
+        check("沿父元素链往上找：气泡、菜单都找得到，普通窗口两样都不是", climb(0) == 2 && climb(20) == 21 && climb(10) == nil)
+        check("沿父元素链往上找：超过上限不死循环", PanelOpener.climb(0, to: wanted, role: { _ in kAXGroupRole }, parent: { $0 + 1 }) == nil)
+        check("问不到时，分得清没回话和明确没有", [.cannotComplete, .noValue, .failure, .invalidUIElement].allSatisfy { PanelOpener.kind($0) == .busy } && [.apiDisabled, .attributeUnsupported, .notImplemented].allSatisfy { PanelOpener.kind($0) == .none })
+        func verdict(_ k: PanelOpener.Kind, high: Bool = false, hangs: Bool = true, _ waited: Double = 0) -> PanelOpener.Verdict? { PanelOpener.verdict(k, isHigh: high, hangs: hangs, waited: waited) }
+        check("面板的层级和菜单一样高、又刚冒出来还没登记：再看一眼，不当成菜单", verdict(.none, high: true, 0.02) == nil && verdict(.window(dummy), high: true, 0.03) == .move(dummy, isPopover: false))
+        check("真是菜单的，马上就认", verdict(.menu, high: true) == .menu && verdict(.none, high: true, 0.4) == .menu)
+        check("气泡能挪；App 自己的大窗口不管它", verdict(.popover(dummy)) == .move(dummy, isPopover: true) && verdict(.none, hangs: false) == .plain && verdict(.window(dummy), hangs: false) == .plain)
+        check("一直没有把手：没回话的多等一会儿，再留在原处", verdict(.none, 0.4) == .stay && verdict(.busy, 0.4) == nil && verdict(.busy, 0.9) == .stay)
         check("关气泡只等 0.15 秒，普通面板等 0.45 秒，强关不等", Serving.dismissWait(clicked: true, isPopover: true) == 0.15 && Serving.dismissWait(clicked: true, isPopover: false) == 0.45 && Serving.dismissWait(clicked: false, isPopover: true) == 0 && Serving.dismissWait(clicked: false, isPopover: false) == 0)
     }
 
