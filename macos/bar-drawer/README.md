@@ -70,6 +70,8 @@ The first time, hold `⌘` and drag the BarDrawer icon to the right, next to Con
 | Screen Recording | Optional | Showing icons as they really look, and opening panels right below the row. Only the menu bar and the area where things open are captured, and images never leave your Mac. Without it you see app icons |
 | System & App Protection Override (called Accessibility before 27.3) | Optional | Clicking icons for you. Without it, the icon returns to the menu bar and you click it there |
 
+After you turn on Screen Recording, macOS asks once more the first time you open the row: may BarDrawer directly access your screen and audio? Choose Allow. It may ask again from time to time. That is the system's standard wording. BarDrawer never records sound.
+
 The third one is powerful: an app that has it can control every app on your Mac. BarDrawer only uses it to click menu bar icons. The code is in [`Reveal.swift`](./src/Reveal.swift) and [`RealMenu.swift`](./src/RealMenu.swift), and it's worth a look before you agree.
 
 ## Current limits
