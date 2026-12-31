@@ -161,9 +161,10 @@ struct RealMenu: Sendable {
     @MainActor func look(_ stage: Backstage, _ id: String, _ open: Open) async -> [MenuEntry]? {
         // 刚露面时还没画完
         try? await Task.sleep(for: .milliseconds(40))
-        let photo = await stage.photo(of: open.window), isClosed = await inBackground { close(open) }
-        MenuBook.keep(id, open.entries, photo)
-        return isClosed ? open.entries : nil
+        let photo = await stage.photo(of: open.window), entries = open.entries
+        let (isClosed, cuts) = await inBackground { (close(open), photo?.cutAll(entries) ?? [:]) }
+        MenuBook.keep(id, entries, cuts)
+        return isClosed ? entries : nil
     }
     /// 替用户按。临时弹的那种要在遮挡后面再打开一次。
     /// 每次都重新找，不能按当初读到的那个：菜单一重做，它指的就是现在排在那个位置上的另一项。找不到就不按，返回 false。
@@ -203,10 +204,12 @@ struct RealMenu: Sendable {
         if let at = plain[id], awakeTime() - at < 600 { return false }
         return entries.contains { !$0.isSeparator && titles[id]?.contains($0.title) != true }
     }
-    static func keep(_ id: String, _ entries: [MenuEntry], _ photo: MenuPhoto?) {
-        let marks = entries.contains { !$0.mark.isEmpty }
-        var found: [String: NSImage] = [:]
-        for e in entries where !e.isSeparator && e.frame.height > 0 { found[e.title] = photo?.picture(e.title, in: e.frame, marks: marks, tail: !e.key.isEmpty || e.hasSubmenu) }
+    static func keep(_ id: String, _ entries: [MenuEntry], _ cuts: [String: MenuPhoto.Cut]) {
+        let found = cuts.mapValues { c -> NSImage in
+            let image = NSImage(cgImage: c.image, size: c.size)
+            image.isTemplate = c.isTemplate
+            return image
+        }
         seen[id] = found; titles[id] = Set(entries.map(\.title)); plain[id] = found.isEmpty ? awakeTime() : nil
     }
     static func pictures(_ id: String) -> [String: NSImage] { seen[id] ?? [:] }

@@ -59,18 +59,21 @@ import AppKit
     static func open(_ engine: FoldEngine, on screen: NSScreen?, clicked: @escaping (NSPoint, Bool) -> Void) async -> Backstage? {
         let old = engine.mode
         await settled()
-        guard let screen, let camera = await Camera(screen), let (bar, runs) = await still({ await camera.bar() }, scale: camera.scale), let clock = runs.icons.last else { return nil }
+        guard let screen, let camera = await Camera.acquire(screen), let (bar, runs) = await still({ await camera.bar() }, scale: camera.scale), let clock = runs.icons.last else { return nil }
         guard knows(runs, Shelf.anchor(), on: screen.frame) else { Trace.add("画面上找不到折栏自己，什么都不动"); return nil } // 日志
         var curtains = [Curtain(camera, bar, runs, on: screen, clicked: clicked)]
         // 每块屏幕都有自己的菜单栏，图标进进出出时都看得见，全盖上
         for other in NSScreen.screens where other != screen {
-            guard let c = await Camera(other), let bar = await c.bar() else { continue }
-            let runs = Runs(bar, scale: c.scale)
+            guard let c = await Camera.acquire(other), let bar = await c.bar() else { continue }
+            let scale = c.scale
+            let runs = await inBackground { Runs(bar, scale: scale) }
             if !runs.list.isEmpty { curtains.append(Curtain(c, bar, runs, on: other, clicked: clicked)) }
         }
         for c in curtains { guard await c.refresh() else { return nil } }
+        let s = camera.scale
+        let dark = await inBackground { Runs.isDark(bar, clock, scale: s) }
         guard engine.mode == old, !engine.staged else { return nil }
-        LookBook.shared.ink(dark: Runs.isDark(bar, clock, scale: camera.scale))
+        LookBook.shared.ink(dark: dark)
         curtains.forEach { $0.show() }
         let active = curtains
         let rig = StageRig(
@@ -109,7 +112,8 @@ import AppKit
     private static func still(_ shoot: @MainActor () async -> CGImage?, scale: CGFloat, pace: Double = 1, while goOn: () -> Bool = { true }) async -> (CGImage, Runs)? {
         var last: (CGImage, Runs)?, end = awakeTime() + pace
         while goOn(), let bar = await shoot() {
-            let now = Runs(bar, scale: scale)
+            let now = await inBackground { Runs(bar, scale: scale) }
+            if !goOn() { break }
             if let last, now.isStill(since: last.1), !now.icons.isEmpty { return (bar, now) }
             if last == nil { end = awakeTime() + pace }
             last = (bar, now)
@@ -122,7 +126,7 @@ import AppKit
     private static func restored(_ shoot: @MainActor () async -> CGImage?, scale: CGFloat, _ front: Runs) async {
         let end = awakeTime() + 1; var last: Runs?, same = 0
         while awakeTime() < end, let bar = await shoot() {
-            let now = Runs(bar, scale: scale)
+            let now = await inBackground { Runs(bar, scale: scale) }
             if now.isStill(since: front) { return }
             same = last.map(now.isStill) == true ? same + 1 : 0; last = now
             if same >= 4 { return }
@@ -177,7 +181,11 @@ import AppKit
     }
     /// 把屏幕上这一块现在的样子盖在上面，底下怎么弹都看不见。area 以主屏左上角为原点，下同。用完要 drop()。
     func cover(_ area: CGRect) async -> Cover? { await rig.patch(area.offsetBy(dx: -rig.corner.x, dy: -rig.corner.y)).map { Cover($0, area) { Shelf.close() } } }
-    func photo(of window: BarWindow) async -> MenuPhoto? { await rig.window(window.id).map { MenuPhoto($0, corner: window.frame.origin, scale: rig.scale) } }
+    func photo(of window: BarWindow) async -> MenuPhoto? {
+        guard let raw = await rig.window(window.id) else { return nil }
+        let corner = window.frame.origin, scale = rig.scale
+        return await inBackground { MenuPhoto(raw, corner: corner, scale: scale) }
+    }
     /// 点真图标时让鼠标穿过幕布
     func letThrough(_ on: Bool) { rig.letThrough(on) }
 
@@ -215,7 +223,7 @@ import AppKit
     }
     /// 第一个图标放出来后画面上看不到变化：说明拍不到眼前这条菜单栏，立刻停手、恢复原状。
     private func giveUp() {
-        isBlind = true
+        isBlind = true; Camera.invalidate() // 可能是缓存的相机拍着旧画面，下次重新找
         Trace.add("拍不到眼前这条菜单栏，停手并放回图标")
         close(immediately: true)
     }
@@ -274,26 +282,38 @@ import AppKit
     private func appear(_ id: String, _ mine: Int, within seconds: Double, still: Bool, after prior: [Runs.Run]) async -> [IconPresser.Icon]? {
         var end = awakeTime() + seconds * rig.pace, last: Runs.Run?
         why = "没拍到画面"
+        let scale = rig.scale, before = before
         while awakeTime() < end {
             try? await Task.sleep(for: .milliseconds(Int(max(5, 20 * rig.pace))))
             guard let icons = await icons(id) else { why = "被打断"; return nil }
             let bar = await rig.bar()
             guard mine == turn, isMine, onStage == id, !Task.isCancelled else { why = "被打断"; return nil }
             guard let bar else { continue }
-            let now = Runs(bar, scale: rig.scale)
-            guard let seen = Runs.added(before: before, after: now), let run = now.run(in: seen), !prior.contains(where: run.looksLike) else { why = "画面上没多东西"; last = nil; continue }
+            let all = spans(icons)
+            let hit: (seen: ClosedRange<Double>, run: Runs.Run, place: ClosedRange<Double>)? = await inBackground {
+                let now = Runs(bar, scale: scale)
+                guard let seen = Runs.added(before: before, after: now), let run = now.run(in: seen), !prior.contains(where: run.looksLike) else { return nil }
+                return (seen, run, now.span(of: all) ?? seen)
+            }
+            guard mine == turn, isMine, onStage == id, !Task.isCancelled else { why = "被打断"; return nil }
+            guard let hit else { why = "画面上没多东西"; last = nil; continue }
+            let seen = hit.seen, run = hit.run
             verified = true
             if last == nil { end = max(end, awakeTime() + 0.7 * rig.pace) } // 已经露头了，多等一会儿让它站稳
             let isStill = last.map { abs($0.start - run.start) < 1 && abs($0.end - run.end) < 1 && $0.difference(run) < 0.03 } ?? false, middle = (run.start + run.end) / 2
             last = run
             if still, !isStill { why = "还在动"; continue }
             // 它报的位置和画面对上了，马上就算；对不上的等画面站稳。报的位置会慢一拍
-            let all = spans(icons), near = all + (all.count > 1 ? [all[0].lowerBound...all[all.count - 1].upperBound] : [])
+            let near = all + (all.count > 1 ? [all[0].lowerBound...all[all.count - 1].upperBound] : [])
             guard near.contains(where: { abs(($0.lowerBound + $0.upperBound) / 2 - middle) < 6 }) || isStill && (all.isEmpty ? still || !canRead(id) : all.contains { $0.overlaps(seen) }) else { why = "多出来的在 \(Int(seen.lowerBound))–\(Int(seen.upperBound))，它说在 \(all.map { "\(Int($0.lowerBound))–\(Int($0.upperBound))" })"; continue }
-            let place = now.span(of: all) ?? seen
+            let place = hit.place
             if still, await !isClear(place) { why = "被系统的图标压着"; continue }
+            guard mine == turn, isMine, onStage == id, !Task.isCancelled else { why = "被打断"; return nil }
             self.place = place; look = run
-            if still, let picture = crop(bar, place) { book.set(id, picture, scale: rig.scale, save: true) }
+            if still, let picture = await inBackground({ Self.crop(bar, place, scale: scale) }) {
+                guard mine == turn, isMine, onStage == id, !Task.isCancelled else { why = "被打断"; return nil }
+                book.set(id, picture, scale: scale, save: true)
+            }
             return icons
         }
         return nil
@@ -301,13 +321,21 @@ import AppKit
     /// 剪下台上那个现在的样子。要等菜单栏不动了再剪：刚换过人时，它自己在淡入，系统的图标（比如蓝色的「系统与App保护覆盖」）
     /// 也在滑去新位置，会从它身上经过，那时剪就把别人剪进来了。和上一秒一样就不用再等一张。
     private func cut(_ id: String) async -> CGImage? {
-        let end = awakeTime() + 0.9 * rig.pace
+        let end = awakeTime() + 0.9 * rig.pace, scale = rig.scale, before = before
         while look != nil, awakeTime() < end, let icons = await icons(id), let bar = await rig.bar(), isMine, onStage == id, !Task.isCancelled {
-            let now = Runs(bar, scale: rig.scale), last = steady
-            steady = (icons, now)
-            guard let last, last.icons == icons, now.isStill(since: last.bar) else { try? await Task.sleep(for: .milliseconds(Int(max(5, 40 * rig.pace)))); continue }
-            guard let place = now.span(of: spans(icons)) ?? (icons.isEmpty ? Runs.added(before: before, after: now) : nil), await isClear(place) else { return nil }
-            self.place = place; look = now.run(in: place) ?? look; return crop(bar, place)
+            let last = steady, all = spans(icons)
+            let res = await inBackground { () -> (now: Runs, isSteady: Bool, place: ClosedRange<Double>?, run: Runs.Run?) in
+                let now = Runs(bar, scale: scale)
+                guard let last, last.icons == icons, now.isStill(since: last.bar) else { return (now, false, nil, nil) }
+                let place = now.span(of: all) ?? (icons.isEmpty ? Runs.added(before: before, after: now) : nil)
+                return (now, true, place, place.flatMap { now.run(in: $0) })
+            }
+            guard isMine, onStage == id, !Task.isCancelled else { return nil }
+            steady = (icons, res.now)
+            guard res.isSteady else { try? await Task.sleep(for: .milliseconds(Int(max(5, 40 * rig.pace)))); continue }
+            guard let place = res.place, await isClear(place), isMine, onStage == id, !Task.isCancelled else { return nil }
+            self.place = place; look = res.run ?? look
+            return await inBackground { Self.crop(bar, place, scale: scale) }
         }
         return nil
     }
@@ -320,9 +348,8 @@ import AppKit
     static func isCovered(_ place: ClosedRange<Double>, by others: [CGRect]) -> Bool {
         others.contains { abs($0.midY) < 40 && min($0.maxX, place.upperBound - 4) - max($0.minX, place.lowerBound + 4) > 2 }
     }
-    private func crop(_ bar: CGImage, _ place: ClosedRange<Double>) -> CGImage? {
-        let s = rig.scale
-        return bar.cropping(to: CGRect(x: (place.lowerBound * s).rounded(), y: 0, width: ((place.upperBound - place.lowerBound) * s).rounded(), height: CGFloat(bar.height)))
+    private nonisolated static func crop(_ bar: CGImage, _ place: ClosedRange<Double>, scale: CGFloat) -> CGImage? {
+        bar.cropping(to: CGRect(x: (place.lowerBound * scale).rounded(), y: 0, width: ((place.upperBound - place.lowerBound) * scale).rounded(), height: CGFloat(bar.height)))
     }
 
     // MARK: 收工

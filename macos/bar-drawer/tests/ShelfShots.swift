@@ -77,5 +77,32 @@ extension Snapshots {
         var maxIn = 0, maxOut = 0
         for y in 0..<66 { for x in 0..<96 { let a = Int(ePx[(y * 96 + x) * 4 + 3]); if x < 76 { maxIn = max(maxIn, a) } else { maxOut = max(maxOut, a) } } }
         check("幕布擦除折栏高亮胶囊、保留旁边图标并还原真实墨色", maxIn == 0 && maxOut > 200 && cal.ink.alphaComponent > 0.75 && cal.ink.redComponent < 0.1)
+
+        // 验证 P0-1：复用同一个 ShelfPanel 窗口，反复切换内容与尺寸、取消淡出都不建新窗
+        let eReuse = FoldEngine.preview(folded: true), idsR = eReuse.apps.filter(\.isRunning).map(\.id)
+        for id in idsR { eReuse.move(id, to: .keep) }
+        for id in idsR.prefix(2) { eReuse.move(id, to: .fold) }
+        let mSmall = ShelfModel(eReuse, all: false, numbers: false)
+        let p1 = ShelfPanel.reuse(ShelfView(model: mSmall) { _ in }, model: mSmall, stay: { 5 })
+        let wSmall = p1.frame.width
+        p1.dismiss()
+        for id in idsR.prefix(6) { eReuse.move(id, to: .fold) }
+        let mBig = ShelfModel(eReuse, all: false, numbers: false)
+        let p2 = ShelfPanel.reuse(ShelfView(model: mBig) { _ in }, model: mBig, stay: { 5 })
+        let wBig = p2.frame.width
+        let p3 = ShelfPanel.reuse(Text("短提示").font(.callout).padding(.horizontal, 8).padding(.vertical, 5), model: nil, stay: { 3 })
+        check("ShelfPanel 复用同一个窗口并随内容调整宽度", p1 === p2 && p2 === p3 && wBig > wSmall + 40 && p3.model == nil && p2.alphaValue == 1)
+        p3.dismiss()
+
+        // 验证 P1-2：幕布顶部窗口指纹对静态桌面稳定，挪动/切换/开关窗口时立刻变化
+        let band = CGRect(x: 0, y: 0, width: 1512, height: 153)
+        let topWin = BarWindow(id: 10, pid: 500, layer: 0, alpha: 1, width: 800, height: 600, x: 100, y: 33)
+        let lowWin = BarWindow(id: 11, pid: 501, layer: 0, alpha: 1, width: 400, height: 300, x: 100, y: 400)
+        let ownWin = BarWindow(id: 12, pid: 999, layer: 25, alpha: 1, width: 200, height: 33, x: 800, y: 0)
+        let movedTop = BarWindow(id: 10, pid: 500, layer: 0, alpha: 1, width: 800, height: 600, x: 104, y: 33)
+        let s1 = Curtain.layout(of: [topWin, lowWin, ownWin], in: band, except: [999])
+        let s2 = Curtain.layout(of: [topWin, ownWin], in: band, except: [999])
+        let s3 = Curtain.layout(of: [movedTop, lowWin, ownWin], in: band, except: [999])
+        check("幕布窗口指纹：忽略自身与远离菜单栏的窗口，顶部窗口一挪就变", s1 == s2 && s1 != s3)
     }
 }

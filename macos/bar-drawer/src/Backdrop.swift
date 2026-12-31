@@ -11,10 +11,44 @@ enum Backdrop {
         let isNonUniform: Bool
     }
 
+    /// 透明底快速直判：先抽查代表性的 5 行，全为透明再纯字节扫完其余行，免去整图绘制与建表。
+    private static func isClearlyTransparent(_ image: CGImage, w: Int, h: Int) -> Bool {
+        guard image.bitsPerComponent == 8, image.bitsPerPixel == 32 else { return false }
+        let order = image.byteOrderInfo
+        guard order == .orderDefault || order == .order32Big || order == .order32Little else { return false }
+        let little = order == .order32Little
+        let alphaOff: Int
+        switch image.alphaInfo {
+        case .premultipliedLast, .last: alphaOff = little ? 0 : 3
+        case .premultipliedFirst, .first: alphaOff = little ? 3 : 0
+        default: return false
+        }
+        guard let cfData = image.dataProvider?.data, let ptr = CFDataGetBytePtr(cfData) else { return false }
+        let bpr = image.bytesPerRow
+        guard CFDataGetLength(cfData) >= bpr * h else { return false }
+        let step = max(1, w / 256)
+        func rowIsClear(_ y: Int) -> Bool {
+            let base = y * bpr + alphaOff
+            var clear = 0, samples = 0
+            for x in stride(from: 0, to: w, by: step) {
+                if ptr[base + x * 4] <= 40 { clear += 1 }
+                samples += 1
+            }
+            // 一半以上像素透明：该行众数必为透明，绝不可能有纯色/半透明底色
+            return clear * 2 > samples
+        }
+        let probe = h <= 5 ? Array(0..<h) : [0, h / 4, h / 2, h * 3 / 4, h - 1]
+        for y in probe where !rowIsClear(y) { return false }
+        for y in 0..<h where !rowIsClear(y) { return false }
+        return true
+    }
+
     /// 按行找出现最多的像素当底色，再用最小 alpha 把底色剥掉。纯函数，适合放后台线程算。
     static func peel(_ image: CGImage) -> Result {
         let w = image.width, h = image.height
         guard w > 0, h > 0 else { return Result(image: image, fill: nil, isNonUniform: false) }
+        // 27.3 普通桌面本来就是透明底：先直接读原图 alpha 快速返回，不拷整张位图
+        if isClearlyTransparent(image, w: w, h: h) { return Result(image: image, fill: nil, isNonUniform: false) }
         let space = (image.colorSpace?.model == .rgb ? image.colorSpace : nil) ?? CGColorSpace(name: CGColorSpace.sRGB)!
         let info = CGImageAlphaInfo.premultipliedLast.rawValue
         var px = [UInt8](repeating: 0, count: w * h * 4)
@@ -26,30 +60,51 @@ enum Backdrop {
         let step = max(1, w / 512)
         var bgs = [(r: UInt8, g: UInt8, b: UInt8, a: UInt8)](repeating: (0, 0, 0, 0), count: h)
         var hasFill = false
-        for y in 0..<h {
-            var counts: [UInt32: Int] = [:], bestKey: UInt32 = 0, bestN = 0, samples = 0
-            let row = y * w * 4
-            for x in stride(from: 0, to: w, by: step) {
-                let i = row + x * 4
-                let key = (UInt32(px[i]) << 24) | (UInt32(px[i + 1]) << 16) | (UInt32(px[i + 2]) << 8) | UInt32(px[i + 3])
-                let n = (counts[key] ?? 0) + 1; counts[key] = n; samples += 1
-                if n > bestN { bestN = n; bestKey = key }
-            }
-            let bg = (r: UInt8(bestKey >> 24), g: UInt8((bestKey >> 16) & 255), b: UInt8((bestKey >> 8) & 255), a: UInt8(bestKey & 255))
-            // 允许 ±1 抖动：精确众数不够三成时，看看紧挨着主色的像素加起来够不够三成
-            if bestN * 10 < samples * 3 {
-                var close = 0
+        let nonUniform = px.withUnsafeBufferPointer { buf -> Bool in
+            for y in 0..<h {
+                let row = y * w * 4
+                // 先用 Boyer-Moore 零分配找绝对多数（纯色/半透明底每行几乎全同色），省掉 66 次建字典
+                var cand: UInt32 = 0, votes = 0, samples = 0
                 for x in stride(from: 0, to: w, by: step) {
                     let i = row + x * 4
-                    if abs(Int(px[i]) - Int(bg.r)) <= 1, abs(Int(px[i + 1]) - Int(bg.g)) <= 1, abs(Int(px[i + 2]) - Int(bg.b)) <= 1, abs(Int(px[i + 3]) - Int(bg.a)) <= 1 {
-                        close += 1
+                    let key = (UInt32(buf[i]) << 24) | (UInt32(buf[i + 1]) << 16) | (UInt32(buf[i + 2]) << 8) | UInt32(buf[i + 3])
+                    if votes == 0 { cand = key; votes = 1 } else if key == cand { votes += 1 } else { votes -= 1 }
+                    samples += 1
+                }
+                var bestKey = cand, bestN = 0
+                for x in stride(from: 0, to: w, by: step) {
+                    let i = row + x * 4
+                    let key = (UInt32(buf[i]) << 24) | (UInt32(buf[i + 1]) << 16) | (UInt32(buf[i + 2]) << 8) | UInt32(buf[i + 3])
+                    if key == cand { bestN += 1 }
+                }
+                if bestN * 10 < samples * 3 {
+                    var counts: [UInt32: Int] = [:]
+                    bestN = 0
+                    for x in stride(from: 0, to: w, by: step) {
+                        let i = row + x * 4
+                        let key = (UInt32(buf[i]) << 24) | (UInt32(buf[i + 1]) << 16) | (UInt32(buf[i + 2]) << 8) | UInt32(buf[i + 3])
+                        let n = (counts[key] ?? 0) + 1; counts[key] = n
+                        if n > bestN { bestN = n; bestKey = key }
                     }
                 }
-                if close * 10 < samples * 3 { return Result(image: image, fill: nil, isNonUniform: true) }
+                let bg = (r: UInt8(bestKey >> 24), g: UInt8((bestKey >> 16) & 255), b: UInt8((bestKey >> 8) & 255), a: UInt8(bestKey & 255))
+                // 允许 ±1 抖动：精确众数不够三成时，看看紧挨着主色的像素加起来够不够三成
+                if bestN * 10 < samples * 3 {
+                    var close = 0
+                    for x in stride(from: 0, to: w, by: step) {
+                        let i = row + x * 4
+                        if abs(Int(buf[i]) - Int(bg.r)) <= 1, abs(Int(buf[i + 1]) - Int(bg.g)) <= 1, abs(Int(buf[i + 2]) - Int(bg.b)) <= 1, abs(Int(buf[i + 3]) - Int(bg.a)) <= 1 {
+                            close += 1
+                        }
+                    }
+                    if close * 10 < samples * 3 { return true }
+                }
+                bgs[y] = bg
+                if bg.a > 40 { hasFill = true }
             }
-            bgs[y] = bg
-            if bg.a > 40 { hasFill = true }
+            return false
         }
+        if nonUniform { return Result(image: image, fill: nil, isNonUniform: true) }
         // 本来就是透明底（比如 27.3 普通桌面）：原样返回，不改一个像素
         guard hasFill else { return Result(image: image, fill: nil, isNonUniform: false) }
 

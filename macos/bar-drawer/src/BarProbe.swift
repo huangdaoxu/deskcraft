@@ -82,7 +82,7 @@ extension MenuRuler {
     }
 }
 
-struct BarWindow {
+struct BarWindow: Sendable {
     let id: Int, pid: pid_t, layer: Int, alpha: Double, width: Double, height: Double
     /// 左上角，以主屏左上角为原点
     var x = 0.0, y = 0.0

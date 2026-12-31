@@ -18,6 +18,7 @@ import SwiftUI
     /// 排着队的活：一个图标收拾完才轮到下一个，都收拾完了才能收掉。两个抢着换图标的话，先点开的那个没人管，面板会留在屏幕上
     private static var line: Task<Void, Never>?
     private static var closedAt = -1.0
+    private static var openID = 0
     static var isOpen: Bool { panel != nil }
     static var justClosed: Bool { awakeTime() - closedAt < 0.4 }
 
@@ -26,9 +27,9 @@ import SwiftUI
             let mark = turn + 1
             return close { if turn == mark { open(engine, all: all, byKey: byKey) } }
         } // 已经弹着一条：先收干净
-        let model = ShelfModel(engine, all: all, numbers: byKey), new = ShelfPanel(ShelfView(model: model) { pick($0, engine) }, model: model, stay: { serving == nil ? Double(engine.settings.autoFold) : 0 })
+        let model = ShelfModel(engine, all: all, numbers: byKey), new = ShelfPanel.reuse(ShelfView(model: model) { pick($0, engine) }, model: model, stay: { serving == nil ? Double(engine.settings.autoFold) : 0 })
         model.chooseRight = { pick($0, engine, right: true) }
-        show(new); Trace.add("打开那一条")
+        let mine = show(new); Trace.add("打开那一条")
         // 如果之前误把有图标的 App 记进了 blank，而 AX 能看到它报了图标，立刻恢复显示
         let blankApps = model.apps.filter { LookBook.shared.blank[$0.id] != nil && engine.canPress($0) }.map { ($0.id, (engine.processes[$0.id] ?? []).map(\.pid)) }
         if !blankApps.isEmpty {
@@ -40,22 +41,22 @@ import SwiftUI
         // 先用上次拍的画出来，再到后台去看现在的样子
         let work = Task { [line] () -> Backstage? in
             await line?.value // 上一条可能还没收完
-            guard panel === new, engine.mode == .folded, let made = await Backstage.open(engine, on: .underMouse, clicked: { clickedAbove($0, right: $1) }) else { return nil }
-            if panel === new { return made }
+            guard openID == mine, engine.mode == .folded, let made = await Backstage.open(engine, on: .underMouse, clicked: { clickedAbove($0, right: $1) }) else { return nil }
+            if openID == mine { return made }
             made.close(); return nil
         }
         stage = work
-        Task { if let made = await work.value, made.isActive, panel === new, serving == nil { made.play(model.apps.map(\.id)) } }
+        Task { if let made = await work.value, made.isActive, openID == mine, serving == nil { made.play(model.apps.map(\.id)) } }
     }
     /// 只说一句话，三秒后自己消失。
     static func hint(_ text: String, at x: CGFloat? = nil) {
-        show(ShelfPanel(Text(text).font(.callout).padding(.horizontal, 8).padding(.vertical, 5), model: nil, stay: { 3 }), at: x)
+        show(ShelfPanel.reuse(Text(text).font(.callout).padding(.horizontal, 8).padding(.vertical, 5), model: nil, stay: { 3 }), at: x)
     }
 
     /// 连同点开的面板一起收掉。菜单栏恢复原样以后做 then。force：面板不会自己关（不是因为点了别处），替它关。
     static func close(force: Bool = false, then: @escaping () -> Void = {}) {
-        guard let old = panel else { turn += 1; return then() }
-        panel = nil; closedAt = awakeTime(); turn += 1; Trace.add("收掉那一条")
+        guard let old = panel else { turn += 1; openID += 1; return then() }
+        panel = nil; closedAt = awakeTime(); turn += 1; openID += 1; Trace.add("收掉那一条")
         old.dismiss(); changed()
         let work = stage, last = serving; stage = nil; serving = nil; last?.stop()
         line = Task { [line] in
@@ -120,7 +121,7 @@ import SwiftUI
         Task {
             let made = await stage?.value, active = made?.isActive == true ? made : nil, spot = await active?.bring(app.id)
             guard mine == turn else { return } // 等的时候又点了别的，或者已经收掉了
-            active?.leave([]); stage = nil
+            active?.leave([]); stage = nil; openID += 1
             panel?.dismiss(); panel = nil; changed(); engine.use(app, right: right, at: spot)
         }
     }
@@ -130,13 +131,15 @@ import SwiftUI
         if let panel { close(then: panel.anchor?.contains(point) == true ? {} : again) } else { Task { await Backstage.settled(); again() } }
     }
 
-    private static func show(_ new: ShelfPanel, at x: CGFloat? = nil) {
-        panel?.dismiss(); panel = new
+    @discardableResult private static func show(_ new: ShelfPanel, at x: CGFloat? = nil) -> Int {
+        if let old = panel, old !== new { old.dismiss() }
+        openID += 1; let mine = openID; panel = new
         new.onKey = { [weak new] in new.map(handle) ?? false }
-        new.onLeave = { [weak new] in if panel === new { close(force: true) } }
-        new.onClick = { [weak new] in if panel === new, serving?.contains(NSEvent.mouseLocation) != true { close() } }
+        new.onLeave = { if openID == mine { close(force: true) } }
+        new.onClick = { if openID == mine, serving?.contains(NSEvent.mouseLocation) != true { close() } }
         let top = NSScreen.underMouse?.frame.maxY ?? 0
         new.show(under: x.map { NSRect(x: $0 - 1, y: top - 2, width: 2, height: 2) } ?? anchor()); changed()
+        return mine
     }
     /// 数字键直接选，方向键移动，回车打开，Esc 关掉。
     private static func handle(_ panel: ShelfPanel) -> Bool {

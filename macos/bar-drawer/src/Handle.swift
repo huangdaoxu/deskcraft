@@ -20,7 +20,8 @@ import Combine
         item.isVisible = true
         item.button?.target = self
         item.button?.action = #selector(click)
-        item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
+        // 和系统菜单栏图标（控制中心、Wi-Fi、时钟、带菜单的状态栏项）一致：按下立刻响应，不等松手
+        item.button?.sendAction(on: [.leftMouseDown, .rightMouseDown])
         item.button?.setAccessibilityCustomActions([NSAccessibilityCustomAction(name: String(localized: "打开菜单"), target: self, selector: #selector(openMenu))])
         // objectWillChange 在改之前发，晚一拍再读
         watch = engine.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.draw() }
@@ -69,7 +70,7 @@ import Combine
     @objc private func click() {
         let event = NSApp.currentEvent, keys = event?.modifierFlags ?? []
         if keys.contains(.command) { return } // ⌘ 是在拖图标
-        if event?.type == .rightMouseUp || keys.contains(.control) { return openMenu() }
+        if event?.type == .rightMouseDown || event?.type == .rightMouseUp || keys.contains(.control) { return openMenu() }
         engine.primaryAction(all: keys.contains(.option))
         draw()
     }

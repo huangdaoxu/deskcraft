@@ -3,8 +3,8 @@ import CoreGraphics
 import Foundation
 
 /// 透明底的菜单栏截图拆成一段一段有内容的地方，单位是点。
-struct Runs {
-    struct Run: Equatable {
+struct Runs: Sendable {
+    struct Run: Equatable, Sendable {
         let start: Double, end: Double
         /// 缩小后的模样，用来认是不是同一个图标
         let print: [UInt8]

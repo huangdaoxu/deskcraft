@@ -185,5 +185,17 @@ import AppKit
         let gradImg = gradCtx.makeImage()!
         let rGrad = Backdrop.peel(gradImg)
         check("去底色（非纯色横向渐变）：标 isNonUniform 且原样返回", rGrad.isNonUniform && rGrad.fill == nil && rGrad.image === gradImg)
+
+        // 5. ScreenCaptureKit 原生 BGRA（byteOrder32Little | premultipliedFirst）透明底与不透明底
+        let bgraInfo = CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue
+        let bgraClearCtx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: srgb, bitmapInfo: bgraInfo)!
+        bgraClearCtx.draw(clearBefore, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let bgraClear = bgraClearCtx.makeImage()!
+        let rBgraClear = Backdrop.peel(bgraClear)
+        let bgraOpaqueCtx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: srgb, bitmapInfo: bgraInfo)!
+        bgraOpaqueCtx.draw(over(clearBefore, rowColor: opaqueGrey), in: CGRect(x: 0, y: 0, width: w, height: h))
+        let bgraOpaque = bgraOpaqueCtx.makeImage()!
+        let rBgraOpaque = Backdrop.peel(bgraOpaque)
+        check("去底色（BGRA 格式）：透明底原样快速返回、不透明底正常剥离", rBgraClear.fill == nil && !rBgraClear.isNonUniform && rBgraClear.image === bgraClear && rBgraOpaque.fill != nil && maxRoundTripDiff(bgraOpaque, rBgraOpaque) <= 1)
     }
 }

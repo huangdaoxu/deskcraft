@@ -119,7 +119,7 @@ enum PanelOpener {
     let id: String
     private let engine: FoldEngine, pids: Set<pid_t>
     /// 点开之前就在的窗口
-    private let before: Set<Int>
+    private var before: Set<Int> = []
     private var icon: IconPresser.Icon?, panel: PanelOpener.Panel?, popup: MenuPopup?
     private let mind = ChangedMind()
     private var isOver: Bool { mind.isSet }
@@ -129,7 +129,6 @@ enum PanelOpener {
 
     init(_ id: String, _ engine: FoldEngine) {
         self.id = id; self.engine = engine; pids = Set((engine.processes[id] ?? []).map(\.pid))
-        before = Set(engine.world.windows().map(\.id))
     }
     /// 点在它的面板里，不算点了别处
     func contains(_ point: NSPoint) -> Bool { let p = point.flipped; return open.contains { $0.frame.insetBy(dx: -4, dy: -4).contains(p) } }
@@ -137,6 +136,8 @@ enum PanelOpener {
     /// ratio：点在那一格从左到右的几分之几。一个 App 放了好几个图标时，靠它知道点的是哪个。
     func run(_ stage: Backstage?, right: Bool, ratio: Double, _ row: ShelfPanel) async -> Ending {
         self.stage = stage
+        before = Set(await inBackground { BarWindow.onScreen().map(\.id) })
+        guard !isOver else { return .done }
         guard let icons = await expose(stage), !icons.isEmpty else { return isOver ? .done : .crowded }
         let active = stage?.isActive == true ? stage : nil
         self.stage = active
@@ -203,7 +204,8 @@ enum PanelOpener {
             // 面板太高、或者挪不了，要占用那一条的地方时，那一条先隐去，不压在它上面
             row.isCovered = panel.placed.intersects(layout.row)
             try? await Task.sleep(for: .milliseconds(awakeTime() - start < 0.8 ? 16 : 100)) // 刚打开时盯紧一点
-            open = engine.world.windows().filter { pids.contains($0.pid) && $0.isVisible && !before.contains($0.id) && ($0.layer > 0 || $0.id == panel.id) }
+            let pids = pids, before = before, panelID = panel.id
+            open = await inBackground { BarWindow.onScreen().filter { pids.contains($0.pid) && $0.isVisible && !before.contains($0.id) && ($0.layer > 0 || $0.id == panelID) } }
             guard let now = open.first(where: { $0.id == panel.id })?.frame else { missing += 1; continue }
             missing = 0
             guard let window = panel.window else { continue }
@@ -213,7 +215,7 @@ enum PanelOpener {
             let to = panel.placed.origin
             if hypot(now.minX - to.x, now.minY - to.y) > 1 { _ = await inBackground { PanelOpener.move(window, to) } }
         }
-        row.isCovered = false
+        if !isOver { row.isCovered = false }
         return isOver ? .done : .closed
     }
 
@@ -228,10 +230,10 @@ enum PanelOpener {
     func dismiss(clicked: Bool) async { if await !gone(within: clicked ? 0.45 : 0) { await shut() } }
     /// 它的面板在 seconds 秒内关没关
     func gone(within seconds: Double) async -> Bool {
-        guard let panel else { return true }
+        guard let panelID = panel?.id else { return true }
         let end = awakeTime() + seconds
         repeat {
-            if !engine.world.windows().contains(where: { $0.id == panel.id }) { return true }
+            if await inBackground({ !BarWindow.onScreen().contains { $0.id == panelID } }) { return true }
             try? await Task.sleep(for: .milliseconds(30))
         } while awakeTime() < end
         return false

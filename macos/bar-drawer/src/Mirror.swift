@@ -57,11 +57,16 @@ struct BarLook {
     /// 看一眼菜单栏，认出每一格是谁的
     private func watch() async {
         guard let now = NSScreen.main else { return }
-        if camera == nil || screen != now { camera = await Camera(now); screen = now; ground = nil; last = [] }
+        if camera == nil || screen != now { camera = await Camera.acquire(now); screen = now; ground = nil; last = [] }
         guard let camera, let bar = await camera.bar(), isIdle else { return }
-        let runs = Runs(bar, scale: camera.scale), book = LookBook.shared, s = camera.scale
-        guard let clock = runs.icons.last else { return }
-        book.ink(dark: Runs.isDark(bar, clock, scale: s))
+        let s = camera.scale
+        let (runs, dark) = await inBackground { () -> (Runs, Bool?) in
+            let r = Runs(bar, scale: s)
+            return (r, r.icons.last.map { Runs.isDark(bar, $0, scale: s) })
+        }
+        let book = LookBook.shared
+        guard let dark, isIdle else { return }
+        book.ink(dark: dark)
         if ground == nil, let view = await camera.view() { ground = Self.ground(view, runs) }
         let here = Set(engine.apps.filter { $0.isRunning && !engine.closed.contains($0.id) }.map(\.id))
         guard runs.list != last || here != shown else { return }
