@@ -1,12 +1,13 @@
 // 后台拍照与底线停手测试：假菜单栏画面 + 假开关，不碰真实屏幕。
 import AppKit
+import Combine
 
 @main struct StageTests {
     nonisolated(unsafe) static var failed = 0
     static func check(_ name: String, _ ok: Bool) { print(ok ? "通过" : "失败", name); if !ok { failed += 1 } }
-    /// 存盘在后台做，等它成立，最多两秒
-    @MainActor static func soon(_ ok: @MainActor () -> Bool) async -> Bool {
-        for _ in 0..<200 { if ok() { return true }; try? await Task.sleep(for: .milliseconds(10)) }
+    /// 存盘在后台做，等它成立，默认最多两秒
+    @MainActor static func soon(_ limit: Int = 200, _ ok: @MainActor () -> Bool) async -> Bool {
+        for _ in 0..<limit { if ok() { return true }; try? await Task.sleep(for: .milliseconds(10)) }
         return false
     }
 
@@ -357,7 +358,229 @@ import AppKit
 
         curtainPickTests()
 
+        // 13-15. macOS 27 过渡动画（55–70ms 开始淡出、200ms 消失；100ms 淡入、250ms 站稳）下换人拍照与点开
+        await transitionTests(list: list, procs: procs, handleSpec: handleSpec, keptSpec: keptSpec)
+
         print(failed == 0 ? "全部通过" : "\(failed) 项失败")
         exit(failed == 0 ? 0 : 1)
+    }
+
+    /// 模拟 macOS 27 菜单栏图标淡入淡出（按 results-lab/fade/probe.txt 实测曲线，1024×33 @1x 匹配云端测试机，避免 debug 下 Runs.init 拖歪节奏）：
+    /// 旧图标 65ms 开始淡出、~195ms 降到 alpha 40 以下、215ms 归零；新图标 90ms 起缓出淡入（100ms 过 40 阈值）、250ms 站稳。
+    /// 三个图标用同等暗度的深红/深绿/深蓝（对 Runs 亮度一致，像真机黑字），右侧对齐叠在同一槽位，混进一点尾影就能检出。
+    @MainActor static func transitionTests(list: [Any], procs: [RunningApp], handleSpec: Spec, keptSpec: Spec) async {
+        let srgb = CGColorSpace(name: CGColorSpace.sRGB)!
+        let info = CGImageAlphaInfo.premultipliedLast.rawValue
+        let tint: CGFloat = 60.0 / 255.0
+        struct Shape {
+            let width: Double
+            let rects: [CGRect] // 相对 (left, 0) 的笔画矩形
+            let rgb: (CGFloat, CGFloat, CGFloat)
+        }
+        func specRects(_ spec: Spec) -> [CGRect] {
+            var out = [CGRect(x: 0, y: 7, width: spec.width, height: 1)]
+            for k in 0..<9 where (spec.seed >> k) & 1 == 1 {
+                out.append(CGRect(x: spec.width * Double(k % 3) / 3, y: 8 + Double(k / 3) * 6, width: max(spec.width / 3, 2), height: 6))
+            }
+            return out
+        }
+        let shapes: [String: Shape] = [
+            stats: Shape(width: 120, rects: specRects(Spec(width: 120, seed: 0b111111111)), rgb: (tint, 0, 0)),
+            mail: Shape(width: 20, rects: specRects(Spec(width: 20, seed: 0b110101110)), rgb: (0, tint, 0)),
+            chat: Shape(width: 20, rects: specRects(Spec(width: 20, seed: 0b011110011)), rgb: (0, 0, tint)),
+        ]
+        // 1024pt 宽，从右 1002 往左排：时钟(64)+6+38+22+系统1(15)+20+系统2(17)+20+常驻(20)+20+折栏(18)+20 = 280 -> 槽位右缘 722
+        let slotRight = 722.0
+
+        func drawFading(items: [(Shape, CGFloat)], withHandle: Bool, withKept: Bool) -> CGImage {
+            let w = 1024, h = 33
+            let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: srgb, bitmapInfo: info)!
+            func fill(_ rect: CGRect, _ rgb: (CGFloat, CGFloat, CGFloat), _ alpha: CGFloat) {
+                ctx.setFillColor(CGColor(colorSpace: srgb, components: [rgb.0, rgb.1, rgb.2, alpha])!)
+                ctx.fill(rect)
+            }
+            for x in [20, 54, 125, 170] { fill(CGRect(x: x, y: 10, width: 24, height: 13), (0, 0, 0), 1) }
+            var x = 1002.0
+            func paintSpec(_ spec: Spec, right: Double) {
+                let left = right - spec.width
+                ctx.setFillColor(CGColor(colorSpace: srgb, components: [0, 0, 0, 1])!)
+                for r in specRects(spec) { ctx.fill(r.offsetBy(dx: left, dy: 0)) }
+            }
+            x -= 64; fill(CGRect(x: x, y: 9, width: 64, height: 14), (0, 0, 0), 1)
+            x -= 6 + 38; fill(CGRect(x: x, y: 9, width: 38, height: 14), (0, 0, 0), 1)
+            x -= 22
+            paintSpec(Spec(width: 15, seed: 0b101101101), right: x); x -= 35
+            paintSpec(Spec(width: 17, seed: 0b111010010), right: x); x -= 37
+            if withKept { paintSpec(keptSpec, right: x) }; x -= keptSpec.width + 20
+            if withHandle { paintSpec(handleSpec, right: x) }
+            // 所有折叠图标右对齐到同一个 slotRight，精确还原宽图标尾部压住窄图标、以及两个窄图标同槽交叉淡入淡出
+            for (shape, alpha) in items where alpha > 0.005 {
+                let left = slotRight - shape.width
+                ctx.setFillColor(CGColor(colorSpace: srgb, components: [shape.rgb.0, shape.rgb.1, shape.rgb.2, alpha])!)
+                for r in shape.rects { ctx.fill(r.offsetBy(dx: left, dy: 0)) }
+            }
+            return ctx.makeImage()!
+        }
+
+        func pixelStats(_ image: NSImage?) -> (maxAlpha: Int, redPx: Int, greenPx: Int, bluePx: Int) {
+            guard let cg = image?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return (0, 999, 0, 999) }
+            let w = cg.width, h = cg.height
+            var px = [UInt8](repeating: 0, count: w * h * 4)
+            CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: srgb, bitmapInfo: info)?
+                .draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+            var maxA = 0, red = 0, green = 0, blue = 0
+            for i in stride(from: 0, to: px.count, by: 4) {
+                let a = Int(px[i + 3])
+                if a > maxA { maxA = a }
+                guard a > 0 else { continue }
+                if px[i] >= 2 { red += 1 }
+                if px[i + 1] >= 2 { green += 1 }
+                if px[i + 2] >= 2 { blue += 1 }
+            }
+            return (maxA, red, green, blue)
+        }
+
+        func makeSim(bar: FakeBar, ids: [String], pace: Double) -> (sync: () -> Void, render: (Bool, Bool) -> CGImage) {
+            var state: [String: (shown: Bool, since: Double)] = [:]
+            for id in ids { state[id] = (!bar.hidden.contains(id), awakeTime() - 10) }
+            func sync() {
+                let now = awakeTime(), hidden = bar.hidden
+                for id in ids {
+                    let shown = !hidden.contains(id)
+                    if state[id]?.shown != shown { state[id] = (shown, now) }
+                }
+            }
+            func alpha(of id: String, at now: Double) -> CGFloat {
+                guard let st = state[id] else { return 0 }
+                // 按 30fps（33ms）合成器刷新取整，还原录屏抓到相邻帧落在同一淡入淡出阶段（shots3/en-panel.png 实测场景）
+                let dt = floor((now - st.since) / pace / 0.033) * 0.033
+                if st.shown {
+                    // 贴合 fade/probe.txt 放出Cloud1：75ms 起淡入、~95ms 过 40 阈值、265ms 站稳
+                    if dt < 0.075 { return 0 }
+                    if dt < 0.265 { let u = (dt - 0.075) / 0.19; return CGFloat(1 - pow(1 - u, 2.2)) }
+                    return 1
+                } else {
+                    // 贴合 fade/probe.txt 收回Boxes1/Stats2：55ms 开始淡出、~175ms 降到 40 以下、210ms 彻底归零
+                    if dt < 0.055 { return 1 }
+                    if dt < 0.21 { let u = (dt - 0.055) / 0.155; return CGFloat(pow(1 - u, 1.4)) }
+                    return 0
+                }
+            }
+            func render(withHandle: Bool, withKept: Bool) -> CGImage {
+                sync()
+                let now = awakeTime()
+                // 先画正在淡出的，再画正在淡入的，和系统合成顺序一致
+                let ordered = ids.sorted { !(state[$0]?.shown ?? false) && (state[$1]?.shown ?? false) }
+                let items = ordered.compactMap { id -> (Shape, CGFloat)? in
+                    guard let s = shapes[id] else { return nil }
+                    let a = alpha(of: id, at: now)
+                    return a > 0.005 ? (s, a) : nil
+                }
+                return drawFading(items: items, withHandle: withHandle, withKept: withKept)
+            }
+            return (sync, render)
+        }
+
+        let pace = 1.0 // 按真实 1:1 时间表跑，不压缩倍率，避免 debug 下调度开销拖歪 20ms 采样节奏
+
+        // 13. 后台连拍换人（still: true）：宽 stats -> 窄 mail -> 同槽 chat，存下来的图不能有上一个图标的残影，且满不透明度
+        do {
+            let bar = FakeBar("stage-fade-still", list); bar.running = procs; bar.canPress = false
+            let e = bar.engine(fold: [stats, mail, chat]), book = LookBook()
+            let sim = makeSim(bar: bar, ids: [stats, mail, chat], pace: pace)
+            let watch = e.objectWillChange.sink { _ in DispatchQueue.main.async { sim.sync() } }
+            var stepped = false
+            let frontImg = drawFading(items: [], withHandle: true, withKept: true)
+            let rig = StageRig(
+                scale: 1, displayID: 21, notch: nil, corner: .zero, barHeight: 33,
+                bar: { sim.render(!stepped, !bar.hidden.contains(vpn)) },
+                icons: { _ in [] }, systemIcons: { [] },
+                dropCurtains: {}, stepAside: { stepped = $0 }, changed: {}, pace: pace
+            )
+            // 给 stats 设个旧的宽图让它排第一先上台，再切到 mail，再切到 chat（play 会进 stay 循环，所以等拍齐后收工）
+            book.set(stats, iconImage(Spec(width: 120, seed: 0b111111111)), scale: 2, save: false)
+            let stage = Backstage.start(e, rig: rig, book: book, front: Runs(frontImg, scale: 1), old: .folded)
+            stage.play([stats, mail, chat])
+            let allDone = await soon(500) { !book.isOld(stats) && book.looks[mail] != nil && book.looks[chat] != nil }
+            let mSt = pixelStats(book.looks[mail]), cSt = pixelStats(book.looks[chat])
+            check("过渡动画后台换拍（宽红→窄绿）：mail 零红残影且满不透明度（red=\(mSt.redPx) green=\(mSt.greenPx) a=\(mSt.maxAlpha)）", allDone && mSt.redPx == 0 && mSt.bluePx == 0 && mSt.greenPx > 40 && mSt.maxAlpha >= 245)
+            check("过渡动画后台换拍（同槽绿→蓝）：chat 零绿红残影且满不透明度（green=\(cSt.greenPx) red=\(cSt.redPx) blue=\(cSt.bluePx) a=\(cSt.maxAlpha)）", allDone && cSt.greenPx == 0 && cSt.redPx == 0 && cSt.bluePx > 40 && cSt.maxAlpha >= 245)
+            stage.close(immediately: true); watch.cancel(); e.stop()
+        }
+
+        // 14. 用户点开换人（serve / still: false）：不先收旧图标（点开快），但随后 stay->cut 等旧图标淡完再剪，存下的实时图零残影
+        do {
+            let bar = FakeBar("stage-fade-serve", list); bar.running = procs; bar.canPress = true
+            let e = bar.engine(fold: [stats, mail, chat]), book = LookBook()
+            let sim = makeSim(bar: bar, ids: [stats, mail, chat], pace: pace)
+            let watch = e.objectWillChange.sink { _ in DispatchQueue.main.async { sim.sync() } }
+            var stepped = false
+            let frontImg = drawFading(items: [], withHandle: true, withKept: true)
+            let mailFrame = CGRect(x: slotRight - 20, y: 4, width: 20, height: 24)
+            let chatFrame = CGRect(x: slotRight - 20, y: 4, width: 20, height: 24)
+            let statsFrame = CGRect(x: slotRight - 120, y: 4, width: 120, height: 24)
+            let rig = StageRig(
+                scale: 1, displayID: 22, notch: nil, corner: .zero, barHeight: 33,
+                bar: { sim.render(!stepped, !bar.hidden.contains(vpn)) },
+                icons: { pids in
+                    if pids.contains(102) { return [IconPresser.Icon(item: AXItem(element: AXUIElementCreateSystemWide()), frame: mailFrame)] }
+                    if pids.contains(101) { return [IconPresser.Icon(item: AXItem(element: AXUIElementCreateSystemWide()), frame: chatFrame)] }
+                    if pids.contains(104) { return [IconPresser.Icon(item: AXItem(element: AXUIElementCreateSystemWide()), frame: statsFrame)] }
+                    return []
+                },
+                systemIcons: { [] }, dropCurtains: {}, stepAside: { stepped = $0 }, changed: {}, pace: pace
+            )
+            let stage = Backstage.start(e, rig: rig, book: book, front: Runs(frontImg, scale: 1), old: .folded)
+            // 先让同槽的蓝 chat 上台并站稳
+            _ = await stage.serve(chat)
+            try? await Task.sleep(for: .milliseconds(Int(350 * pace)))
+            // 用户直接点 mail：serve 不应先等 chat 淡完（应明显快于 vacate+fadeIn 的 480ms*pace）
+            let t0 = awakeTime()
+            let got1 = await stage.serve(mail)
+            let dt1 = (awakeTime() - t0) / pace
+            check("用户点开同槽换人（蓝→绿）：serve 不等旧图标先收，响应快（等效 \(Int(dt1 * 1000))ms）", got1?.isEmpty == false && dt1 < 0.35)
+            // 等随后的 stay->cut 更新实时图，确认里面零蓝色残影且满不透明度
+            let updated1 = await soon { book.looks[mail] != nil }
+            let s1 = pixelStats(book.looks[mail])
+            check("用户点开同槽换人后 cut()：等旧蓝淡完再剪，零蓝残影（blue=\(s1.bluePx) green=\(s1.greenPx) a=\(s1.maxAlpha)）", updated1 && s1.bluePx == 0 && s1.redPx == 0 && s1.greenPx > 40 && s1.maxAlpha >= 245)
+
+            // 再测宽红 stats 在台上 -> 用户直接点 mail（复现 p6-desk-2-open-1.png 场景）
+            let book2 = LookBook()
+            stage.close(immediately: true)
+            let stage2 = Backstage.start(e, rig: rig, book: book2, front: Runs(frontImg, scale: 1), old: .folded)
+            _ = await stage2.serve(stats)
+            try? await Task.sleep(for: .milliseconds(Int(350 * pace)))
+            let t2 = awakeTime()
+            let got2 = await stage2.serve(mail)
+            let dt2 = (awakeTime() - t2) / pace
+            let updated2 = await soon { book2.looks[mail] != nil }
+            let s2 = pixelStats(book2.looks[mail])
+            check("用户从宽红 stats 直接点窄绿 mail：响应快且 cut() 零红残影（dt=\(Int(dt2 * 1000))ms red=\(s2.redPx) green=\(s2.greenPx) a=\(s2.maxAlpha)）", got2?.isEmpty == false && dt2 < 0.35 && updated2 && s2.redPx == 0 && s2.bluePx == 0 && s2.greenPx > 40 && s2.maxAlpha >= 245)
+            stage2.close(immediately: true); watch.cancel(); e.stop()
+        }
+
+        // 15. solo 让位模式下换人拍照（already isEmpty）：同样先收旧图标再放新的，零残影
+        do {
+            let bar = FakeBar("stage-fade-solo", list); bar.running = procs; bar.canPress = false
+            let e = bar.engine(fold: [stats, mail]), book = LookBook()
+            let sim = makeSim(bar: bar, ids: [stats, mail], pace: pace)
+            let watch = e.objectWillChange.sink { _ in DispatchQueue.main.async { sim.sync() } }
+            var stepped = false
+            let frontImg = drawFading(items: [], withHandle: true, withKept: true)
+            // notch 紧贴着现有图标，迫使两个图标都走 solo 让位路径
+            let rig = StageRig(
+                scale: 1, displayID: 23, notch: 717, corner: .zero, barHeight: 33,
+                bar: { sim.render(!stepped, !bar.hidden.contains(vpn)) },
+                icons: { _ in [] }, systemIcons: { [] },
+                dropCurtains: {}, stepAside: { stepped = $0 }, changed: {}, pace: pace
+            )
+            book.set(stats, iconImage(Spec(width: 120, seed: 0b111111111)), scale: 2, save: false)
+            let stage = Backstage.start(e, rig: rig, book: book, front: Runs(frontImg, scale: 1), old: .folded)
+            stage.play([stats, mail])
+            let soloDone = await soon(500) { !book.isOld(stats) && book.looks[mail] != nil }
+            let mSt = pixelStats(book.looks[mail])
+            check("solo 让位模式下换人拍照（宽红→窄绿）：零红残影且满不透明度（red=\(mSt.redPx) green=\(mSt.greenPx) a=\(mSt.maxAlpha)）", soloDone && mSt.redPx == 0 && mSt.bluePx == 0 && mSt.greenPx > 40 && mSt.maxAlpha >= 245)
+            stage.close(immediately: true); watch.cancel(); e.stop()
+        }
     }
 }
