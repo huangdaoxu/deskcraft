@@ -11,90 +11,133 @@ final class ShelfPanel: NSPanel {
     /// 点了别的 App 的窗口
     var onClick: () -> Void = {}
     /// 弹出来的东西要占用这一条的地方时，先隐去
-    var isCovered = false { didSet { if isCovered != oldValue { alphaValue = isCovered ? 0 : 1 } } }
+    var isCovered = false {
+        didSet {
+            if isCovered != oldValue { alphaValue = isCovered ? 0 : 1 }
+        }
+    }
     private static let cornerMask = mask(radius: 14)
     private static var shared: ShelfPanel?
     private let glass: NSVisualEffectView
     private let host: NSHostingView<AnyView>
     private var stay: () -> Double
-    private var monitors: [Any] = [], observers: [(NotificationCenter, NSObjectProtocol)] = [], timer: Timer?, away = 0.0
-    private var watches: Set<AnyCancellable> = [], ground: NSScreen?, dismissed = false, generation = 0, inSession = false
+    private var monitors: [Any] = []
+    private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+    private var timer: Timer?
+    private var away = 0.0
+    private var watches: Set<AnyCancellable> = []
+    private var ground: NSScreen?
+    private var dismissed = false
+    private var generation = 0
+    private var inSession = false
     private(set) var anchor: NSRect?
 
-    /// 启动后空闲时预热同一个面板窗口与毛玻璃表面，把首次点击的冷启动耗时挪到前面。
+    /// 趁空闲先把窗口和毛玻璃备好，第一次点开时不用现建。
     static func warmUp() {
         guard shared == nil else { return }
-        let p = ShelfPanel(EmptyView(), model: nil, stay: { 0 })
-        // 透明且不吃鼠标地悄悄上屏再撤走，把 WindowServer 的毛玻璃图层一并预热
-        p.alphaValue = 0; p.ignoresMouseEvents = true
-        p.setFrameOrigin(NSPoint(x: -10_000, y: -10_000))
-        p.orderFrontRegardless(); p.orderOut(nil)
-        p.alphaValue = 1; p.ignoresMouseEvents = false
-        shared = p
+        let panel = ShelfPanel(EmptyView(), model: nil, stay: { 0 })
+        // 透明且不吃鼠标地悄悄亮一下再撤走，让系统把毛玻璃表面也一并备好
+        panel.alphaValue = 0
+        panel.ignoresMouseEvents = true
+        panel.setFrameOrigin(NSPoint(x: -10_000, y: -10_000))
+        panel.orderFrontRegardless()
+        panel.orderOut(nil)
+        panel.alphaValue = 1
+        panel.ignoresMouseEvents = false
+        shared = panel
     }
-    /// 复用同一个窗口，每次打开只换内容和大小，不再新建 NSPanel 和毛玻璃表面。
+
+    /// 复用同一个窗口，每次打开只换内容和大小，不再新建窗口和毛玻璃。
     static func reuse(_ content: some View, model: ShelfModel?, stay: @escaping () -> Double) -> ShelfPanel {
-        if let existing = shared { existing.reconfigure(content, model: model, stay: stay); return existing }
+        if let existing = shared {
+            existing.reconfigure(content, model: model, stay: stay)
+            return existing
+        }
         let made = ShelfPanel(content, model: model, stay: stay)
         shared = made
         return made
     }
 
     init(_ content: some View, model: ShelfModel?, stay: @escaping () -> Double) {
-        self.model = model; self.stay = stay
+        self.model = model
+        self.stay = stay
         host = NSHostingView(rootView: AnyView(content.padding(6).id(0)))
         glass = NSVisualEffectView(frame: .zero)
-        glass.material = .menu; glass.blendingMode = .behindWindow; glass.state = .active; glass.maskImage = Self.cornerMask
-        host.autoresizingMask = [.width, .height]; glass.addSubview(host)
+        glass.material = .menu
+        glass.blendingMode = .behindWindow
+        glass.state = .active
+        glass.maskImage = Self.cornerMask
+        host.autoresizingMask = [.width, .height]
+        glass.addSubview(host)
         let size = host.fittingSize
-        super.init(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        isOpaque = false; backgroundColor = .clear; hasShadow = true; animationBehavior = .none
-        level = NSWindow.Level(rawValue: Cover.level.rawValue + 1); hidesOnDeactivate = false; isReleasedWhenClosed = false
+        super.init(
+            contentRect: NSRect(origin: .zero, size: size),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        animationBehavior = .none
+        level = NSWindow.Level(rawValue: Cover.level.rawValue + 1)
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        glass.frame = NSRect(origin: .zero, size: frame.size); host.frame = glass.bounds
+        glass.frame = NSRect(origin: .zero, size: frame.size)
+        host.frame = glass.bounds
         contentView = glass
         bind(model)
     }
-    /// 原地换掉内容、尺寸和绑定；若上一次还在淡出，立刻取消并恢复不透明。
+
+    /// 原地换掉内容、尺寸和监听；如果上一次还在淡出，立刻停掉并恢复不透明。
     func reconfigure(_ content: some View, model: ShelfModel?, stay: @escaping () -> Double) {
         generation += 1
-        endSessionIfNeeded()
-        clearRuntime(); watches.removeAll()
-        onKey = { false }; onLeave = {}; onClick = {}
-        anchor = nil; ground = nil; away = 0; dismissed = false
-        makeFirstResponder(nil)
-        // 之前是可聚焦的那一条，换成纯文字提示时先退掉焦点，避免提示条抢键盘
+        detach()
+        anchor = nil
+        ground = nil
+        away = 0
+        dismissed = false
+        // 之前是能接键盘的那一条，换成纯文字提示时先退掉焦点，免得提示条抢键盘
         if model == nil, isKeyWindow { orderOut(nil) }
-        self.model = model; self.stay = stay
-        // 每次复用给全新视图身份，迫使 SwiftUI 重建几何测量、悬停、onAppear 和无障碍树
+        self.model = model
+        self.stay = stay
+        // 每次打开换一个新的视图编号，让界面重新量格子位置、清掉上次的悬停状态
         host.rootView = AnyView(content.padding(6).id(generation))
         NSAccessibility.post(element: host, notification: .layoutChanged)
         let size = host.fittingSize
         if abs(size.width - frame.width) > 0.5 || abs(size.height - frame.height) > 0.5 {
             setFrame(NSRect(origin: frame.origin, size: size), display: false)
-            glass.frame = NSRect(origin: .zero, size: size); host.frame = glass.bounds
+            glass.frame = NSRect(origin: .zero, size: size)
+            host.frame = glass.bounds
             invalidateShadow()
         } else {
             host.needsLayout = true
         }
-        isCovered = false; ignoresMouseEvents = false
-        NSAnimationContext.runAnimationGroup { $0.duration = 0; animator().alphaValue = 1 }
+        isCovered = false
+        ignoresMouseEvents = false
+        NSAnimationContext.runAnimationGroup {
+            $0.duration = 0
+            animator().alphaValue = 1
+        }
         alphaValue = 1
         bind(model)
     }
+
     private func bind(_ model: ShelfModel?) {
         watches.removeAll()
         appearance = nil
         guard let model else { return }
         let gen = generation
-        // 图标上的字是跟着桌面背景变深变浅的，底色要配得上
+        // 图标上的字跟着桌面背景变深变浅，底色要配得上
         LookBook.shared.$darkInk.sink { [weak self] dark in
             guard let self, self.generation == gen else { return }
-            self.appearance = (!LookBook.shared.looks.isEmpty || Camera.allowed) ? NSAppearance(named: dark ? .aqua : .darkAqua) : nil
+            let hasRealIcons = !LookBook.shared.looks.isEmpty || Camera.allowed
+            self.appearance = hasRealIcons ? NSAppearance(named: dark ? .aqua : .darkAqua) : nil
         }.store(in: &watches)
-        // 只在格子真的变宽或增减时重算大小，每秒刷新实时数字不惊动窗口布局
-        model.$widths.dropFirst().receive(on: DispatchQueue.main).sink { [weak self, weak model] _ in
-            guard let self, let model, self.model === model, !self.dismissed else { return }
+        // 只在格子真的变宽或增减时调窗口大小，每秒刷新实时数字不惊动布局
+        model.$widths.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in
+            guard let self, self.generation == gen, !self.dismissed else { return }
             self.fit()
         }.store(in: &watches)
         LookBook.shared.$blank.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in
@@ -102,56 +145,121 @@ final class ShelfPanel: NSPanel {
             self.fit()
         }.store(in: &watches)
     }
+
+    private func detach() {
+        endSessionIfNeeded()
+        clearRuntime()
+        watches.removeAll()
+        onKey = { false }
+        onLeave = {}
+        onClick = {}
+        makeFirstResponder(nil)
+    }
+
     private func endSessionIfNeeded() {
         guard inSession else { return }
         inSession = false
         LookBook.shared.endSession()
     }
+
     private func clearRuntime() {
-        timer?.invalidate(); timer = nil
-        monitors.forEach(NSEvent.removeMonitor); monitors = []
-        observers.forEach { $0.removeObserver($1) }; observers = []
+        timer?.invalidate()
+        timer = nil
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors = []
+        observers.forEach { $0.removeObserver($1) }
+        observers = []
     }
+
     /// 首次见到某个宽图标、非变宽不可时调大小；鼠标正停在某格上时稳住那一格不动。
     private func fit() {
         guard isVisible, let ground else { return }
         let size = host.fittingSize
         guard abs(size.width - frame.width) > 0.5 || abs(size.height - frame.height) > 0.5 else { return }
-        let pin = app(at: NSEvent.mouseLocation).flatMap { id in rect(of: id).flatMap { old in model?.predictedMidX(of: id, blank: LookBook.shared.blank).map { (old.midX, $0) } } }
-        setFrame(NSRect(origin: Self.placeResized(size, under: anchor, mouse: NSPoint(x: frame.midX, y: frame.midY), screen: ground.frame, barHeight: ground.menuBarHeight, pin: pin), size: size), display: true)
+        let pin: (oldMidX: CGFloat, newLocalMidX: CGFloat)? = app(at: NSEvent.mouseLocation).flatMap { id in
+            guard let old = rect(of: id),
+                  let next = model?.predictedMidX(of: id, blank: LookBook.shared.blank) else { return nil }
+            return (old.midX, next)
+        }
+        let origin = Self.placeResized(
+            size,
+            under: anchor,
+            mouse: NSPoint(x: frame.midX, y: frame.midY),
+            screen: ground.frame,
+            barHeight: ground.menuBarHeight,
+            pin: pin
+        )
+        setFrame(NSRect(origin: origin, size: size), display: true)
     }
-    static func placeResized(_ size: NSSize, under handle: NSRect?, mouse: NSPoint, screen: NSRect, barHeight: CGFloat, pin: (oldMidX: CGFloat, newLocalMidX: CGFloat)?) -> NSPoint {
+
+    static func placeResized(
+        _ size: NSSize,
+        under handle: NSRect?,
+        mouse: NSPoint,
+        screen: NSRect,
+        barHeight: CGFloat,
+        pin: (oldMidX: CGFloat, newLocalMidX: CGFloat)?
+    ) -> NSPoint {
         var origin = place(size, under: handle, mouse: mouse, screen: screen, barHeight: barHeight)
-        if let pin { origin.x = min(max(pin.oldMidX - pin.newLocalMidX, screen.minX + 8), screen.maxX - size.width - 8) }
+        if let pin {
+            origin.x = min(max(pin.oldMidX - pin.newLocalMidX, screen.minX + 8), screen.maxX - size.width - 8)
+        }
         return origin
     }
+
     /// 某一格在屏幕上的位置
-    func rect(of id: String) -> NSRect? { model?.frames[id].map { NSRect(x: frame.minX + $0.minX, y: frame.maxY - $0.maxY, width: $0.width, height: $0.height) } }
-    func app(at point: NSPoint) -> String? { model?.apps.map(\.id).first { rect(of: $0)?.contains(point) == true } }
+    func rect(of id: String) -> NSRect? {
+        model?.frames[id].map {
+            NSRect(x: frame.minX + $0.minX, y: frame.maxY - $0.maxY, width: $0.width, height: $0.height)
+        }
+    }
+
+    func app(at point: NSPoint) -> String? {
+        model?.apps.map(\.id).first { rect(of: $0)?.contains(point) == true }
+    }
+
     /// 鼠标在那一格从左到右的几分之几。键盘选的算正中间
     func ratio(_ id: String) -> Double {
         guard let r = rect(of: id), r.contains(NSEvent.mouseLocation) else { return 0.5 }
         return (NSEvent.mouseLocation.x - r.minX) / r.width
     }
+
     func layout(_ id: String, _ icon: CGRect) -> Layout? {
         guard let cell = rect(of: id), let ground else { return nil }
-        return Layout(icon: icon, cell: cell.flipped, row: frame.flipped, screen: ground.frame.flipped, barHeight: ground.menuBarHeight)
+        return Layout(
+            icon: icon,
+            cell: cell.flipped,
+            row: frame.flipped,
+            screen: ground.frame.flipped,
+            barHeight: ground.menuBarHeight
+        )
     }
+
     override var canBecomeKey: Bool { !dismissed && model != nil }
+
     override func keyDown(with event: NSEvent) {
         guard !dismissed else { return }
         if !onKey() { super.keyDown(with: event) }
     }
+
     // 右键也交给图标自己，很多 App 右键才出菜单
     override func sendEvent(_ event: NSEvent) {
-        if !dismissed, event.type == .rightMouseUp, let model, let app = model.apps.first(where: { $0.id == model.hovered }) { return model.chooseRight(app) }
+        if !dismissed, event.type == .rightMouseUp,
+           let model, let app = model.apps.first(where: { $0.id == model.hovered }) {
+            return model.chooseRight(app)
+        }
         super.sendEvent(event)
     }
 
     private static func mask(radius: CGFloat) -> NSImage {
         let side = radius * 2 + 1
-        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { NSColor.black.setFill(); NSBezierPath(roundedRect: $0, xRadius: radius, yRadius: radius).fill(); return true }
-        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius); image.resizingMode = .stretch
+        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) {
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: $0, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        image.resizingMode = .stretch
         return image
     }
 
@@ -159,48 +267,95 @@ final class ShelfPanel: NSPanel {
     static func place(_ size: NSSize, under handle: NSRect?, mouse: NSPoint, screen: NSRect, barHeight: CGFloat) -> NSPoint {
         // 折栏图标自己也被系统藏起来时，读到的是屏幕外的坐标，改用鼠标的位置
         let middle = handle.flatMap { screen.contains(NSPoint(x: $0.midX, y: $0.midY)) ? $0.midX : nil } ?? mouse.x
-        return NSPoint(x: min(max(middle - size.width / 2, screen.minX + 8), screen.maxX - size.width - 8), y: screen.maxY - barHeight - size.height - 5)
+        let x = min(max(middle - size.width / 2, screen.minX + 8), screen.maxX - size.width - 8)
+        return NSPoint(x: x, y: screen.maxY - barHeight - size.height - 5)
     }
+
     func show(under handle: NSRect?) {
-        guard let screen = handle.flatMap({ h in NSScreen.screens.first { $0.frame.contains(NSPoint(x: h.midX, y: h.midY)) } }) ?? NSScreen.underMouse else { return }
-        clearRuntime(); endSessionIfNeeded()
-        anchor = handle; ground = screen
-        if model != nil { LookBook.shared.beginSession(); inSession = true }
-        setFrameOrigin(Self.place(frame.size, under: handle, mouse: NSEvent.mouseLocation, screen: screen.frame, barHeight: screen.menuBarHeight))
-        orderFrontRegardless(); if model != nil { makeKey() }
+        let targetScreen = handle.flatMap { h in
+            NSScreen.screens.first { $0.frame.contains(NSPoint(x: h.midX, y: h.midY)) }
+        } ?? NSScreen.underMouse
+        guard let screen = targetScreen else { return }
+        clearRuntime()
+        endSessionIfNeeded()
+        anchor = handle
+        ground = screen
+        if model != nil {
+            LookBook.shared.beginSession()
+            inSession = true
+        }
+        let origin = Self.place(
+            frame.size,
+            under: handle,
+            mouse: NSEvent.mouseLocation,
+            screen: screen.frame,
+            barHeight: screen.menuBarHeight
+        )
+        setFrameOrigin(origin)
+        orderFrontRegardless()
+        if model != nil { makeKey() }
         // 点别处就关。点在自己上面的不算，全局监听也收不到自己的点击
         let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-        if let m = NSEvent.addGlobalMonitorForEvents(matching: clicks, handler: { [weak self] event in MainActor.assumeIsolated { if !IconPresser.isMine(event) { self?.onClick() } } }) { monitors.append(m) }
+        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: clicks, handler: { [weak self] event in
+            MainActor.assumeIsolated {
+                if !IconPresser.isMine(event) { self?.onClick() }
+            }
+        }) {
+            monitors.append(monitor)
+        }
         // 换了桌面、插拔了显示器，位置都不对了；屏幕要睡了，也别留着
         let system = NSWorkspace.shared.notificationCenter
-        for (center, name) in [(system, NSWorkspace.activeSpaceDidChangeNotification), (system, NSWorkspace.screensDidSleepNotification), (system, NSWorkspace.sessionDidResignActiveNotification), (.default, NSApplication.didChangeScreenParametersNotification)] {
-            observers.append((center, center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.onLeave() } }))
+        let events: [(NotificationCenter, Notification.Name)] = [
+            (system, NSWorkspace.activeSpaceDidChangeNotification),
+            (system, NSWorkspace.screensDidSleepNotification),
+            (system, NSWorkspace.sessionDidResignActiveNotification),
+            (.default, NSApplication.didChangeScreenParametersNotification),
+        ]
+        for (center, name) in events {
+            let observer = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.onLeave() }
+            }
+            observers.append((center, observer))
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+        timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.tick() }
+        }
     }
+
     private func tick() {
         guard stay() > 0 else { away = 0; return } // 内容开着，或者用户选了从不：不计时
         let near = model != nil && (frame.insetBy(dx: -12, dy: -12).contains(NSEvent.mouseLocation) || BarWindow.pointerOnMenuBar())
         away = near ? 0 : away + 0.5
         if away >= stay() { onLeave() }
     }
+
     func dismiss() {
         guard !dismissed else { return }
         dismissed = true
-        generation += 1; let gen = generation
-        endSessionIfNeeded()
-        clearRuntime(); watches.removeAll()
-        onKey = { false }; onLeave = {}; onClick = {}
-        makeFirstResponder(nil)
+        generation += 1
+        let gen = generation
+        detach()
         ignoresMouseEvents = true
         let finish = { [weak self] in
             guard let self, self.generation == gen else { return }
-            self.orderOut(nil); self.isCovered = false; self.alphaValue = 1; self.ignoresMouseEvents = false
-            self.anchor = nil; self.ground = nil
-            self.model = nil; self.host.rootView = AnyView(EmptyView())
+            self.orderOut(nil)
+            self.isCovered = false
+            self.alphaValue = 1
+            self.ignoresMouseEvents = false
+            self.anchor = nil
+            self.ground = nil
+            self.model = nil
+            self.host.rootView = AnyView(EmptyView())
         }
-        guard isVisible, !isCovered, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return finish() }
+        guard isVisible, !isCovered, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            return finish()
+        }
         // 和系统菜单一样：打开无动画，关掉时很快淡出
-        NSAnimationContext.runAnimationGroup({ $0.duration = 0.08; animator().alphaValue = 0 }, completionHandler: { MainActor.assumeIsolated { finish() } })
+        NSAnimationContext.runAnimationGroup({
+            $0.duration = 0.08
+            animator().alphaValue = 0
+        }, completionHandler: {
+            MainActor.assumeIsolated { finish() }
+        })
     }
 }

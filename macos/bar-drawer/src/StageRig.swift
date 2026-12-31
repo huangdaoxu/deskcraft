@@ -1,0 +1,264 @@
+// 后台拍菜单栏、认图标和搭真机幕布的纯手段：不带后台状态，测试时可以把 StageRig 换成假的。
+import AppKit
+
+/// 后台拍菜单栏和盖幕布的手段。真机上接 Camera 和 Curtain，测试时换成假的。
+@MainActor struct StageRig {
+    var scale: CGFloat
+    var displayID: CGDirectDisplayID
+    var notch: Double?
+    var corner: CGPoint
+    var barHeight: CGFloat
+    var bar: @MainActor () async -> CGImage?
+    var patch: @MainActor (CGRect) async -> CGImage? = { _ in nil }
+    var window: @MainActor (Int) async -> CGImage? = { _ in nil }
+    var icons: @MainActor ([pid_t]) async -> [IconPresser.Icon] = { pids in
+        await inBackground { IconPresser.icons(pids) }
+    }
+    var systemIcons: @MainActor () async -> [CGRect] = {
+        BarReader.allowed ? await inBackground { BarReader.system() } : []
+    }
+    var letThrough: @MainActor (Bool) -> Void = { _ in }
+    var dropCurtains: @MainActor () -> Void = {}
+    var stepAside: @MainActor (Bool) -> Void = { Shelf.stepAside($0) }
+    var changed: @MainActor () -> Void = { Shelf.changed() }
+    /// 等图标露面和退场时的时间倍率；测试时调小，避免单测拖慢
+    var pace: Double = 1
+
+    /// 幕布和初始画面都备好了，等 Backstage 确认状态没变再亮出来
+    struct Prepared {
+        let rig: StageRig
+        let runs: Runs
+        let dark: Bool
+        let show: @MainActor () -> Void
+    }
+
+    /// 拍下当前各块屏幕的菜单栏、备好幕布，但还不亮出来。拍不到或认不出折栏自己就返回 nil。
+    static func prepare(on screen: NSScreen, clicked: @escaping (NSPoint, Bool) -> Void) async -> Prepared? {
+        guard let camera = await Camera.acquire(screen),
+              let (bar, runs) = await Backstage.still({ await camera.bar() }, scale: camera.scale),
+              let clock = runs.icons.last else { return nil }
+        guard Backstage.knows(runs, Shelf.anchor(), on: screen.frame) else {
+            Trace.add("画面上找不到折栏自己，什么都不动") // 日志
+            return nil
+        }
+        var curtains = [Curtain(camera, bar, runs, on: screen, clicked: clicked)]
+        // 每块屏幕都有自己的菜单栏，图标进进出出时都看得见，全盖上
+        for other in NSScreen.screens where other != screen {
+            guard let otherCam = await Camera.acquire(other), let otherBar = await otherCam.bar() else { continue }
+            let otherScale = otherCam.scale
+            let otherRuns = await inBackground { Runs(otherBar, scale: otherScale) }
+            if !otherRuns.list.isEmpty {
+                curtains.append(Curtain(otherCam, otherBar, otherRuns, on: other, clicked: clicked))
+            }
+        }
+        for curtain in curtains {
+            guard await curtain.refresh() else { return nil }
+        }
+        let scale = camera.scale
+        let dark = await inBackground { Runs.isDark(bar, clock, scale: scale) }
+        let active = curtains
+        let rig = StageRig(
+            scale: camera.scale,
+            displayID: screen.displayID,
+            notch: screen.auxiliaryTopRightArea.map { $0.minX - screen.frame.minX },
+            corner: CGDisplayBounds(screen.displayID).origin,
+            barHeight: screen.menuBarHeight,
+            bar: { await camera.bar() },
+            patch: { await camera.patch($0) },
+            window: { await camera.window($0) },
+            letThrough: { on in active.forEach { $0.letsThrough = on } },
+            dropCurtains: { active.forEach { $0.drop() } }
+        )
+        return Prepared(rig: rig, runs: runs, dark: dark) {
+            active.forEach { $0.show() }
+        }
+    }
+
+    /// 把图标在全局屏幕里的位置换算成这块屏幕上的横坐标段
+    func spans(of icons: [IconPresser.Icon]) -> [ClosedRange<Double>] {
+        icons.map { ($0.frame.minX - corner.x)...($0.frame.maxX - corner.x) }
+    }
+
+    /// 系统自己的图标没有压在这一段上。读不到就当没有
+    func isClear(_ place: ClosedRange<Double>) async -> Bool {
+        let others = await systemIcons()
+        return !Backstage.isCovered(place, by: others.map { $0.offsetBy(dx: -corner.x, dy: -corner.y) })
+    }
+
+    /// 把屏幕上这一块现在的样子盖在上面，底下怎么弹都看不见。area 以主屏左上角为原点
+    func cover(_ area: CGRect) async -> Cover? {
+        let local = area.offsetBy(dx: -corner.x, dy: -corner.y)
+        return await patch(local).map { Cover($0, area) { Shelf.close() } }
+    }
+
+    /// 拍下单个窗口并扣出菜单照片
+    func photo(of window: BarWindow) async -> MenuPhoto? {
+        guard let raw = await self.window(window.id) else { return nil }
+        let origin = window.frame.origin
+        let scale = scale
+        return await inBackground { MenuPhoto(raw, corner: origin, scale: scale) }
+    }
+}
+
+extension Backstage {
+    /// 拍到菜单栏上新多出来的一段，和要剪下来的范围
+    struct Sighting: Sendable {
+        let seen: ClosedRange<Double>
+        let run: Runs.Run
+        let place: ClosedRange<Double>
+    }
+
+    /// 实时剪图前看一眼：菜单栏停没停稳、图标长得变没变
+    struct SteadyCheck: Sendable {
+        let now: Runs
+        let isSteady: Bool
+        let place: ClosedRange<Double>?
+        let run: Runs.Run?
+    }
+
+    /// 这张截图看得懂吗：折栏自己的图标在哪是知道的，那里得真有一个图标，而且不能宽到占了小半个屏幕（那是把菜单栏的底色当成了图标）。
+    /// 看不懂就既认不出谁露了面，也盖不住菜单栏，这时一个图标都不能放出来
+    static func knows(_ runs: Runs, _ handle: NSRect?, on screen: NSRect) -> Bool {
+        guard let handle, (screen.minX...screen.maxX).contains(handle.midX) else { return true }
+        let x = handle.midX - screen.minX
+        return runs.list.contains { $0.start - 2 <= x && x <= $0.end + 2 && $0.width < screen.width / 3 }
+    }
+
+    /// 等菜单栏不动了再拍：连着两张位置一样才算，最多一秒。
+    static func still(
+        _ shoot: @MainActor () async -> CGImage?,
+        scale: CGFloat,
+        pace: Double = 1,
+        while goOn: () -> Bool = { true }
+    ) async -> (CGImage, Runs)? {
+        var last: (CGImage, Runs)?
+        var end = awakeTime() + pace
+        while goOn(), let bar = await shoot() {
+            let now = await inBackground { Runs(bar, scale: scale) }
+            if !goOn() { break }
+            if let last, now.isStill(since: last.1), !now.icons.isEmpty { return (bar, now) }
+            if last == nil { end = awakeTime() + pace }
+            last = (bar, now)
+            if awakeTime() > end { break }
+            try? await Task.sleep(for: .milliseconds(Int(max(5, 50 * pace))))
+        }
+        return last
+    }
+
+    /// 等收掉的旧图标彻底淡完、画面回到 before（含最后一点淡出尾影，至少等 0.22 秒）。
+    /// 别的图标正好也变了、对不上时，等它连稳四张且过 0.3 秒。
+    static func waitCleared(
+        _ shoot: @MainActor () async -> CGImage?,
+        scale: CGFloat,
+        base: Runs,
+        pace: Double,
+        while goOn: @MainActor () -> Bool
+    ) async -> Bool {
+        let start = awakeTime()
+        let end = start + 1.0 * pace
+        var matched = 0
+        var same = 0
+        var last: Runs?
+        while awakeTime() < end {
+            try? await Task.sleep(for: .milliseconds(Int(max(5, 30 * pace))))
+            guard goOn() else { return false }
+            guard let bar = await shoot() else { continue }
+            let now = await inBackground { Runs(bar, scale: scale) }
+            guard goOn() else { return false }
+            let elapsed = awakeTime() - start
+            if now.isStill(since: base) {
+                matched += 1
+                if matched >= 2, elapsed >= 0.22 * pace { return true }
+            } else {
+                matched = 0
+                same = last.map(now.isStill) == true ? same + 1 : 0
+                if same >= 4, elapsed >= 0.30 * pace { return true }
+            }
+            last = now
+        }
+        return goOn()
+    }
+
+    /// 等菜单栏变回拉上幕布前的样子，最多一秒。别的图标正好也变了、对不上时，等它有一阵不动。
+    static func restored(_ shoot: @MainActor () async -> CGImage?, scale: CGFloat, _ front: Runs) async {
+        let end = awakeTime() + 1
+        var last: Runs?
+        var same = 0
+        while awakeTime() < end, let bar = await shoot() {
+            let now = await inBackground { Runs(bar, scale: scale) }
+            if now.isStill(since: front) { return }
+            same = last.map(now.isStill) == true ? same + 1 : 0
+            last = now
+            if same >= 4 { return }
+            try? await Task.sleep(for: .milliseconds(30))
+        }
+    }
+
+    /// place 左右各带了四点空白，挨着的不算。others 以这块屏幕的左上角为原点
+    static func isCovered(_ place: ClosedRange<Double>, by others: [CGRect]) -> Bool {
+        others.contains {
+            abs($0.midY) < 40 && min($0.maxX, place.upperBound - 4) - max($0.minX, place.lowerBound + 4) > 2
+        }
+    }
+
+    /// 从整条菜单栏截图里剪下图标这一段
+    nonisolated static func crop(_ bar: CGImage, _ place: ClosedRange<Double>, scale: CGFloat) -> CGImage? {
+        let rect = CGRect(
+            x: (place.lowerBound * scale).rounded(),
+            y: 0,
+            width: ((place.upperBound - place.lowerBound) * scale).rounded(),
+            height: CGFloat(bar.height)
+        )
+        return bar.cropping(to: rect)
+    }
+
+    /// 在一张截图里找比 before 多出来的那一段；如果长得还是上一个图标的样子就不算
+    nonisolated static func findAdded(
+        _ bar: CGImage,
+        scale: CGFloat,
+        before: Runs,
+        icons: [ClosedRange<Double>],
+        prior: [Runs.Run]
+    ) -> Sighting? {
+        let now = Runs(bar, scale: scale)
+        guard let seen = Runs.added(before: before, after: now),
+              let run = now.run(in: seen),
+              !prior.contains(where: run.looksLike) else { return nil }
+        return Sighting(seen: seen, run: run, place: now.span(of: icons) ?? seen)
+    }
+
+    /// 画面上多出来的这一段，和 App 自己报的位置对不对得上；对不上的等画面站稳再靠重叠兜底
+    static func matchesReport(
+        seen: ClosedRange<Double>,
+        middle: Double,
+        reported: [ClosedRange<Double>],
+        isStill: Bool,
+        still: Bool,
+        canRead: Bool
+    ) -> Bool {
+        let near = reported + (reported.count > 1 ? [reported[0].lowerBound...reported[reported.count - 1].upperBound] : [])
+        if near.contains(where: { abs(($0.lowerBound + $0.upperBound) / 2 - middle) < 6 }) { return true }
+        guard isStill else { return false }
+        return reported.isEmpty ? (still || !canRead) : reported.contains { $0.overlaps(seen) }
+    }
+
+    /// 拿这次拍到的和上一次比：位置没动、这一格的笔画也几乎没变才算站稳
+    nonisolated static func checkSteady(
+        _ bar: CGImage,
+        scale: CGFloat,
+        before: Runs,
+        icons: [ClosedRange<Double>],
+        lastBar: Runs?,
+        sameIcons: Bool
+    ) -> SteadyCheck {
+        let now = Runs(bar, scale: scale)
+        guard let lastBar, sameIcons, now.isStill(since: lastBar) else {
+            return SteadyCheck(now: now, isSteady: false, place: nil, run: nil)
+        }
+        let place = now.span(of: icons) ?? (icons.isEmpty ? Runs.added(before: before, after: now) : nil)
+        let run = place.flatMap { now.run(in: $0) }
+        let lastRun = place.flatMap { lastBar.run(in: $0) }
+        let sameLook = run.flatMap { nowRun in lastRun.map { nowRun.difference($0) < 0.03 } } ?? false
+        return SteadyCheck(now: now, isSteady: sameLook, place: place, run: run)
+    }
+}
