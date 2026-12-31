@@ -7,9 +7,9 @@ enum SystemBar {
     /// 一个窗口是谁的、叫什么、在哪。以主屏左上角为原点，下同
     struct Tag: Sendable { let owner: String, name: String, layer: Int, onScreen: Bool, frame: CGRect; var alpha = 1.0 }
 
-    /// 屏幕上现在的窗口，只问系统一次：bars 给幕布看谁投了阴影，tags 用来找菜单栏
-    static func windows() -> (bars: [BarWindow], tags: [Tag]) {
-        let raw = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    /// 屏幕上现在的窗口，只问系统一次：bars 给幕布看谁投了阴影，tags 用来找菜单栏。all：连看不见的也要
+    static func windows(all: Bool = false) -> (bars: [BarWindow], tags: [Tag]) {
+        let raw = CGWindowListCopyWindowInfo(all ? .optionAll : .optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
         var bars: [BarWindow] = [], tags: [Tag] = []
         bars.reserveCapacity(raw.count)
         tags.reserveCapacity(raw.count)
@@ -47,6 +47,11 @@ enum SystemBar {
                 && w.frame.width > 100 && w.frame.height > 10 && (display.minX...display.maxX).contains(w.frame.midX)
                 && w.frame.maxY > display.minY + 1 && w.frame.minY < display.minY + 40
         }.map { min(0, $0.frame.minY - display.minY) }
+    }
+    /// 菜单栏那个窗口有多高，收着的也算
+    static func height(in windows: [Tag], on display: CGRect) -> CGFloat? {
+        windows.filter { $0.owner == "Window Server" && $0.name == "Menubar" && $0.layer >= 24 && $0.frame.width > 100 && (display.minX...display.maxX).contains($0.frame.midX) }
+            .map(\.frame.height).max()
     }
     /// 系统设置里让菜单栏平时也自动隐藏
     static var hidesOnDesktop: Bool { CFPreferencesGetAppBooleanValue("_HIHideMenuBar" as CFString, kCFPreferencesAnyApplication, nil) }

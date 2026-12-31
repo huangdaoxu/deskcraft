@@ -115,6 +115,7 @@ extension StageTests {
         check("菜单栏完全露着：偏移为 0", SystemBar.offset(in: [backdrop, barShown], on: main) == 0)
         check("菜单栏正在往上滑（y=-12）：报偏移 -12", SystemBar.offset(in: [backdrop, barSliding], on: main) == -12)
         check("菜单栏收起（on=false 或 y=-62）：报 nil", SystemBar.offset(in: [backdrop, barOff], on: main) == nil && SystemBar.offset(in: [backdrop, barWayUp], on: main) == nil)
+        check("菜单栏多高：收着的也问得到，别的屏幕的不算", SystemBar.height(in: [backdrop, barOff], on: main) == 30 && SystemBar.height(in: [sideBar], on: main) == nil)
         check("副屏菜单栏不干扰主屏判断", SystemBar.offset(in: [backdrop, sideBar], on: main) == nil && SystemBar.offset(in: [backdrop, sideBar], on: side) == 0)
 
         // 菜单栏是不是自己收走了

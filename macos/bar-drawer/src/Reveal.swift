@@ -7,7 +7,18 @@ extension NSScreen {
     static var underMouse: NSScreen? { screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? main }
     var hasNotch: Bool { auxiliaryTopRightArea != nil }
     var displayID: CGDirectDisplayID { deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? CGMainDisplayID() }
-    var menuBarHeight: CGFloat { max(frame.maxY - visibleFrame.maxY, NSStatusBar.system.thickness) }
+    /// 菜单栏多高。设了自动隐藏时，系统说它不占地方，就去问它那个窗口有多高，刘海高度兜底，下边那条线再加一点
+    var menuBarHeight: CGFloat {
+        let taken = frame.maxY - visibleFrame.maxY
+        if taken > 0 { return max(taken, NSStatusBar.system.thickness) }
+        let key = "\(displayID)/\(frame.size)" // 换了分辨率，高度也会变
+        if let known = Self.barHeights[key] { return known }
+        let window = SystemBar.height(in: SystemBar.windows(all: true).tags, on: CGDisplayBounds(displayID))
+        let height = max(window ?? 0, safeAreaInsets.top, NSStatusBar.system.thickness) + 1
+        if window != nil { Self.barHeights[key] = height }
+        return height
+    }
+    private static var barHeights: [String: CGFloat] = [:]
 }
 
 extension FoldEngine {
