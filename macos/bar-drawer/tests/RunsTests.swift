@@ -10,11 +10,11 @@ import AppKit
     static func width(_ i: Icon) -> Double { switch i { case .plain(let w, _), .text(let w, _): w; case .chevron: 12.5 } }
     /// 从右往左排，每个之间隔 20 点；左边画几个 App 菜单
     /// over：在这个位置再叠一个系统的提示标志，49 点宽
-    static func bar(_ icons: [Icon], ink: NSColor = .black, nudge: Double = 0, over: Double? = nil) -> CGImage {
+    static func bar(_ icons: [Icon], ink: NSColor = .black, nudge: Double = 0, over: Double? = nil, menus: [Double] = [20, 54, 125, 170]) -> CGImage {
         let w = 1512, h = 33, rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w * 2, pixelsHigh: h * 2, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
         rep.size = NSSize(width: w, height: h)
         NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        ink.set(); for x in [20, 54, 125, 170] { NSRect(x: x, y: 10, width: 24, height: 13).fill() }
+        ink.set(); for x in menus { NSRect(x: x, y: 10, width: 24, height: 13).fill() }
         var x = 1490.0
         for (n, icon) in icons.reversed().enumerated() {
             let wide = width(icon); x -= wide
@@ -53,6 +53,13 @@ import AppKit
         let a = Icon.plain(17, 0b101010101), b = Icon.plain(16, 0b110011010), c = Icon.plain(20, 0b011101001), wifi = Icon.plain(17, 0b111010010), center = Icon.plain(14, 0b101101101), clock = Icon.text(108, 1)
         let meter = Icon.text(198, 2), pill = Icon.plain(49, 0b111111111)
         let base = [pill, a, b, c, wifi, center, clock]
+        // 全屏里有的 App 没有菜单，左边整个是空的；或者菜单很长，和图标几乎连着，最大的空隙反而在图标中间
+        let bare = Runs(bar([a, b, c, wifi, center, clock], menus: []), scale: 2)
+        check("左边没有菜单：右边的图标一个都不漏，整段都盖得住", bare.iconsStart == 0 && bare.icons.count >= 6 && bare.changing(notch: nil).lowerBound == 0 && bare.room(notch: nil) > 800)
+        var tight = Runs(bar([a, b, c, wifi, center, clock], menus: Array(stride(from: 20.0, to: 1180, by: 36))), scale: 2)
+        let mine = tight.list.lastIndex { $0.start < 1490 - 108 - 20 - 14 - 20 - 17 - 20 - 20 }!
+        tight.handle = tight.list[mine].start + 3
+        check("最大的空隙在折栏图标右边：不算数，折栏自己一定在图标那一半", tight.iconsStart <= mine)
         let taken: [Double] = [108, 20, 14, 20, 17, 20], slot = 1490 - taken.reduce(0, +) // wifi 左边那个图标的右边界
         check("没有变化", added(base, base) == nil && added(base, base, nudge: 3) == nil)
         check("多出一个窄的，左边的整体往左挪", fits(added(base, [pill, a, b, c, .plain(18, 0b100111100), wifi, center, clock]), 18, right: slot))

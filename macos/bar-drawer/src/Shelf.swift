@@ -159,10 +159,15 @@ import SwiftUI
     private static func clickedAbove(_ engine: FoldEngine, _ point: NSPoint, right: Bool) {
         let there = point.flipped, onHandle = (panel?.anchor ?? anchor())?.contains(point) == true
         func again() { if BarReader.allowed { Task { Trace.add("替用户点菜单栏 \(await inBackground { IconPresser.clickBar(at: there, right: right) })") } } }
-        if panel != nil { return close(then: onHandle ? {} : again) }
+        if panel != nil {
+            close(then: onHandle ? {} : again)
+            // 用户等着点别的图标：到了平时该揭的时候就揭，不为了遮住一闪让他多等
+            if !onHandle { Task { try? await Task.sleep(for: .seconds(0.3)); await Backstage.settled(atOnce: true) } }
+            return
+        }
         // 刚关掉、画面还没揭开，又点了折栏：马上打开，不等揭开
         if onHandle, !right { return open(engine, all: NSEvent.modifierFlags.contains(.option)) }
-        Task { await Backstage.settled(); again() }
+        Task { await Backstage.settled(atOnce: true); again() }
     }
 
     @discardableResult private static func show(_ new: ShelfPanel, at x: CGFloat? = nil) -> Int {
@@ -273,7 +278,8 @@ struct ShelfView: View {
         .onAppear { model.choose = pick }
         // 数字一变宽度就跳，只让格子变宽、不变窄
         .onReceive(book.$widths) { known in
-            for (id, w) in known where w > (model.widths[id] ?? 0) + 0.5 { model.widths[id] = w }
+            // 数字多一位，宽个几点：格子两边本来就有留白，画得下。整条跟着变宽，看起来就是抖了一下
+            for (id, w) in known where w > (model.widths[id] ?? 0) + 6 { model.widths[id] = w }
         }
     }
 

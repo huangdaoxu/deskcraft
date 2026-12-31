@@ -5,7 +5,7 @@ import AppKit
 
 enum SystemBar {
     /// 一个窗口是谁的、叫什么、在哪。以主屏左上角为原点，下同
-    struct Tag: Sendable { let owner: String, name: String, layer: Int, onScreen: Bool, frame: CGRect }
+    struct Tag: Sendable { let owner: String, name: String, layer: Int, onScreen: Bool, frame: CGRect; var alpha = 1.0 }
 
     /// 屏幕上现在的窗口，只问系统一次：bars 给幕布看谁投了阴影，tags 用来找菜单栏
     static func windows() -> (bars: [BarWindow], tags: [Tag]) {
@@ -17,16 +17,17 @@ enum SystemBar {
             guard let b = w[kCGWindowBounds as String] as? [String: Any] else { continue }
             let x = b["X"] as? Double ?? 0, y = b["Y"] as? Double ?? 0
             let width = b["Width"] as? Double ?? 0, height = b["Height"] as? Double ?? 0
-            let layer = w[kCGWindowLayer as String] as? Int ?? 0
+            let layer = w[kCGWindowLayer as String] as? Int ?? 0, alpha = w[kCGWindowAlpha as String] as? Double ?? 1
             if let id = w[kCGWindowNumber as String] as? Int, let pid = w[kCGWindowOwnerPID as String] as? pid_t {
-                bars.append(BarWindow(id: id, pid: pid, layer: layer, alpha: w[kCGWindowAlpha as String] as? Double ?? 1, width: width, height: height, x: x, y: y))
+                bars.append(BarWindow(id: id, pid: pid, layer: layer, alpha: alpha, width: width, height: height, x: x, y: y))
             }
             tags.append(Tag(
                 owner: w[kCGWindowOwnerName as String] as? String ?? "",
                 name: w[kCGWindowName as String] as? String ?? "",
                 layer: layer,
                 onScreen: w[kCGWindowIsOnscreen as String] as? Bool ?? true,
-                frame: CGRect(x: x, y: y, width: width, height: height)
+                frame: CGRect(x: x, y: y, width: width, height: height),
+                alpha: alpha
             ))
         }
         return (bars, tags)
@@ -42,7 +43,7 @@ enum SystemBar {
     /// 菜单栏离它原来的位置多远：0 是好好露着，负数是正往上滑，nil 是看不见了
     static func offset(in windows: [Tag], on display: CGRect) -> CGFloat? {
         windows.first { w in
-            w.onScreen && w.owner == "Window Server" && w.name == "Menubar" && w.layer >= 24
+            w.onScreen && w.alpha > 0.05 && w.owner == "Window Server" && w.name == "Menubar" && w.layer >= 24
                 && w.frame.width > 100 && w.frame.height > 10 && (display.minX...display.maxX).contains(w.frame.midX)
                 && w.frame.maxY > display.minY + 1 && w.frame.minY < display.minY + 40
         }.map { min(0, $0.frame.minY - display.minY) }

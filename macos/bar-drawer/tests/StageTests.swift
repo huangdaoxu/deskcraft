@@ -358,9 +358,10 @@ import Combine
         }
 
         // 全屏：幕布拉好以后，鼠标一离开，菜单栏就自己收走了。这时点那一条里的图标，照样要能打开
-        do {
-            let (bar, e) = setup("away", fold: [chat, mail, stats], canPress: true)
+        for isBlank in [false, true] { // 收走以后，可能拍不到，也可能拍到一张空的
+            let (bar, e) = setup("away-\(isBlank)", fold: [chat, mail, stats], canPress: true)
             var isAway = false, stepped = false, dropped = 0
+            let empty = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 3024, pixelsHigh: 66, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!.cgImage!
             func liveBar() -> CGImage {
                 draw((stepped ? [] : [handleSpec]) + (bar.hidden.contains(vpn) ? [] : [keptSpec]) + [chat, mail, stats].filter { !bar.hidden.contains($0) }.map { specs[$0]! })
             }
@@ -368,7 +369,7 @@ import Combine
             func spot(_ id: String) -> CGRect { CGRect(x: 1292 - specs[id]!.width, y: 0, width: specs[id]!.width, height: 33) }
             let names: [pid_t: String] = [101: chat, 102: mail, 104: stats]
             let rig = StageRig(scale: 2, displayID: 31, notch: nil, corner: .zero, barHeight: 33,
-                               bar: { isAway ? nil : liveBar() },
+                               bar: { isAway ? isBlank ? empty : nil : liveBar() },
                                icons: { pids in pids.compactMap { names[$0] }.map { .init(item: AXItem(element: AXUIElementCreateSystemWide()), frame: spot($0)) } },
                                systemIcons: { [] }, isAway: { isAway }, dropCurtains: { dropped += 1 }, stepAside: { stepped = $0 }, changed: {}, pace: 0.2)
             let book = LookBook(), stage = Backstage.start(e, rig: rig, book: book, front: Runs(liveBar(), scale: 2), old: .folded)
@@ -423,6 +424,30 @@ import Combine
             Shelf.darkInk = { nil }
         }
 
+        // 幕布没盖住：头一个图标刚冒出来就发现，马上停手；换桌面以前不再试。盖住了的话照常往下拍
+        for isCovered in [false, true] {
+            let (bar, e) = setup("leak-\(isCovered)", fold: [chat, mail], canPress: false)
+            var dropped = 0, exposed: Set<String> = []
+            func liveBar() -> CGImage {
+                for id in [chat, mail] where !bar.hidden.contains(id) { exposed.insert(id) }
+                return draw([handleSpec, keptSpec].filter { $0.seed != keptSpec.seed || !bar.hidden.contains(stats) } + [chat, mail].filter { !bar.hidden.contains($0) }.map { specs[$0]! })
+            }
+            let before = liveBar()
+            let rig = StageRig(scale: 2, displayID: isCovered ? 51 : 52, notch: nil, corner: .zero, barHeight: 33, bar: { liveBar() }, view: { isCovered ? before : liveBar() },
+                               icons: { _ in [] }, systemIcons: { [] }, dropCurtains: { dropped += 1 }, stepAside: { _ in }, changed: {}, pace: 0.2)
+            let lookout = Lookout(rig); await lookout.remember()
+            let stage = Backstage.start(e, rig: rig, book: LookBook(), lookout: lookout, front: Runs(before, scale: 2), old: .folded)
+            await stage.run([chat, mail])
+            if isCovered {
+                check("眼前没变，说明盖住了：接着拍完", exposed == [chat, mail] && !stage.isBlind && !Lookout.isLeaky(51)); stage.close(); _ = await soon { dropped == 1 }
+            } else {
+                check("眼前跟着变了，说明没盖住：放出一个就停手，全放回去", exposed.count == 1 && stage.isBlind && stage.isClosed && dropped == 1 && e.mode == .folded)
+                let isLeaky = Lookout.isLeaky(52); Camera.invalidate()
+                check("换桌面以前不再试，换了再试", isLeaky && !Lookout.isLeaky(52))
+            }
+            e.stop()
+        }
+
         // 没有幕布时点了一个，还没弹出来就改了主意：谁放出来的谁收回去，别人放的不动
         do {
             let (bar, e) = setup("lend", fold: [chat, mail], canPress: true)
@@ -433,6 +458,23 @@ import Combine
             check("还没轮到的那个不去收别人放出来的", isOut && e.mode == .one(chat))
             _ = await opening.value; first.putBack()
             check("改了主意：放出来的那个收得回去", e.mode == .folded && bar.hidden == [chat, mail, own])
+            e.stop()
+        }
+
+        // 刚放出来就关掉：系统会先收掉、再完整地冒出来一下，所以幕布多盖一会儿。用户这时点了菜单栏上别的，就马上揭开
+        for impatient in [false, true] {
+            let (bar, e) = setup("young-\(impatient)", fold: [chat])
+            var dropped = 0
+            func liveBar() -> CGImage { draw([handleSpec] + (bar.hidden.contains(stats) ? [] : [keptSpec]) + (bar.hidden.contains(chat) ? [] : [specs[chat]!])) }
+            let rig = StageRig(scale: 2, displayID: 41, notch: nil, corner: .zero, barHeight: 33, bar: { liveBar() }, icons: { _ in [] }, systemIcons: { [] },
+                               dropCurtains: { dropped += 1 }, stepAside: { _ in }, changed: {}, pace: 0.5)
+            let stage = Backstage.start(e, rig: rig, book: LookBook(), front: Runs(liveBar(), scale: 2), old: .folded)
+            stage.play([chat]); let isOut = await soon { e.mode == .one(chat) }
+            stage.close(); let start = awakeTime()
+            if impatient { await Backstage.settled(atOnce: true); check("盖着时用户点了别的图标：马上揭开", isOut && dropped == 1 && awakeTime() - start < 0.1) } else {
+                try? await Task.sleep(for: .milliseconds(250)); let held = dropped == 0, isLifted = await soon { dropped == 1 }
+                check("刚放出来就关：幕布多盖一会儿，再揭开", isOut && held && isLifted && e.mode == .folded)
+            }
             e.stop()
         }
 

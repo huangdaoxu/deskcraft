@@ -20,8 +20,10 @@ import ScreenCaptureKit
     private static var agentPID: pid_t?
     private static var watching = false
 
+    /// 每清一次加一，用来看是不是还是同一个局面
+    private(set) static var generation = 0
     /// 屏幕、桌面空间或菜单栏进程变了，清掉留着的相机，下次重新找。
-    static func invalidate() { pool.removeAll() }
+    static func invalidate() { pool.removeAll(); generation += 1 }
 
     private static func watchChanges() {
         guard !watching else { return }

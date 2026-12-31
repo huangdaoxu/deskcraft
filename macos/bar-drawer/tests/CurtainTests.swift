@@ -121,6 +121,8 @@ extension StageTests {
         func away(_ windows: [SystemBar.Tag], _ hides: Bool = false) -> Bool { SystemBar.isAway(in: windows, on: main, hidesOnDesktop: hides) }
         check("全屏里菜单栏露着、正在滑：不算收走", !away([backdrop, barShown]) && !away([backdrop, barSliding]))
         check("全屏里菜单栏不见了：收走了", away([backdrop, barOff]) && away([backdrop]))
+        var barFaded = barShown; barFaded.alpha = 0
+        check("窗口还在，但已经全透明：也算收走了", away([backdrop, barFaded]))
         check("普通桌面上认不出菜单栏的窗口：当它还在", !away([]) && !away([barOff]))
         check("设了自动隐藏的桌面：不见了就是收走了", away([barOff], true) && !away([barShown], true))
 

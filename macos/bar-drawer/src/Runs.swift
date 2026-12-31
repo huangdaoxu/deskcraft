@@ -68,10 +68,15 @@ struct Runs: Sendable {
     var whole: Run? { list.isEmpty ? nil : joined(0, list.count - 1) }
     var width: Double { Double(wide) / scale }
 
+    /// 折栏自己的图标的横坐标，知道的话就填上。它一定在右半边，拿来防止分错
+    var handle: Double?
     /// 菜单栏右半边从哪里开始：最大的那段空白之后（刘海也在空白里）。左边是当前 App 的菜单。
+    /// 屏幕左边到第一段内容也算一段空白：有的 App 没有菜单，全屏时左边整个是空的
     var iconsStart: Int {
-        guard list.count > 1 else { return 0 }
-        return (1..<list.count).max { list[$0].start - list[$0 - 1].end < list[$1].start - list[$1 - 1].end } ?? 0
+        guard !list.isEmpty else { return 0 }
+        func gap(_ i: Int) -> Double { list[i].start - (i > 0 ? list[i - 1].end : 0) }
+        let last = handle.flatMap { x in list.lastIndex { $0.start - 2 <= x } } ?? list.count - 1
+        return (0...last).max { gap($0) < gap($1) } ?? 0
     }
     var icons: [Run] { Array(list[iconsStart...]) }
     /// 最右边的日期和时钟占了几段：彼此挨得近，和左边的图标隔得远
