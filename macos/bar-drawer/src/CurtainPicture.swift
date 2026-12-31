@@ -40,8 +40,8 @@ extension Curtain {
         }
         return opaque * 10 >= h * 9
     }
-    /// 这几段（点）里，前后两张整屏截图是不是明显变了：图标出现、消失都是黑白分明的变化，桌面、阴影的细小变化不算
-    nonisolated static func changed(from a: CGImage, to b: CGImage, at places: [ClosedRange<Double>], scale: CGFloat, height: CGFloat) -> Bool {
+    /// 这一段（点）里，两张图是不是明显不一样：多了、少了一个图标都是黑白分明的差别，桌面、阴影的细小差别不算
+    nonisolated static func changed(from a: CGImage, to b: CGImage, at place: ClosedRange<Double>, scale: CGFloat, height: CGFloat) -> Bool {
         let w = min(a.width, b.width), h = min(a.height, b.height, Int(height * scale)), space = CGColorSpaceCreateDeviceRGB()
         guard w > 0, h > 0 else { return false }
         func read(_ image: CGImage) -> [UInt8]? {
@@ -52,16 +52,14 @@ extension Curtain {
             return px
         }
         guard let pa = read(a), let pb = read(b) else { return false }
-        return places.contains { place in
-            let x0 = max(0, Int(place.lowerBound * scale)), x1 = min(w, Int(place.upperBound * scale))
-            guard x1 > x0 else { return false }
-            var far = 0
-            for y in 0..<h { for x in x0..<x1 {
-                let i = (y * w + x) * 4
-                if (0..<4).contains(where: { abs(Int(pa[i + $0]) - Int(pb[i + $0])) > 60 }) { far += 1 }
-            } }
-            return far * 50 > (x1 - x0) * h
-        }
+        let x0 = max(0, Int(place.lowerBound * scale)), x1 = min(w, Int(place.upperBound * scale))
+        guard x1 > x0 else { return false }
+        var far = 0
+        for y in 0..<h { for x in x0..<x1 {
+            let i = (y * w + x) * 4
+            if (0..<4).contains(where: { abs(Int(pa[i + $0]) - Int(pb[i + $0])) > 60 }) { far += 1 }
+        } }
+        return far * 50 > (x1 - x0) * h
     }
     /// 合成图和眼前整屏截图有没有肉眼看得出的差别（忽略折栏图标那一格）。
     /// 依据：无接缝实测平均差 0.06、最大差 1；8 位 sRGB 直边接缝人眼可辨约 2–4，抗锯齿偶发单点可差 4–6，

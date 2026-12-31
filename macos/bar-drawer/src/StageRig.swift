@@ -11,6 +11,8 @@ import AppKit
     var bar: @MainActor () async -> CGImage?
     /// 眼前的菜单栏，连盖着的幕布一起。左上角对齐，下面多一截没关系
     var view: @MainActor () async -> CGImage? = { nil }
+    /// 幕布上画的是什么，盖着哪一块（像素）
+    var covering: @MainActor () -> (image: CGImage, area: CGRect)? = { nil }
     var patch: @MainActor (CGRect) async -> CGImage? = { _ in nil }
     var window: @MainActor (Int) async -> CGImage? = { _ in nil }
     var icons: @MainActor ([pid_t]) async -> [IconPresser.Icon] = { pids in
@@ -78,6 +80,7 @@ import AppKit
             barHeight: screen.menuBarHeight,
             bar: { await camera.bar() },
             view: { await camera.view() },
+            covering: { active[0].picture },
             patch: { await camera.patch($0) },
             window: { await camera.window($0) },
             isAway: { await inBackground { SystemBar.isAway(on: bounds) } },
@@ -100,6 +103,20 @@ import AppKit
         return !Backstage.isCovered(place, by: others.map { $0.offsetBy(dx: -corner.x, dy: -corner.y) })
     }
 
+    /// 菜单栏上这几段刚变过。眼前看到的和幕布上画的不一样，就是没盖住。
+    /// 各种菜单栏长什么样没法全料到，所以每次都亲眼核对一遍，不靠推断
+    func isLeaking(_ places: [ClosedRange<Double>]) async -> Bool {
+        guard !places.isEmpty, let (image, area) = covering(), let now = await view() else { return false }
+        let scale = scale, height = barHeight
+        return await inBackground {
+            guard let live = now.cropping(to: area) else { return false }
+            return places.contains { place in
+                let left = place.lowerBound - area.minX / scale, right = place.upperBound - area.minX / scale
+                return left < -4 || right > area.width / scale + 4 || Curtain.changed(from: image, to: live, at: max(left, 0)...max(right, 0), scale: scale, height: height)
+            }
+        }
+    }
+
     /// 把屏幕上这一块现在的样子盖在上面，底下怎么弹都看不见。area 以主屏左上角为原点
     func cover(_ area: CGRect) async -> Cover? {
         let local = area.offsetBy(dx: -corner.x, dy: -corner.y)
@@ -115,28 +132,13 @@ import AppKit
     }
 }
 
-/// 盯着眼前的菜单栏，看幕布到底盖没盖住。各种菜单栏长什么样没法全料到，所以每次都亲眼核对一遍，不靠推断。
-@MainActor final class Lookout {
-    private let rig: StageRig
-    private var seen: CGImage?
+extension Backstage {
     /// 哪块屏幕上刚发现盖不住。换桌面、换屏幕以前不再试
     private static var leaky: [CGDirectDisplayID: Int] = [:]
     static func isLeaky(_ id: CGDirectDisplayID) -> Bool { leaky[id] == Camera.generation }
+    /// 要在 Camera 忘掉旧相机以后调用
+    static func blame(_ id: CGDirectDisplayID) { leaky[id] = Camera.generation }
 
-    init(_ rig: StageRig) { self.rig = rig }
-    /// 幕布刚拉上、什么都还没动的时候记一张
-    func remember() async { seen = await rig.view() }
-    /// 菜单栏上这几段应该刚变过。眼前也跟着变了，就是没盖住
-    func isLeaking(_ places: [ClosedRange<Double>]) async -> Bool {
-        guard let seen, !places.isEmpty, let now = await rig.view() else { return false }
-        let scale = rig.scale, height = rig.barHeight
-        return await inBackground { Curtain.changed(from: seen, to: now, at: places, scale: scale, height: height) }
-    }
-    /// 调用以前先让 Camera 忘掉旧相机
-    func blame() { Self.leaky[rig.displayID] = Camera.generation }
-}
-
-extension Backstage {
     /// 正在收、还没揭开的幕布，和怎么让它马上揭开
     private static var closing: [Int: () -> Void] = [:]
     private static var closings = 0
@@ -150,15 +152,11 @@ extension Backstage {
     static func open(_ engine: FoldEngine, on screen: NSScreen?, clicked: @escaping (NSPoint, Bool) -> Void) async -> Backstage? {
         let old = engine.mode
         await settled()
-        guard let screen, !Lookout.isLeaky(screen.displayID), let prepared = await StageRig.prepare(on: screen, clicked: clicked) else { return nil }
+        guard let screen, !isLeaky(screen.displayID), let prepared = await StageRig.prepare(on: screen, clicked: clicked) else { return nil }
         guard engine.mode == old, !engine.staged else { return nil }
         Shelf.sawInk(dark: prepared.dark)
         prepared.show()
-        let lookout = Lookout(prepared.rig)
-        await lookout.remember()
-        // 等的这一下可能已经关了又动过，那就白拉了
-        guard engine.mode == old, !engine.staged else { prepared.rig.dropCurtains(); return nil }
-        return start(engine, rig: prepared.rig, lookout: lookout, front: prepared.runs, old: old)
+        return start(engine, rig: prepared.rig, front: prepared.runs, old: old)
     }
 
     /// 拍到菜单栏上新多出来的一段，和要剪下来的范围

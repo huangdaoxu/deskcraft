@@ -6,7 +6,7 @@ import AppKit
 @MainActor final class Backstage {
     /// 放不下、要别人让位才露得出来的，连着是哪块屏幕。记到退出为止，下次直接让
     static var needsRoom: Set<String> = []
-    private let engine: FoldEngine, book: LookBook, lookout: Lookout
+    private let engine: FoldEngine, book: LookBook
     private var rig: StageRig
     /// 拉上幕布那一刻的菜单栏
     private let front: Runs
@@ -33,24 +33,22 @@ import AppKit
     private var cleanAt = 0.0
     /// 台上这个是什么时候放出来的
     private var shownAt = -1.0
-    /// 现在收掉台上这个，多久以后才真的看不见。正常淡出要 0.2 秒；还没站稳就收的，系统会先收掉、再完整地冒出来一下
-    private var fade: Double { (onStage != nil && awakeTime() - shownAt < Self.young ? 0.75 : 0.3) * rig.pace }
-    static let young = 0.6
+    /// 现在收掉台上这个，多久以后才真的看不见。淡出要 0.2 秒；而且系统放出一个图标，至少让它待满 0.75 秒，提前收也没用
+    private var fade: Double { max(0.3 * rig.pace, onStage == nil ? 0 : shownAt + 0.85 * rig.pace - awakeTime()) }
     /// 没露出来是卡在哪，记下来排查用
     private var why = ""
     /// 正在换的别换了
     func interrupt() { turn += 1 }
 
     /// 直接开场（测试用假的 StageRig 走这里）。
-    static func start(_ engine: FoldEngine, rig: StageRig, book: LookBook? = nil, lookout: Lookout? = nil, front: Runs, old: FoldEngine.Mode) -> Backstage {
+    static func start(_ engine: FoldEngine, rig: StageRig, book: LookBook? = nil, front: Runs, old: FoldEngine.Mode) -> Backstage {
         engine.staged = true
-        return Backstage(engine, rig, book ?? .shared, lookout ?? Lookout(rig), front, old)
+        return Backstage(engine, rig, book ?? .shared, front, old)
     }
-    private init(_ engine: FoldEngine, _ rig: StageRig, _ book: LookBook, _ lookout: Lookout, _ front: Runs, _ old: FoldEngine.Mode) {
+    private init(_ engine: FoldEngine, _ rig: StageRig, _ book: LookBook, _ front: Runs, _ old: FoldEngine.Mode) {
         self.engine = engine
         self.rig = rig
         self.book = book
-        self.lookout = lookout
         self.front = front
         before = front
         self.old = old
@@ -170,9 +168,9 @@ import AppKit
     }
     /// 这几段刚变过，眼前却也跟着变了：幕布没盖住
     private func leaks(_ places: [ClosedRange<Double>]) async -> Bool {
-        guard await lookout.isLeaking(places), !isClosed else { return false }
+        guard await rig.isLeaking(places), !isClosed else { return false }
         giveUp("幕布没盖住 \(places.map { "\(Int($0.lowerBound))–\(Int($0.upperBound))" }.joined(separator: " "))") // 日志
-        lookout.blame()
+        Self.blame(rig.displayID)
         return true
     }
 
@@ -262,7 +260,7 @@ import AppKit
         clearSlot()
         cleanAt = max(cleanAt, awakeTime() + fade)
         if isSolo { engine.solo(nil) } else { engine.back(to: old) }
-        return await Self.waitCleared(rig.bar, scale: rig.scale, base: before, pace: rig.pace, atLeast: fade * 0.8) { self.stillOn(nil, mine) }
+        return await Self.waitCleared(rig.bar, scale: rig.scale, base: before, pace: rig.pace, atLeast: fade - 0.07 * rig.pace) { self.stillOn(nil, mine) }
     }
     /// 常驻的和折栏自己都让位，拍一张空的，好认出后来多了谁。
     private func clear(_ mine: Int) async -> Bool {
@@ -276,7 +274,8 @@ import AppKit
               let (_, now) = await Self.still(rig.bar, scale: rig.scale, pace: rig.pace, while: { mine == turn }),
               stillOn(nil, mine) else { return false }
         if !now.isStill(since: front) { verified = true }
-        let gone = front.list.filter { old in !now.list.contains { abs($0.start - old.start) < 2 } }.map { $0.start...$0.end }
+        // 少了哪几段。折栏自己那一格是幕布单独画的，不比
+        let gone = front.list.filter { old in !now.list.contains { abs($0.start - old.start) < 2 } }.map { $0.start...$0.end }.filter { !(front.handle.map($0.contains) ?? false) }
         guard await !leaks(gone), stillOn(nil, mine) else { return false }
         before = now
         isEmpty = true
@@ -378,7 +377,7 @@ import AppKit
             return then()
         }
         let start = awakeTime(), changed = rig.changed
-        Self.whenRestored(rig, front, notBefore: switched ? start + fade : cleanAt) { note in
+        Self.whenRestored(rig, front, notBefore: max(cleanAt, switched ? start + fade : 0)) { note in
             drop()
             Trace.add("揭开幕布，\(note)，\(Trace.ms(start))") // 日志
             changed()

@@ -432,20 +432,27 @@ import Combine
                 for id in [chat, mail] where !bar.hidden.contains(id) { exposed.insert(id) }
                 return draw([handleSpec, keptSpec].filter { $0.seed != keptSpec.seed || !bar.hidden.contains(stats) } + [chat, mail].filter { !bar.hidden.contains($0) }.map { specs[$0]! })
             }
-            let before = liveBar()
-            let rig = StageRig(scale: 2, displayID: isCovered ? 51 : 52, notch: nil, corner: .zero, barHeight: 33, bar: { liveBar() }, view: { isCovered ? before : liveBar() },
+            let before = liveBar(), all = CGRect(x: 0, y: 0, width: before.width, height: before.height)
+            let rig = StageRig(scale: 2, displayID: isCovered ? 51 : 52, notch: nil, corner: .zero, barHeight: 33, bar: { liveBar() }, view: { isCovered ? before : liveBar() }, covering: { (before, all) },
                                icons: { _ in [] }, systemIcons: { [] }, dropCurtains: { dropped += 1 }, stepAside: { _ in }, changed: {}, pace: 0.2)
-            let lookout = Lookout(rig); await lookout.remember()
-            let stage = Backstage.start(e, rig: rig, book: LookBook(), lookout: lookout, front: Runs(before, scale: 2), old: .folded)
+            let stage = Backstage.start(e, rig: rig, book: LookBook(), front: Runs(before, scale: 2), old: .folded)
             await stage.run([chat, mail])
             if isCovered {
-                check("眼前没变，说明盖住了：接着拍完", exposed == [chat, mail] && !stage.isBlind && !Lookout.isLeaky(51)); stage.close(); _ = await soon { dropped == 1 }
+                check("眼前没变，说明盖住了：接着拍完", exposed == [chat, mail] && !stage.isBlind && !Backstage.isLeaky(51)); stage.close(); _ = await soon { dropped == 1 }
             } else {
                 check("眼前跟着变了，说明没盖住：放出一个就停手，全放回去", exposed.count == 1 && stage.isBlind && stage.isClosed && dropped == 1 && e.mode == .folded)
-                let isLeaky = Lookout.isLeaky(52); Camera.invalidate()
-                check("换桌面以前不再试，换了再试", isLeaky && !Lookout.isLeaky(52))
+                let isLeaky = Backstage.isLeaky(52); Camera.invalidate()
+                check("换桌面以前不再试，换了再试", isLeaky && !Backstage.isLeaky(52))
             }
             e.stop()
+        }
+
+        // 幕布只盖了一小条（分界分错时就是这样）：图标落在外面，就算没盖住
+        do {
+            let bar = draw([handleSpec, keptSpec]), narrow = CGRect(x: 1650, y: 0, width: 74, height: 66)
+            let rig = StageRig(scale: 2, displayID: 53, notch: nil, corner: .zero, barHeight: 33, bar: { bar }, view: { bar }, covering: { (bar.cropping(to: narrow)!, narrow) })
+            let outside = await rig.isLeaking([600...620]), inside = await rig.isLeaking([830...850]), none = await rig.isLeaking([])
+            check("图标落在幕布外面：没盖住；落在里面、画面一样：盖住了", outside && !inside && !none)
         }
 
         // 没有幕布时点了一个，还没弹出来就改了主意：谁放出来的谁收回去，别人放的不动

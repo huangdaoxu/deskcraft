@@ -11,7 +11,9 @@ import AppKit
     /// 菜单栏和它下面一截。窗口在这一段里，阴影才投得到菜单栏上
     private let band: CGRect, displayBounds: CGRect, restFrame: NSRect, hasScreenAbove: Bool
     private let clicked: (NSPoint, Bool) -> Void
-    private var handleView: NSImageView?, handleInk: NSColor?
+    private var handleView: NSImageView?, handleInk: NSColor?, shown: CGImage?
+    /// 画在上面的图（折栏自己那一格是空的），盖着哪一块（像素）
+    var picture: (image: CGImage, area: CGRect)? { shown.map { ($0, area) } }
     /// 画面不用再跟着背后的桌面变：底色不透明，背后的看不见；或者直接用了整屏截图
     private var isFixed: Bool, isHiddenForMenuBar = false
     private var monitor: Any?, keeper: Task<Void, Never>?, pending: Task<Void, Never>?, observers: [NSObjectProtocol] = []
@@ -81,7 +83,7 @@ import AppKit
         let fill = fill, icons = icons, area = area, handleArea = handleArea, seen = fill != nil && view.image == nil ? await camera.view() : nil
         guard let picked = await inBackground({ Self.pick(ground: ground, fill: fill, icons: icons, view: seen, area: area, handleLocal: handleArea) }) else { return false }
         if picked.usesView { isFixed = true; Trace.add("拼出来的画面和眼前的不一样，改用整屏截图") }
-        view.image = NSImage(cgImage: picked.image, size: window.frame.size); return true
+        shown = picked.image; view.image = NSImage(cgImage: picked.image, size: window.frame.size); return true
     }
     func show() {
         isHiddenForMenuBar = false

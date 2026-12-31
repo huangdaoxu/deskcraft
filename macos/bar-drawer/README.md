@@ -21,6 +21,7 @@ BarDrawer works differently. In System Settings → Menu Bar, macOS already has 
 - **Fold what you like.** Drag icons between three rows: Stay in Menu Bar, Fold into BarDrawer, Always Hidden.
 - **Folded icons still work.** They look the way they do in the menu bar, and live numbers keep updating. Left click, right click, menus and large panels all work, even for something as wide and busy as iStat Menus.
 - **No more notch trouble.** Icons that don't fit beside the notch are all reachable once they're folded.
+- **Works in full screen.** Move the pointer to the top of the screen and click BarDrawer. The row stays and keeps working after the menu bar has slid away.
 - **Everything comes back.** Quitting puts every icon back in the menu bar. If BarDrawer crashes or is force quit, a small helper process puts them back within a second. And you can always turn the switches on yourself in System Settings.
 - **Light and quiet.** The app is about 1.5 MB. It never goes online and collects nothing.
 - **English and Simplified Chinese.** It follows your system language: Simplified Chinese on Simplified Chinese systems, English everywhere else.
