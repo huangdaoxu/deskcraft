@@ -13,6 +13,8 @@ import UniformTypeIdentifiers
     @Published private(set) var darkInk = UserDefaults.standard.object(forKey: "darkInk") as? Bool ?? true
     /// 放出来也没多出东西的：在运行，但现在没有菜单栏图标。记下是什么时候看的
     @Published private(set) var blank: [String: Date] = [:]
+    /// 这种颜色的字还没拍过，先拿另一种反过色顶着的
+    private(set) var borrowed: Set<String> = []
     /// 每个样子的缩略图，用来在菜单栏的截图里认出它
     private(set) var faces: [String: Runs.Run] = [:]
     /// 上一次存下来的独立小图，用来在后台比新旧是不是几乎一样
@@ -27,7 +29,8 @@ import UniformTypeIdentifiers
     private var seen: [String: Double] = [:]
     private var home: URL?
     private let io = DispatchQueue(label: "bardrawer.lookbook", qos: .utility)
-    private var folder: URL? { home?.appendingPathComponent(darkInk ? "looks/dark" : "looks/light") }
+    private var folder: URL? { folder(dark: darkInk) }
+    private func folder(dark: Bool) -> URL? { home?.appendingPathComponent(dark ? "looks/dark" : "looks/light") }
     private var blankFile: URL? { home?.appendingPathComponent("looks/none.json") }
     private var widthsFile: URL? { home?.appendingPathComponent("looks/widths.json") }
 
@@ -63,12 +66,7 @@ import UniformTypeIdentifiers
         raw = [:]
         seen = [:]
         seq = [:]
-        let files = folder.flatMap { try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil) } ?? []
-        for file in files where file.pathExtension == "png" {
-            guard let image = NSImage(contentsOf: file),
-                  image.size.width > 0,
-                  let picture = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { continue }
-            let id = file.deletingPathExtension().lastPathComponent
+        for (id, image, picture) in Self.pictures(in: folder) {
             found[id] = image
             raw[id] = picture
             faces[id] = Runs(picture, scale: CGFloat(picture.width) / image.size.width).whole
@@ -79,8 +77,37 @@ import UniformTypeIdentifiers
                 dirty = true
             }
         }
+        borrowed = []
+        for (id, image, picture) in Self.pictures(in: folder(dark: !darkInk)) where found[id] == nil {
+            guard let flipped = Self.flipped(picture) else { continue }
+            found[id] = NSImage(cgImage: flipped, size: image.size)
+            borrowed.insert(id)
+        }
         looks = found
         if dirty { saveWidths() }
+    }
+    private static func pictures(in folder: URL?) -> [(id: String, image: NSImage, picture: CGImage)] {
+        let files = folder.flatMap { try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil) } ?? []
+        return files.filter { $0.pathExtension == "png" }.compactMap { file in
+            guard let image = NSImage(contentsOf: file), image.size.width > 0,
+                  let picture = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+            return (file.deletingPathExtension().lastPathComponent, image, picture)
+        }
+    }
+    /// 黑白的笔画黑变白、白变黑，彩色的不动。菜单栏从浅变深时，系统对图标做的就是这个，所以和真拍的几乎一样
+    nonisolated static func flipped(_ image: CGImage) -> CGImage? {
+        let w = image.width, h = image.height
+        guard w > 0, h > 0,
+              let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue),
+              let data = ctx.data else { return nil }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        let p = data.bindMemory(to: UInt8.self, capacity: w * h * 4)
+        for i in stride(from: 0, to: w * h * 4, by: 4) {
+            let a = p[i + 3], high = max(p[i], p[i + 1], p[i + 2]), low = min(p[i], p[i + 1], p[i + 2])
+            guard a > 0, high <= a, Int(high - low) * 10 <= Int(a) else { continue }
+            for k in 0..<3 { p[i + k] = a - p[i + k] }
+        }
+        return ctx.makeImage()
     }
 
     /// 那一条打开了，开始记这次每个图标见过的最大宽度
@@ -128,6 +155,7 @@ import UniformTypeIdentifiers
         }
         let token = (seq[id] ?? 0) + 1
         seq[id] = token
+        borrowed.remove(id)
         let first = looks[id] == nil
         if first { looks[id] = NSImage(cgImage: picture, size: size) }
         let oldRaw = first ? nil : raw[id]
@@ -183,9 +211,9 @@ import UniformTypeIdentifiers
             faces[id] = nil
             raw[id] = nil
             seq[id] = (seq[id] ?? 0) + 1
-            if let url = folder?.appendingPathComponent(id + ".png") {
-                io.async { try? FileManager.default.removeItem(at: url) }
-            }
+            borrowed.remove(id)
+            let files = [true, false].compactMap { folder(dark: $0)?.appendingPathComponent(id + ".png") }
+            io.async { for file in files { try? FileManager.default.removeItem(at: file) } }
         }
         if looks[id] == nil {
             blank[id] = Date()

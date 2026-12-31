@@ -76,14 +76,15 @@ enum IconPresser {
         pids.flatMap(BarReader.elements).compactMap { e in BarReader.frame(e).flatMap { $0.width > 0 && onSomeMenuBar($0) ? Icon(item: AXItem(element: e), frame: $0) : nil } }.sorted { $0.frame.minX < $1.frame.minX }
     }
     /// 等它真的露出来、不动了，最多等 seconds 秒，返回从左到右的图标。菜单栏上不能盖着东西。
-    static func find(_ pids: [pid_t], within seconds: Double) -> [Icon]? {
-        let end = awakeTime() + seconds
+    /// unseen：菜单栏自己收着（全屏），看不出露没露，等一小会儿、它报的位置不变就算
+    static func find(_ pids: [pid_t], within seconds: Double, unseen: Bool = false) -> [Icon]? {
+        let start = awakeTime()
         var last: [Icon] = []
         repeat {
             let now = icons(pids)
-            if !now.isEmpty, now.map(\.frame) == last.map(\.frame), now.allSatisfy({ isShowing($0, pids) }) { return now }
+            if !now.isEmpty, now == last, unseen ? awakeTime() - start > 0.2 : now.allSatisfy({ isShowing($0, pids) }) { return now }
             last = now; usleep(40_000)
-        } while awakeTime() < end
+        } while awakeTime() - start < seconds
         return nil
     }
     private static func isShowing(_ icon: Icon, _ pids: [pid_t]) -> Bool { owner(of: CGPoint(x: icon.frame.midX, y: icon.frame.midY)).map(pids.contains) ?? false }

@@ -1,4 +1,4 @@
-// 后台拍菜单栏、认图标和搭真机幕布的纯手段：不带后台状态，测试时可以把 StageRig 换成假的。
+// 后台拍菜单栏、认图标、搭和揭真机幕布的手段：不带后台状态，测试时可以把 StageRig 换成假的。
 import AppKit
 
 /// 后台拍菜单栏和盖幕布的手段。真机上接 Camera 和 Curtain，测试时换成假的。
@@ -17,6 +17,8 @@ import AppKit
     var systemIcons: @MainActor () async -> [CGRect] = {
         BarReader.allowed ? await inBackground { BarReader.system() } : []
     }
+    /// 菜单栏自己收走了没有（全屏时鼠标一离开就收）
+    var isAway: @MainActor () async -> Bool = { false }
     var letThrough: @MainActor (Bool) -> Void = { _ in }
     var dropCurtains: @MainActor () -> Void = {}
     var stepAside: @MainActor (Bool) -> Void = { Shelf.stepAside($0) }
@@ -62,16 +64,17 @@ import AppKit
         }
         let scale = camera.scale
         let dark = await inBackground { Runs.isDark(bar, clock, scale: scale) }
-        let active = curtains
+        let active = curtains, bounds = CGDisplayBounds(screen.displayID)
         let rig = StageRig(
             scale: camera.scale,
             displayID: screen.displayID,
             notch: screen.auxiliaryTopRightArea.map { $0.minX - screen.frame.minX },
-            corner: CGDisplayBounds(screen.displayID).origin,
+            corner: bounds.origin,
             barHeight: screen.menuBarHeight,
             bar: { await camera.bar() },
             patch: { await camera.patch($0) },
             window: { await camera.window($0) },
+            isAway: { await inBackground { Curtain.isBarAway(on: bounds) } },
             letThrough: { on in active.forEach { $0.letsThrough = on } },
             dropCurtains: { active.forEach { $0.drop() } }
         )
@@ -107,6 +110,17 @@ import AppKit
 }
 
 extension Backstage {
+    /// 拉上幕布。没有权限、截不到，或者期间收放过，就返回 nil。clicked：点在盖着的画面上的哪里，是不是右键。
+    static func open(_ engine: FoldEngine, on screen: NSScreen?, clicked: @escaping (NSPoint, Bool) -> Void) async -> Backstage? {
+        let old = engine.mode
+        await settled()
+        guard let screen, let prepared = await StageRig.prepare(on: screen, clicked: clicked) else { return nil }
+        guard engine.mode == old, !engine.staged else { return nil }
+        LookBook.shared.ink(dark: prepared.dark)
+        prepared.show()
+        return start(engine, rig: prepared.rig, front: prepared.runs, old: old)
+    }
+
     /// 拍到菜单栏上新多出来的一段，和要剪下来的范围
     struct Sighting: Sendable {
         let seen: ClosedRange<Double>
@@ -199,6 +213,26 @@ extension Backstage {
             last = now
             if same >= 4 { return }
             try? await Task.sleep(for: .milliseconds(30))
+        }
+    }
+
+    /// 等菜单栏恢复原样再揭开幕布，不早于 soonest，也不会晚过两秒。只揭一次
+    static func whenRestored(_ rig: StageRig, _ front: Runs, notBefore soonest: Double, lift: @escaping (String) -> Void) {
+        var isLifted = false
+        func once(_ note: String) {
+            if !isLifted { lift(note) }
+            isLifted = true
+        }
+        Task {
+            await restored(rig.bar, scale: rig.scale, front)
+            // 刚拨完开关时，截图里它会先没了，几十毫秒后又冒出来慢慢淡，所以头一张拍到「没了」不作数。它淡完要 0.2 秒，揭早了就看得见它在闪
+            try? await Task.sleep(for: .seconds(max(0, soonest - awakeTime())))
+            once("菜单栏恢复了") // 日志
+        }
+        // 屏幕睡了之类，截图可能一直没有回音。幕布不能留在那里，到点一定撤
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            once("没等到恢复") // 日志
         }
     }
 

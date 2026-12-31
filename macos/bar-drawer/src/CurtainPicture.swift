@@ -188,6 +188,13 @@ extension Curtain {
         }
         return match.map { min(0, $0.frame.minY - display.minY) }
     }
+    /// 系统设置里让菜单栏平时也自动隐藏
+    nonisolated static var hidesOnDesktop: Bool { CFPreferencesGetAppBooleanValue("_HIHideMenuBar" as CFString, kCFPreferencesAnyApplication, nil) }
+    /// 菜单栏自己收走了：全屏时鼠标一离开顶边就这样。要全屏或者设了自动隐藏，而且屏幕上没有它的窗口
+    nonisolated static func isBarAway(in windows: [WindowTag], on display: CGRect, hidesOnDesktop: Bool = hidesOnDesktop) -> Bool {
+        (hidesOnDesktop || isFullScreen(in: windows, on: display)) && menuBarOffset(in: windows, on: display, barHeight: 40) == nil
+    }
+    nonisolated static func isBarAway(on display: CGRect) -> Bool { isBarAway(in: snapshotWindows().tags, on: display) }
     /// 根据菜单栏偏移算幕布位置；返回 nil 表示幕布应跟着收起来。上方另有屏幕时一滑走就立刻收起，不越界到上屏。
     nonisolated static func curtainFrame(rest: NSRect, offset: CGFloat?, hasScreenAbove: Bool) -> NSRect? {
         guard let offset else { return nil }

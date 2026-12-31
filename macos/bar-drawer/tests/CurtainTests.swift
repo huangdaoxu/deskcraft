@@ -117,6 +117,13 @@ extension StageTests {
         check("菜单栏收起（on=false 或 y=-62）：报 nil", Curtain.menuBarOffset(in: [backdrop, barOff], on: main, barHeight: 31) == nil && Curtain.menuBarOffset(in: [backdrop, barWayUp], on: main, barHeight: 31) == nil)
         check("副屏菜单栏不干扰主屏判断", Curtain.menuBarOffset(in: [backdrop, sideBar], on: main, barHeight: 31) == nil && Curtain.menuBarOffset(in: [backdrop, sideBar], on: side, barHeight: 31) == 0)
 
+        // 菜单栏是不是自己收走了
+        func away(_ windows: [Curtain.WindowTag], _ hides: Bool = false) -> Bool { Curtain.isBarAway(in: windows, on: main, hidesOnDesktop: hides) }
+        check("全屏里菜单栏露着、正在滑：不算收走", !away([backdrop, barShown]) && !away([backdrop, barSliding]))
+        check("全屏里菜单栏不见了：收走了", away([backdrop, barOff]) && away([backdrop]))
+        check("普通桌面上认不出菜单栏的窗口：当它还在", !away([]) && !away([barOff]))
+        check("设了自动隐藏的桌面：不见了就是收走了", away([barOff], true) && !away([barShown], true))
+
         // 3. 幕布跟随位置与上下屏边界保护
         let rest = NSRect(x: 400, y: 737, width: 300, height: 31)
         check("菜单栏可见：幕布在原位", Curtain.curtainFrame(rest: rest, offset: 0, hasScreenAbove: false) == rest)

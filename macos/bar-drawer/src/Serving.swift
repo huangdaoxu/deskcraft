@@ -140,7 +140,7 @@ enum PanelOpener {
         self.stage = stage
         before = Set(await inBackground { BarWindow.onScreen().map(\.id) })
         guard !isOver else { return .done }
-        guard let icons = await expose(stage), !icons.isEmpty else { return isOver ? .done : .crowded }
+        guard let icons = await expose(stage, row), !icons.isEmpty else { return isOver ? .done : .crowded }
         let active = stage?.isActive == true ? stage : nil
         self.stage = active
         let icon = IconPresser.choose(icons, ratio), pids = pids, mind = mind; self.icon = icon
@@ -170,15 +170,17 @@ enum PanelOpener {
             cover?.drop(); return await watch(panel, layout, row)
         }
     }
-    private func expose(_ stage: Backstage?) async -> [IconPresser.Icon]? {
+    private func expose(_ stage: Backstage?, _ row: ShelfPanel) async -> [IconPresser.Icon]? {
         if let stage, stage.isActive {
             if let icons = await stage.serve(id) { return icons }
             if !stage.isBlind { return nil }
         }
         // 没有「录屏」权限、或拍不到当前菜单栏：盖不住菜单栏，就直接只放回这一个
-        engine.reveal(id); isOut = true; let list = Array(pids)
-        // 菜单栏自己藏着时（全屏）看不出来露没露，它报了图标就试着按
-        return await inBackground { IconPresser.find(list, within: 1) ?? { $0.isEmpty ? nil : $0 }(IconPresser.icons(list)) }
+        engine.reveal(id); isOut = true; let list = Array(pids), display = row.screen.map { CGDisplayBounds($0.displayID) }
+        return await inBackground {
+            // 问不出是不是真露着时，它报了图标就试着按
+            IconPresser.find(list, within: 1, unseen: display.map { Curtain.isBarAway(on: $0) } ?? false) ?? { $0.isEmpty ? nil : $0 }(IconPresser.icons(list))
+        }
     }
 
     /// 照着弹一个菜单。isRead：刚在遮挡后面看过了，小图标是最新的。

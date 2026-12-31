@@ -100,7 +100,7 @@ struct BarLook {
     private func shoot() async {
         let book = LookBook.shared
         let need = engine.apps.filter { a in
-            guard a.isRunning, a.health != .stale, !tried.contains(a.id), book.looks[a.id] == nil else { return false }
+            guard a.isRunning, a.health != .stale, !tried.contains(a.id), book.looks[a.id] == nil || book.borrowed.contains(a.id) else { return false }
             return crowded.contains(a.id) || !shown.contains(a.id) && book.blank[a.id].map { Date().timeIntervalSince($0) > 86400 } ?? true || !BarReader.allowed && book.blank[a.id] == nil
         }.map(\.id)
         guard !need.isEmpty, engine.settings.enabled, failures < 5, loop != nil else { return }

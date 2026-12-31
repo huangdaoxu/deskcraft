@@ -38,16 +38,6 @@ import AppKit
     /// 正在换的别换了
     func interrupt() { turn += 1 }
 
-    /// 拉上幕布。没有权限、截不到，或者期间收放过，就返回 nil。clicked：点在盖着的画面上的哪里，是不是右键。
-    static func open(_ engine: FoldEngine, on screen: NSScreen?, clicked: @escaping (NSPoint, Bool) -> Void) async -> Backstage? {
-        let old = engine.mode
-        await settled()
-        guard let screen, let prepared = await StageRig.prepare(on: screen, clicked: clicked) else { return nil }
-        guard engine.mode == old, !engine.staged else { return nil }
-        LookBook.shared.ink(dark: prepared.dark)
-        prepared.show()
-        return start(engine, rig: prepared.rig, front: prepared.runs, old: old)
-    }
     /// 直接开场（测试用假的 StageRig 走这里）。
     static func start(_ engine: FoldEngine, rig: StageRig, book: LookBook? = nil, front: Runs, old: FoldEngine.Mode) -> Backstage {
         engine.staged = true
@@ -74,9 +64,7 @@ import AppKit
     /// 菜单栏还是我摆成的样子：没收工，用户也没有另外收放
     private var isMine: Bool { !isClosed && engine.mode == (isSolo ? .solo(onStage) : onStage.map { .one($0) } ?? old) }
     /// 这一轮换人还没被打断，台上还是预期的那个
-    private func stillOn(_ id: String?, _ mine: Int? = nil) -> Bool {
-        (mine == nil || mine == turn) && isMine && onStage == id && !Task.isCancelled
-    }
+    private func stillOn(_ id: String?, _ mine: Int? = nil) -> Bool { (mine == nil || mine == turn) && isMine && onStage == id && !Task.isCancelled }
     private func canRead(_ id: String) -> Bool { engine.apps.first { $0.id == id }.map(engine.canPress) == true }
     /// 空着的地方放不放得下它，左右各留八点。没见过它多宽，就当放得下，先试试
     private func fits(_ id: String) -> Bool {
@@ -106,13 +94,13 @@ import AppKit
         func width(_ id: String) -> Double { Double(book.looks[id]?.size.width ?? 0) }
         // 最宽的先上，它多半是数字一直在变的那个，用户最想先看到
         for id in ids.sorted(by: { width($0) > width($1) }) where book.isOld(id) {
-            let seen = await show(id)
+            let seen = await showWhenBack(id)
             // 等的时候那一条可能已经关了，或者相机拍不到已经停手，或者用户点了别的，不能再动
             if isClosed || Task.isCancelled { return }
             if !seen { await missing(id) }
         }
         let star = ids.max { width($0) < width($1) }.flatMap { width($0) > 60 ? $0 : nil }
-        if let star, onStage != star, await !show(star) {
+        if let star, onStage != star, await !showWhenBack(star) {
             if !isClosed, !Task.isCancelled, isMine {
                 onStage = nil
                 isSolo = false
@@ -192,18 +180,52 @@ import AppKit
     // MARK: 上台
     /// 让这一个上台，拍下来。没有图标可拍是 false。
     private func show(_ id: String) async -> Bool { isClosed ? false : await expose(id) != nil }
+    /// 拍到一半菜单栏自己收走了，就等它回来接着拍
+    private func showWhenBack(_ id: String) async -> Bool {
+        while await !show(id) {
+            guard !isClosed, !Task.isCancelled, await isAway() else { return false }
+            try? await Task.sleep(for: .milliseconds(Int(300 * rig.pace)))
+        }
+        return true
+    }
+    /// 菜单栏自己收走了：它的窗口不在屏幕上，也真的拍不到
+    private func isAway() async -> Bool { if await rig.isAway() { await rig.bar() == nil } else { false } }
+    /// 菜单栏收着的时候让它上台。没有画面可看，也没人看得见，所以别人都让位，等它报的位置不变了就能按。
+    private func exposeUnseen(_ id: String) async -> [IconPresser.Icon]? {
+        guard isMine, !Task.isCancelled else { return nil }
+        turn += 1
+        let mine = turn, start = awakeTime()
+        clearSlot()
+        onStage = id
+        if !isSolo { rig.stepAside(true) }
+        isSolo = true
+        cleanAt = max(cleanAt, start + 0.30 * rig.pace)
+        engine.solo(id)
+        var last: [IconPresser.Icon] = []
+        while awakeTime() < start + rig.pace {
+            try? await Task.sleep(for: .milliseconds(Int(max(5, 30 * rig.pace))))
+            guard let now = await icons(id), mine == turn else { return nil }
+            // 刚放出来那一下还没接好，按了不理人
+            if !now.isEmpty, now == last, awakeTime() > start + 0.2 * rig.pace { break }
+            last = now
+        }
+        Trace.add("菜单栏收着，\(id) 直接按，\(Trace.ms(start))，\(last.count) 个图标")
+        return last.isEmpty ? nil : last
+    }
     /// 让它真的露出来，返回真图标，从左到右（没有权限读的是空的）。放不下，就请常驻的和折栏自己先让位；还露不出来是 nil。
     /// still：等淡入淡出完，拍一张清楚的。用户等着点开时不用等。
     private func expose(_ id: String, still: Bool = true) async -> [IconPresser.Icon]? {
         guard isMine, !Task.isCancelled else { return nil }
         if onStage == id, look != nil { return await icons(id) } // 已经在台上
+        if await isAway() { return still ? nil : await exposeUnseen(id) }
+        guard isMine, !Task.isCancelled else { return nil }
         let key = "\(rig.displayID)/\(id)"
         let alone = isSolo || Self.needsRoom.contains(key) || !fits(id) || engine.settings.arrangement.zone(of: id) == .keep
         turn += 1
-        let start = awakeTime()
-        let mine = turn
+        let mine = turn, start = awakeTime()
         for room in alone ? [true] : [false, true] {
             if room, await !clear(mine) {
+                if await isAway() { return still || mine != turn ? nil : await exposeUnseen(id) }
                 if mine == turn, isMine, !Task.isCancelled { giveUp() }
                 return nil
             }
@@ -225,6 +247,7 @@ import AppKit
             }
             Trace.add("\(id) \(room ? "让了位也" : "")没露出来，\(Trace.ms(start))：\(why)")
             guard stillOn(id, mine) else { return nil }
+            if await isAway() { return still || mine != turn ? nil : await exposeUnseen(id) }
             // 上回让了位也没有的，这次它自己也说没有，就不折腾了
             if verified, book.blank[id] != nil, await icons(id)?.isEmpty != false { break }
         }
@@ -273,7 +296,7 @@ import AppKit
             guard let icons = await icons(id) else { why = "被打断"; return nil }
             let bar = await rig.bar()
             guard stillOn(id, mine) else { why = "被打断"; return nil }
-            guard let bar else { continue }
+            guard let bar else { if await rig.isAway() { why = "菜单栏自己收走了"; return nil } else { continue } }
             let all = rig.spans(of: icons)
             let hit = await inBackground { Self.findAdded(bar, scale: scale, before: base, icons: all, prior: prior) }
             guard stillOn(id, mine) else { why = "被打断"; return nil }
@@ -353,29 +376,13 @@ import AppKit
             return then()
         }
         Self.closing += 1
-        let start = awakeTime()
-        var isLifted = false
-        func lift(_ note: String) {
-            guard !isLifted else { return }
-            isLifted = true
+        let start = awakeTime(), changed = rig.changed
+        Self.whenRestored(rig, front, notBefore: switched ? start + 0.3 * rig.pace : cleanAt) { note in
             drop()
             Self.closing -= 1
             Trace.add("揭开幕布，\(note)，\(Trace.ms(start))") // 日志
-            rig.changed()
+            changed()
             then()
-        }
-        let (shoot, scale, front) = (rig.bar, rig.scale, front)
-        let soonest = switched ? start + 0.3 * rig.pace : cleanAt
-        Task {
-            await Self.restored(shoot, scale: scale, front)
-            // 刚拨完开关时，截图里它会先没了，几十毫秒后又冒出来慢慢淡，所以头一张拍到「没了」不作数。它淡完要 0.2 秒，揭早了就看得见它在闪
-            try? await Task.sleep(for: .seconds(max(0, soonest - awakeTime())))
-            lift("菜单栏恢复了") // 日志
-        }
-        // 屏幕睡了之类，截图可能一直没有回音。幕布不能留在那里，到点一定撤
-        Task {
-            try? await Task.sleep(for: .seconds(2))
-            lift("没等到恢复") // 日志
         }
     }
     /// 台上那个的面板还开着，不能收：揭开幕布，把它留在菜单栏上，等面板关了由引擎来收。panels 是开着的面板。

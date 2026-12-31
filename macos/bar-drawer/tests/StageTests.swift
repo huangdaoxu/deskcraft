@@ -357,6 +357,58 @@ import Combine
             check("折栏图标不在这块屏幕上：不拦", Backstage.knows(clear, handle.offsetBy(dx: 1600, dy: 0), on: screen) && Backstage.knows(clear, nil, on: screen))
         }
 
+        // 全屏：幕布拉好以后，鼠标一离开，菜单栏就自己收走了。这时点那一条里的图标，照样要能打开
+        do {
+            let (bar, e) = setup("away", fold: [chat, mail, stats], canPress: true)
+            var isAway = false, stepped = false, dropped = 0
+            func liveBar() -> CGImage {
+                draw((stepped ? [] : [handleSpec]) + (bar.hidden.contains(vpn) ? [] : [keptSpec]) + [chat, mail, stats].filter { !bar.hidden.contains($0) }.map { specs[$0]! })
+            }
+            // 别人都让位以后，它紧挨着系统图标
+            func spot(_ id: String) -> CGRect { CGRect(x: 1292 - specs[id]!.width, y: 0, width: specs[id]!.width, height: 33) }
+            let names: [pid_t: String] = [101: chat, 102: mail, 104: stats]
+            let rig = StageRig(scale: 2, displayID: 31, notch: nil, corner: .zero, barHeight: 33,
+                               bar: { isAway ? nil : liveBar() },
+                               icons: { pids in pids.compactMap { names[$0] }.map { .init(item: AXItem(element: AXUIElementCreateSystemWide()), frame: spot($0)) } },
+                               systemIcons: { [] }, isAway: { isAway }, dropCurtains: { dropped += 1 }, stepAside: { stepped = $0 }, changed: {}, pace: 0.2)
+            let book = LookBook(), stage = Backstage.start(e, rig: rig, book: book, front: Runs(liveBar(), scale: 2), old: .folded)
+            isAway = true
+            stage.play([chat, mail, stats])
+            try? await Task.sleep(for: .milliseconds(300))
+            check("菜单栏收着：不去拍，也不当成拍不到而停手，更不记成没有图标", stage.isActive && !stage.isBlind && e.mode == .folded && book.blank.isEmpty && dropped == 0)
+            let start = awakeTime(), icons = await stage.serve(mail)
+            check("菜单栏收着时点一个：别人让位，按它报的位置打开（\(Int((awakeTime() - start) * 1000)) 毫秒）", icons?.map(\.frame) == [spot(mail)] && e.mode == .solo(mail) && stepped && !stage.isBlind && awakeTime() - start < 0.15)
+            isAway = false
+            stage.play([chat, mail, stats])
+            check("菜单栏回来了：接着拍完剩下的", await soon(600) { [chat, mail, stats].allSatisfy { book.looks[$0] != nil } } && stage.isActive)
+            stage.close()
+            check("关掉：全都收好，折栏图标归位", await soon { dropped == 1 } && e.mode == .folded && !stepped && bar.hidden == [chat, mail, stats, own])
+            e.stop()
+        }
+
+        // 菜单栏从浅变深（比如进了全屏）：没拍过深色的，先把浅色的反过来用，不退回 App 图标；拍到了再换
+        do {
+            let dir = FakeBar.folder.appendingPathComponent("lookbook-flip"), book = LookBook()
+            func ink(_ image: NSImage?) -> (light: Bool, alpha: Int)? {
+                guard let picture = image?.cgImage(forProposedRect: nil, context: nil, hints: nil), let whole = Runs(picture, scale: 2).whole else { return nil }
+                return (!Runs.isDark(picture, whole, scale: 2), stride(from: 0, to: whole.print.count, by: 2).reduce(0) { $0 + Int(whole.print[$1]) })
+            }
+            book.load(dir); book.ink(dark: true); book.set(chat, iconImage(specs[chat]!), scale: 2, save: true); _ = await soon { book.faces[chat] != nil }
+            let before = ink(book.looks[chat])
+            book.ink(dark: false)
+            let borrowed = ink(book.looks[chat])
+            check("字变成浅色、还没拍过：把深色的反过来先用着", book.borrowed == [chat] && before?.light == false && borrowed?.light == true && abs((borrowed?.alpha ?? 0) - (before?.alpha ?? -999)) < 60)
+            check("借来的还是要重新拍", book.isOld(chat) && book.faces[chat] == nil)
+            book.set(chat, book.looks[chat]!.cgImage(forProposedRect: nil, context: nil, hints: nil)!, scale: 2, save: true); _ = await soon { book.faces[chat] != nil }
+            let again = LookBook(); again.load(dir); again.ink(dark: true); again.ink(dark: false)
+            check("拍到以后就是自己的了，两种都存着", book.borrowed.isEmpty && again.borrowed.isEmpty && ink(again.looks[chat])?.light == true)
+            again.ink(dark: true); check("变回深色：用回原来拍的", ink(again.looks[chat])?.light == false && again.borrowed.isEmpty)
+            let colour = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 4, pixelsHigh: 4, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: colour); NSColor.red.set(); NSRect(x: 0, y: 0, width: 4, height: 4).fill(); NSGraphicsContext.restoreGraphicsState()
+            let after = LookBook.flipped(colour.cgImage!).map { NSBitmapImageRep(cgImage: $0) }?.colorAt(x: 1, y: 1)
+            check("彩色的不反", (after?.redComponent ?? 0) > 0.8 && (after?.greenComponent ?? 1) < 0.35)
+        }
+
         // 没有幕布时点了一个，还没弹出来就改了主意：谁放出来的谁收回去，别人放的不动
         do {
             let (bar, e) = setup("lend", fold: [chat, mail], canPress: true)

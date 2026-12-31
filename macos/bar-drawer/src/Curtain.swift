@@ -117,7 +117,7 @@ import AppKit
     private func keep() async {
         let band = band, display = displayBounds, height = barHeight
         let mine = Set([getpid()] + NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent").map(\.processIdentifier))
-        let desktopHide = CFPreferencesGetAppBooleanValue("_HIHideMenuBar" as CFString, kCFPreferencesAnyApplication, nil)
+        let desktopHide = Self.hidesOnDesktop
         var last: [Int]?, sawBar = false
         while !Task.isCancelled {
             let needLayout = !isFixed
@@ -135,7 +135,9 @@ import AppKit
                 if let last, last != snap.layout { await refresh() }
                 last = snap.layout
             } else if isFixed, !snap.autoHide { return }
-            try? await Task.sleep(for: .milliseconds(snap.autoHide ? 30 : 350))
+            // 正在滑的时候跟紧一点
+            let isSliding = snap.offset.map { $0 != 0 } ?? false
+            try? await Task.sleep(for: .milliseconds(isSliding ? 8 : snap.autoHide ? 30 : 350))
         }
     }
     func drop() {
