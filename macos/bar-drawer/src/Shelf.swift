@@ -40,6 +40,7 @@ import SwiftUI
             return close { if turn == mark { open(engine, all: all, byKey: byKey) } }
         } // 已经弹着一条：先收干净
         let model = ShelfModel(engine, all: all, numbers: byKey), new = ShelfPanel.reuse(ShelfView(model: model) { pick($0, engine) }, model: model, stay: { serving == nil ? Double(engine.settings.autoFold) : 0 })
+        model.choose = { pick($0, engine) }
         model.chooseRight = { pick($0, engine, right: true) }
         let mine = show(new); Trace.add("打开那一条")
         // 如果之前误把有图标的 App 记进了 blank，而 AX 能看到它报了图标，立刻恢复显示

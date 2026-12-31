@@ -18,7 +18,7 @@ final class ShelfPanel: NSPanel {
     private let host: NSHostingView<AnyView>
     private var stay: () -> Double
     private var monitors: [Any] = [], observers: [(NotificationCenter, NSObjectProtocol)] = [], timer: Timer?, away = 0.0
-    private var watches: Set<AnyCancellable> = [], ground: NSScreen?, dismissed = false, generation = 0
+    private var watches: Set<AnyCancellable> = [], ground: NSScreen?, dismissed = false, generation = 0, inSession = false
     private(set) var anchor: NSRect?
 
     /// 启动后空闲时预热同一个面板窗口与毛玻璃表面，把首次点击的冷启动耗时挪到前面。
@@ -42,7 +42,7 @@ final class ShelfPanel: NSPanel {
 
     init(_ content: some View, model: ShelfModel?, stay: @escaping () -> Double) {
         self.model = model; self.stay = stay
-        host = NSHostingView(rootView: AnyView(content.padding(6)))
+        host = NSHostingView(rootView: AnyView(content.padding(6).id(0)))
         glass = NSVisualEffectView(frame: .zero)
         glass.material = .menu; glass.blendingMode = .behindWindow; glass.state = .active; glass.maskImage = Self.cornerMask
         host.autoresizingMask = [.width, .height]; glass.addSubview(host)
@@ -58,29 +58,54 @@ final class ShelfPanel: NSPanel {
     /// 原地换掉内容、尺寸和绑定；若上一次还在淡出，立刻取消并恢复不透明。
     func reconfigure(_ content: some View, model: ShelfModel?, stay: @escaping () -> Double) {
         generation += 1
+        endSessionIfNeeded()
         clearRuntime(); watches.removeAll()
-        if self.model != nil, !dismissed { LookBook.shared.endSession() }
-        dismissed = false; away = 0; isCovered = false; ignoresMouseEvents = false
-        NSAnimationContext.runAnimationGroup { $0.duration = 0; animator().alphaValue = 1 }
-        alphaValue = 1
+        onKey = { false }; onLeave = {}; onClick = {}
+        anchor = nil; ground = nil; away = 0; dismissed = false
+        makeFirstResponder(nil)
+        // 之前是可聚焦的那一条，换成纯文字提示时先退掉焦点，避免提示条抢键盘
+        if model == nil, isKeyWindow { orderOut(nil) }
         self.model = model; self.stay = stay
-        host.rootView = AnyView(content.padding(6))
+        // 每次复用给全新视图身份，迫使 SwiftUI 重建几何测量、悬停、onAppear 和无障碍树
+        host.rootView = AnyView(content.padding(6).id(generation))
+        NSAccessibility.post(element: host, notification: .layoutChanged)
         let size = host.fittingSize
         if abs(size.width - frame.width) > 0.5 || abs(size.height - frame.height) > 0.5 {
             setFrame(NSRect(origin: frame.origin, size: size), display: false)
             glass.frame = NSRect(origin: .zero, size: size); host.frame = glass.bounds
             invalidateShadow()
+        } else {
+            host.needsLayout = true
         }
+        isCovered = false; ignoresMouseEvents = false
+        NSAnimationContext.runAnimationGroup { $0.duration = 0; animator().alphaValue = 1 }
+        alphaValue = 1
         bind(model)
     }
     private func bind(_ model: ShelfModel?) {
         watches.removeAll()
-        guard let model else { appearance = nil; return }
+        appearance = nil
+        guard let model else { return }
+        let gen = generation
         // 图标上的字是跟着桌面背景变深变浅的，底色要配得上
-        LookBook.shared.$darkInk.sink { [weak self] dark in if !LookBook.shared.looks.isEmpty || Camera.allowed { self?.appearance = NSAppearance(named: dark ? .aqua : .darkAqua) } }.store(in: &watches)
+        LookBook.shared.$darkInk.sink { [weak self] dark in
+            guard let self, self.generation == gen else { return }
+            self.appearance = (!LookBook.shared.looks.isEmpty || Camera.allowed) ? NSAppearance(named: dark ? .aqua : .darkAqua) : nil
+        }.store(in: &watches)
         // 只在格子真的变宽或增减时重算大小，每秒刷新实时数字不惊动窗口布局
-        model.$widths.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.fit() }.store(in: &watches)
-        LookBook.shared.$blank.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.fit() }.store(in: &watches)
+        model.$widths.dropFirst().receive(on: DispatchQueue.main).sink { [weak self, weak model] _ in
+            guard let self, let model, self.model === model, !self.dismissed else { return }
+            self.fit()
+        }.store(in: &watches)
+        LookBook.shared.$blank.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in
+            guard let self, self.generation == gen, !self.dismissed else { return }
+            self.fit()
+        }.store(in: &watches)
+    }
+    private func endSessionIfNeeded() {
+        guard inSession else { return }
+        inSession = false
+        LookBook.shared.endSession()
     }
     private func clearRuntime() {
         timer?.invalidate(); timer = nil
@@ -112,11 +137,14 @@ final class ShelfPanel: NSPanel {
         guard let cell = rect(of: id), let ground else { return nil }
         return Layout(icon: icon, cell: cell.flipped, row: frame.flipped, screen: ground.frame.flipped, barHeight: ground.menuBarHeight)
     }
-    override var canBecomeKey: Bool { true }
-    override func keyDown(with event: NSEvent) { if !onKey() { super.keyDown(with: event) } }
+    override var canBecomeKey: Bool { !dismissed && model != nil }
+    override func keyDown(with event: NSEvent) {
+        guard !dismissed else { return }
+        if !onKey() { super.keyDown(with: event) }
+    }
     // 右键也交给图标自己，很多 App 右键才出菜单
     override func sendEvent(_ event: NSEvent) {
-        if event.type == .rightMouseUp, let model, let app = model.apps.first(where: { $0.id == model.hovered }) { return model.chooseRight(app) }
+        if !dismissed, event.type == .rightMouseUp, let model, let app = model.apps.first(where: { $0.id == model.hovered }) { return model.chooseRight(app) }
         super.sendEvent(event)
     }
 
@@ -135,9 +163,9 @@ final class ShelfPanel: NSPanel {
     }
     func show(under handle: NSRect?) {
         guard let screen = handle.flatMap({ h in NSScreen.screens.first { $0.frame.contains(NSPoint(x: h.midX, y: h.midY)) } }) ?? NSScreen.underMouse else { return }
-        clearRuntime()
+        clearRuntime(); endSessionIfNeeded()
         anchor = handle; ground = screen
-        if model != nil { LookBook.shared.beginSession() }
+        if model != nil { LookBook.shared.beginSession(); inSession = true }
         setFrameOrigin(Self.place(frame.size, under: handle, mouse: NSEvent.mouseLocation, screen: screen.frame, barHeight: screen.menuBarHeight))
         orderFrontRegardless(); if model != nil { makeKey() }
         // 点别处就关。点在自己上面的不算，全局监听也收不到自己的点击
@@ -160,12 +188,15 @@ final class ShelfPanel: NSPanel {
         guard !dismissed else { return }
         dismissed = true
         generation += 1; let gen = generation
-        if model != nil { LookBook.shared.endSession() }
+        endSessionIfNeeded()
         clearRuntime(); watches.removeAll()
+        onKey = { false }; onLeave = {}; onClick = {}
+        makeFirstResponder(nil)
         ignoresMouseEvents = true
         let finish = { [weak self] in
             guard let self, self.generation == gen else { return }
-            self.orderOut(nil); self.alphaValue = 1; self.ignoresMouseEvents = false
+            self.orderOut(nil); self.isCovered = false; self.alphaValue = 1; self.ignoresMouseEvents = false
+            self.anchor = nil; self.ground = nil
             self.model = nil; self.host.rootView = AnyView(EmptyView())
         }
         guard isVisible, !isCovered, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return finish() }

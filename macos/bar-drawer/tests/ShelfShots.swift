@@ -80,21 +80,7 @@ extension Snapshots {
         for y in 0..<66 { for x in 0..<96 { let a = Int(ePx[(y * 96 + x) * 4 + 3]); if x < 76 { maxIn = max(maxIn, a) } else { maxOut = max(maxOut, a) } } }
         check("幕布擦除折栏高亮胶囊、保留旁边图标并还原真实墨色", maxIn == 0 && maxOut > 200 && cal.ink.alphaComponent > 0.75 && cal.ink.redComponent < 0.1)
 
-        // 验证 P0-1：复用同一个 ShelfPanel 窗口，反复切换内容与尺寸、取消淡出都不建新窗
-        let eReuse = FoldEngine.preview(folded: true), idsR = eReuse.apps.filter(\.isRunning).map(\.id)
-        for id in idsR { eReuse.move(id, to: .keep) }
-        for id in idsR.prefix(2) { eReuse.move(id, to: .fold) }
-        let mSmall = ShelfModel(eReuse, all: false, numbers: false)
-        let p1 = ShelfPanel.reuse(ShelfView(model: mSmall) { _ in }, model: mSmall, stay: { 5 })
-        let wSmall = p1.frame.width
-        p1.dismiss()
-        for id in idsR.prefix(6) { eReuse.move(id, to: .fold) }
-        let mBig = ShelfModel(eReuse, all: false, numbers: false)
-        let p2 = ShelfPanel.reuse(ShelfView(model: mBig) { _ in }, model: mBig, stay: { 5 })
-        let wBig = p2.frame.width
-        let p3 = ShelfPanel.reuse(Text("短提示").font(.callout).padding(.horizontal, 8).padding(.vertical, 5), model: nil, stay: { 3 })
-        check("ShelfPanel 复用同一个窗口并随内容调整宽度", p1 === p2 && p2 === p3 && wBig > wSmall + 40 && p3.model == nil && p2.alphaValue == 1)
-        p3.dismiss()
+        reuseChecks()
 
         // 验证 P1-2：幕布顶部窗口指纹对静态桌面稳定，挪动/切换/开关窗口时立刻变化
         let band = CGRect(x: 0, y: 0, width: 1512, height: 153)
@@ -106,5 +92,108 @@ extension Snapshots {
         let s2 = Curtain.layout(of: [topWin, ownWin], in: band, except: [999])
         let s3 = Curtain.layout(of: [movedTop, lowWin, ownWin], in: band, except: [999])
         check("幕布窗口指纹：忽略自身与远离菜单栏的窗口，顶部窗口一挪就变", s1 == s2 && s1 != s3)
+    }
+
+    /// 复用同一个 ShelfPanel 连开多次：换图标组合、提示文字、始终隐藏、同尺寸连开，核对布局、点击与状态无残留。
+    private static func reuseChecks() {
+        LookBook.shared.unblank(["chat"])
+        ShelfPanel.warmUp()
+        let e = FoldEngine.preview(folded: true), allIDs = e.apps.filter(\.isRunning).map(\.id)
+        func arrange(fold: [String], never: [String]) {
+            for id in allIDs { e.move(id, to: .keep) }
+            for id in fold { e.move(id, to: .fold) }
+            for id in never { e.move(id, to: .never) }
+        }
+        func settle(_ p: ShelfPanel) {
+            p.setFrameOrigin(NSPoint(x: 700, y: 890))
+            for _ in 0..<4 { p.layoutIfNeeded(); p.displayIfNeeded(); pump(0.05) }
+        }
+        func verify(_ tag: String, _ p: ShelfPanel, _ m: ShelfModel, picked: () -> [String]) {
+            let ids = m.apps.map(\.id)
+            let rects = ids.compactMap { p.rect(of: $0) }
+            let framesOK = m.frames.count == ids.count && Set(m.frames.keys) == Set(ids)
+            let geomOK = rects.count == ids.count && rects.allSatisfy { $0.width > 20 && $0.height > 20 && p.frame.insetBy(dx: -1, dy: -1).contains($0) }
+                && zip(rects, rects.dropFirst()).allSatisfy { $0.maxX <= $1.minX + 0.5 }
+            let hitOK = ids.allSatisfy { p.rect(of: $0).flatMap { p.app(at: NSPoint(x: $0.midX, y: $0.midY)) } == $0 } && p.app(at: NSPoint(x: 10, y: 10)) == nil
+            m.pick(0); m.pick(ids.count - 1)
+            let clickOK = picked() == [ids.first!, ids.last!]
+            let cleanOK = p.canBecomeKey && !p.isCovered && p.alphaValue == 1 && !p.ignoresMouseEvents && !p.onKey()
+                && m.hovered == nil && m.selected == nil && m.opened == nil && p.anchor == nil
+            check("复用 \(tag)：frames 齐、rect/app(at:) 准、点得到且无状态残留", framesOK && geomOK && hitOK && clickOK && cleanOK)
+        }
+
+        // 第 1 次：4 个折叠图标；验证后故意污染状态再 dismiss（不 pump，模拟淡出中立刻复用）
+        arrange(fold: Array(allIDs.prefix(4)), never: Array(allIDs.dropFirst(4).prefix(3)))
+        let m1 = ShelfModel(e, all: false, numbers: false)
+        var picked1: [String] = []
+        let p1 = ShelfPanel.reuse(ShelfView(model: m1) { picked1.append($0.id) }, model: m1, stay: { 10 })
+        settle(p1)
+        verify("第 1 次（4 个折叠）", p1, m1) { picked1 }
+        p1.onKey = { true }; p1.isCovered = true; p1.appearance = NSAppearance(named: .darkAqua)
+        m1.hovered = m1.apps[0].id; m1.selected = 1; m1.opened = m1.apps[2].id
+        let oldCount1 = picked1.count
+        p1.dismiss()
+
+        // 第 2 次：同尺寸、同 4 个图标，紧接 dismiss 复用（最容易漏掉 onGeometryChange 和 onAppear）
+        let m2 = ShelfModel(e, all: false, numbers: false)
+        var picked2: [String] = []
+        let p2 = ShelfPanel.reuse(ShelfView(model: m2) { picked2.append($0.id) }, model: m2, stay: { 10 })
+        settle(p2)
+        verify("第 2 次（同尺寸立刻复用）", p2, m2) { picked2 }
+        let w2 = p2.frame.width
+        m1.widths[m1.apps[0].id] = 360; pump(0.1) // 上一条的 watches 应已解绑，不惊动新窗口
+        check("复用第 2 次：仍是同一窗口、不误触旧回调、旧 model.widths 不再驱动新窗口", p2 === p1 && picked1.count == oldCount1 && abs(p2.frame.width - w2) < 0.5)
+
+        // 第 3 次：纯文字提示（hint，model == nil），直接替换当前窗口
+        let p3 = ShelfPanel.reuse(Text("「系统监控」回到菜单栏了，请直接点它").font(.callout).padding(.horizontal, 8).padding(.vertical, 5), model: nil, stay: { 3 })
+        settle(p3)
+        check("复用第 3 次（hint）：同一窗口、不可抢焦点、清外观且无残留状态", p3 === p1 && p3.model == nil && !p3.canBecomeKey && p3.appearance == nil && !p3.isCovered && p3.alphaValue == 1 && !p3.ignoresMouseEvents)
+
+        // 第 4 次：带「始终隐藏」的（all: true，7 个图标 + 数字标号），再测右键
+        let m4 = ShelfModel(e, all: true, numbers: true)
+        var picked4: [String] = [], righted4: [String] = []
+        let p4 = ShelfPanel.reuse(ShelfView(model: m4) { picked4.append($0.id) }, model: m4, stay: { 10 })
+        m4.chooseRight = { righted4.append($0.id) }
+        settle(p4)
+        verify("第 4 次（带始终隐藏 7 个）", p4, m4) { picked4 }
+        m4.hovered = m4.apps[0].id
+        p4.sendEvent(NSEvent.mouseEvent(with: .rightMouseUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: p4.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0)!)
+        let w4 = p4.frame.width
+        check("复用第 4 次：同一窗口、宽度随内容撑开且右键交给新模型", p4 === p1 && m4.extra.count == 3 && w4 > w2 + 40 && righted4 == [m4.apps[0].id])
+
+        // 第 5 次：换成另一组 3 个折叠图标（不经过 dismiss），再验证 dismiss 后屏蔽键鼠
+        arrange(fold: Array(allIDs.dropFirst(2).prefix(3)), never: [])
+        let m5 = ShelfModel(e, all: false, numbers: false)
+        var picked5: [String] = []
+        let p5 = ShelfPanel.reuse(ShelfView(model: m5) { picked5.append($0.id) }, model: m5, stay: { 10 })
+        settle(p5)
+        verify("第 5 次（换 3 个图标，无 dismiss）", p5, m5) { picked5 }
+        check("复用第 5 次：同一窗口、宽度缩回且不串旧模型回调", p5 === p1 && p5.frame.width < w4 - 40 && picked4.count == 2)
+        // 验证同尺寸不经过 dismiss 连续复用（第 6 次）
+        let m6 = ShelfModel(e, all: false, numbers: false)
+        var picked6: [String] = []
+        let p6 = ShelfPanel.reuse(ShelfView(model: m6) { picked6.append($0.id) }, model: m6, stay: { 10 })
+        settle(p6)
+        verify("第 6 次（同 3 个图标无 dismiss 连开）", p6, m6) { picked6 }
+        // 验证 dismiss 后不再响应旧键盘/右键回调，且外观可随深浅切换并在 hint 时清空
+        let oldDark = LookBook.shared.darkInk
+        LookBook.shared.ink(dark: false)
+        let dot = NSImage(size: NSSize(width: 20, height: 20), flipped: false) { _ in NSColor.white.setFill(); NSRect(x: 4, y: 4, width: 12, height: 12).fill(); return true }.cgImage(forProposedRect: nil, context: nil, hints: nil)!
+        LookBook.shared.set(m6.apps[0].id, dot, scale: 1, save: false)
+        let m7 = ShelfModel(e, all: false, numbers: false)
+        let p7 = ShelfPanel.reuse(ShelfView(model: m7) { _ in }, model: m7, stay: { 10 })
+        let darkOK = p7.appearance?.name == .darkAqua
+        LookBook.shared.ink(dark: true)
+        let lightOK = p7.appearance?.name == .aqua
+        var staleKey = 0, staleRight = 0
+        p7.onKey = { staleKey += 1; return true }
+        m7.hovered = m7.apps[0].id; m7.chooseRight = { _ in staleRight += 1 }
+        p7.dismiss()
+        p7.keyDown(with: key(p7, "\r", code: 36))
+        p7.sendEvent(NSEvent.mouseEvent(with: .rightMouseUp, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: p7.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 0)!)
+        let pHint = ShelfPanel.reuse(Text("完毕").font(.callout).padding(.horizontal, 8).padding(.vertical, 5), model: nil, stay: { 3 })
+        check("外观随深浅切换、hint 时清外观，dismiss 后不响应旧键鼠", p7 === p1 && pHint === p1 && darkOK && lightOK && pHint.appearance == nil && staleKey == 0 && staleRight == 0)
+        pHint.dismiss()
+        LookBook.shared.ink(dark: oldDark)
     }
 }
