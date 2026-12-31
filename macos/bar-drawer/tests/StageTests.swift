@@ -355,6 +355,8 @@ import AppKit
             check("折栏图标不在这块屏幕上：不拦", Backstage.knows(clear, handle.offsetBy(dx: 1600, dy: 0), on: screen) && Backstage.knows(clear, nil, on: screen))
         }
 
+        curtainPickTests()
+
         print(failed == 0 ? "全部通过" : "\(failed) 项失败")
         exit(failed == 0 ? 0 : 1)
     }
