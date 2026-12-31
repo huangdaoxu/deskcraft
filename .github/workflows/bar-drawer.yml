@@ -53,6 +53,17 @@ jobs:
       - name: Launch, quit and recovery
         if: ${{ !cancelled() }}
         run: bash tests/app_test.sh
+      # Installs the app and clicks through it with a real pointer, so it goes last
+      - name: Real desktop
+        if: ${{ !cancelled() }}
+        run: bash tests/desktop/run.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ failure() }}
+        with:
+          name: desktop
+          path: macos/bar-drawer/build/tests/desktop/shots
+          if-no-files-found: ignore
+          retention-days: 7
 
   release:
     name: Release
