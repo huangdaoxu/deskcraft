@@ -14,7 +14,7 @@ BarDrawer folds the menu bar icons you choose behind a single icon. Click it and
 
 This is an early version, tested mainly on one M1 Pro MacBook. Not there yet: changing the order of icons, and a self-check after macOS upgrades. If anything goes wrong, quit BarDrawer and every icon goes back to the menu bar.
 
-[Full guide](https://github.com/huangdaoxu/deskcraft/blob/main/macos/bar-drawer/README.md)
+[Full guide](https://github.com/huangdaoxu/deskcraft/blob/bar-drawer-v0.1.0/macos/bar-drawer/README.md)
 
 ## 简体中文
 
@@ -28,4 +28,4 @@ This is an early version, tested mainly on one M1 Pro MacBook. Not there yet: ch
 
 这是抢先版，主要在一台 M1 Pro 的 MacBook 上试过。还没做的：给图标排先后，系统升级后的自检。万一出问题，退出折栏，所有图标都会回到菜单栏。
 
-[完整说明](https://github.com/huangdaoxu/deskcraft/blob/main/macos/bar-drawer/README.zh-CN.md)
+[完整说明](https://github.com/huangdaoxu/deskcraft/blob/bar-drawer-v0.1.0/macos/bar-drawer/README.zh-CN.md)
