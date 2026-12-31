@@ -14,7 +14,7 @@
 
 Bartender 收费，也不开源，出了问题只能等它更新。
 
-折栏换了个做法：macOS 的「系统设置 → 菜单栏」里，本来就给每个 App 准备了「允许在菜单栏显示」的开关。折栏只是替你拨这些开关，不用私有接口，不改系统，所以系统升级后不容易坏。全部代码不到七千行 Swift，看得完，也改得动。
+折栏换了个做法：macOS 的「系统设置 → 菜单栏」里，本来就给每个 App 准备了「允许在菜单栏显示」的开关。折栏只是替你拨这些开关，不用私有接口，不改系统，所以系统升级后不容易坏。全部代码七千多行 Swift，看得完，也改得动。
 
 ## 能做什么
 
@@ -73,6 +73,8 @@ open -a BarDrawer
 
 给了录屏权限以后，第一次点开折栏时，macOS 还会弹一个框，问能不能让它直接访问屏幕和音频，点「允许」就行，以后隔一阵可能还会再问。这是系统的统一说法，折栏不录音。
 
+那一条开着的时候，菜单栏最右边会亮一个紫色小点，时钟跟着挪 3 点。这是 macOS 在告诉你「有 App 在看屏幕」，凡是看屏幕的 App 都会亮，[Bartender 也一样](https://www.macbartender.com/Bartender5/ScreenCaptureMenuBarItem/)，谁也关不掉。收掉那一条，几秒后它自己就没了。
+
 第三项权限很大，有了它，一个 App 能操作这台 Mac 上的所有 App。折栏只用它来点菜单栏图标，相关代码在 [`Reveal.swift`](./src/Reveal.swift) 和 [`RealMenu.swift`](./src/RealMenu.swift)，建议看过再给。
 
 ## 目前的限制
@@ -112,7 +114,7 @@ bar-drawer/
 └── DESIGN.zh-CN.md      # 方案：为什么这么做，踩过的坑
 ```
 
-跑测试：`tests/run.sh`（收放逻辑）、`tests/ui.sh`（界面）、`tests/app_test.sh`（启动、退出、崩溃后放回）、`tests/lang.sh`（两种语言有没有对齐）。`tests/desktop/run.sh` 用真鼠标点一遍、逐帧看菜单栏有没有动，会改系统权限，所以只在 GitHub 的云主机上跑。每次提交，GitHub 上都会自动全跑一遍。
+跑测试：`tests/run.sh`（收放逻辑）、`tests/ui.sh`（界面）、`tests/app_test.sh`（启动、退出、崩溃后放回）、`tests/lang.sh`（两种语言有没有对齐）。`tests/desktop/run.sh` 用真鼠标点一遍、逐帧看菜单栏有没有动，会改系统权限，所以只在 GitHub 的云主机上跑；加上 `MONKEY=1` 就改成乱点六分钟，打印出来的种子能照着重放。每次提交，除了乱点这一项，GitHub 上都会自动全跑一遍。
 
 ## 开源协议
 

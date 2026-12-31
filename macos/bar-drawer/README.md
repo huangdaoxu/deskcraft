@@ -14,7 +14,7 @@ Too many menu bar icons? Fold them into BarDrawer. Click its icon and the folded
 
 Bartender is paid and closed source. When something breaks, all you can do is wait for an update.
 
-BarDrawer works differently. In System Settings → Menu Bar, macOS already has an "Allow in the Menu Bar" switch for every app, and BarDrawer simply flips those switches for you. It uses no private APIs and changes nothing else in the system, so macOS upgrades are less likely to break it. The whole thing is under 7,000 lines of Swift, small enough to read and to change.
+BarDrawer works differently. In System Settings → Menu Bar, macOS already has an "Allow in the Menu Bar" switch for every app, and BarDrawer simply flips those switches for you. It uses no private APIs and changes nothing else in the system, so macOS upgrades are less likely to break it. The whole thing is about 7,500 lines of Swift, small enough to read and to change.
 
 ## What it does
 
@@ -73,6 +73,8 @@ The first time, hold `⌘` and drag the BarDrawer icon to the right, next to Con
 
 After you turn on Screen Recording, macOS asks once more the first time you open the row: may BarDrawer directly access your screen and audio? Choose Allow. It may ask again from time to time. That is the system's standard wording. BarDrawer never records sound.
 
+While the row is open, macOS lights a small purple dot at the right end of the menu bar, and the clock moves over by 3 points. That is macOS telling you an app is reading the screen. Every app that does so gets the dot, [Bartender included](https://www.macbartender.com/Bartender5/ScreenCaptureMenuBarItem/), and no app can turn it off. It goes away a few seconds after the row closes.
+
 The third one is powerful: an app that has it can control every app on your Mac. BarDrawer only uses it to click menu bar icons. The code is in [`Reveal.swift`](./src/Reveal.swift) and [`RealMenu.swift`](./src/RealMenu.swift), and it's worth a look before you agree.
 
 ## Current limits
@@ -112,7 +114,7 @@ bar-drawer/
 └── DESIGN.zh-CN.md      # Why it works this way, and pitfalls we hit (Chinese)
 ```
 
-Tests: `tests/run.sh` (folding logic), `tests/ui.sh` (interface), `tests/app_test.sh` (launch, quit, recovery after a crash) and `tests/lang.sh` (both languages in step). `tests/desktop/run.sh` clicks through the real thing with a real pointer and checks every frame of the menu bar. It changes system permissions, so it only runs on GitHub's machines. GitHub runs all of them on every change.
+Tests: `tests/run.sh` (folding logic), `tests/ui.sh` (interface), `tests/app_test.sh` (launch, quit, recovery after a crash) and `tests/lang.sh` (both languages in step). `tests/desktop/run.sh` clicks through the real thing with a real pointer and checks every frame of the menu bar. With `MONKEY=1` it clicks around at random for six minutes instead, and prints a seed that replays the same clicks. It changes system permissions, so it only runs on GitHub's machines. GitHub runs all of them on every change, except the random one.
 
 ## License
 
