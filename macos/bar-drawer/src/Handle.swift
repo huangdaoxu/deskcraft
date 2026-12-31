@@ -7,6 +7,9 @@ import Combine
     // 宽度固定：换图案时它自己和两边的图标都不动
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private var watch: AnyCancellable?
+    private static var cache: [Int: NSImage] = [:]
+    private var lastDrawn: (folded: Bool, problem: Bool, disabled: Bool, state: String)?
+    private var wasShelfOpen = false
 
     init(engine: FoldEngine) {
         self.engine = engine
@@ -28,11 +31,22 @@ import Combine
     }
 
     private func draw() {
-        // 后台在拍照：自己的图案不能变，不然会被当成多出来的图标
-        if engine.staged, !Shelf.isOpen { return }
-        item.button?.image = Self.image(folded: engine.isFolded && !Shelf.isOpen, problem: engine.phase != .ready)
-        item.button?.appearsDisabled = !engine.settings.enabled
+        let folded = engine.isFolded && !Shelf.isOpen
+        let problem = engine.phase != .ready
+        let disabled = !engine.settings.enabled
+        let closingShelf = wasShelfOpen && !Shelf.isOpen
+        wasShelfOpen = Shelf.isOpen
+        // 幕布盖着时也立刻在幕布上换图案，打开和关掉都不等揭幕
+        Curtain.setHandle(folded: folded, problem: problem, disabled: disabled)
+        // 排列页后台拍照时（原本就没开下方那一条）：自己的图案不能变，不然会被当成多出来的图标
+        if engine.staged, !Shelf.isOpen, !closingShelf { return }
         let state = Self.state(of: engine)
+        if let last = lastDrawn, last.folded == folded, last.problem == problem, last.disabled == disabled, last.state == state { return }
+        lastDrawn = (folded, problem, disabled, state)
+        let key = (problem ? 2 : 0) | (folded ? 1 : 0)
+        let img = Self.cache[key] ?? { let made = Self.image(folded: folded, problem: problem); Self.cache[key] = made; return made }()
+        item.button?.image = img
+        item.button?.appearsDisabled = disabled
         item.button?.toolTip = String(localized: "折栏：\(state)")
         item.button?.setAccessibilityLabel(String(localized: "折栏，\(state)"))
     }
@@ -94,24 +108,29 @@ import Combine
     /// 模板图，系统按菜单栏深浅上色。
     nonisolated static func image(folded: Bool, problem: Bool) -> NSImage {
         let image = NSImage(size: NSSize(width: 18, height: 16), flipped: true) { _ in
-            NSColor.black.set()
-            let bar = NSBezierPath(roundedRect: NSRect(x: 2, y: folded ? 2 : 9.5, width: 14, height: 4.5), xRadius: 1.6, yRadius: 1.6)
-            bar.lineWidth = 1.3
-            bar.stroke()
-            let arrow = NSBezierPath()
-            arrow.move(to: NSPoint(x: 9, y: 8))
-            arrow.line(to: NSPoint(x: 16, y: 8))
-            arrow.line(to: NSPoint(x: 12.5, y: folded ? 12.2 : 3.8))
-            arrow.close()
-            arrow.fill()
-            if problem {
-                let top = folded ? 8.0 : 2.4 // 和三角上下对齐
-                NSBezierPath(roundedRect: NSRect(x: 3.8, y: top, width: 1.8, height: 3.4), xRadius: 0.9, yRadius: 0.9).fill()
-                NSBezierPath(ovalIn: NSRect(x: 3.7, y: top + 4, width: 2, height: 2)).fill()
-            }
+            drawGlyph(folded: folded, problem: problem, color: .black)
             return true
         }
         image.isTemplate = true
         return image
+    }
+
+    /// 供状态栏按钮和幕布共用同一套矢量路径，保证线条粗细和位置一模一样。
+    nonisolated static func drawGlyph(folded: Bool, problem: Bool, color: NSColor) {
+        color.set()
+        let bar = NSBezierPath(roundedRect: NSRect(x: 2, y: folded ? 2 : 9.5, width: 14, height: 4.5), xRadius: 1.6, yRadius: 1.6)
+        bar.lineWidth = 1.3
+        bar.stroke()
+        let arrow = NSBezierPath()
+        arrow.move(to: NSPoint(x: 9, y: 8))
+        arrow.line(to: NSPoint(x: 16, y: 8))
+        arrow.line(to: NSPoint(x: 12.5, y: folded ? 12.2 : 3.8))
+        arrow.close()
+        arrow.fill()
+        if problem {
+            let top = folded ? 8.0 : 2.4 // 和三角上下对齐
+            NSBezierPath(roundedRect: NSRect(x: 3.8, y: top, width: 1.8, height: 3.4), xRadius: 0.9, yRadius: 0.9).fill()
+            NSBezierPath(ovalIn: NSRect(x: 3.7, y: top + 4, width: 2, height: 2)).fill()
+        }
     }
 }

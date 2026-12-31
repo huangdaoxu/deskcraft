@@ -167,6 +167,37 @@ import SwiftUI
         func row(_ ids: [String]) -> [BarApp] { ids.compactMap { id in engine.apps.first { $0.id == id && $0.isRunning } } }
         extra = all ? row(engine.settings.arrangement.never) : []; fold = row(engine.settings.arrangement.fold)
         self.numbers = numbers
+        // 建好那一条之前就填上最近 5 次见过的最大宽度，一出来就是最终大小，不再二次撑宽
+        let book = LookBook.shared
+        widths = Dictionary((extra + fold).compactMap { app in book.width(of: app.id).map { (app.id, $0) } }, uniquingKeysWith: max)
+    }
+
+    func cellWidth(_ id: String) -> CGFloat { CGFloat(widths[id] ?? 28) + 8 }
+    /// 一行放不下就换行
+    func rows(blank: [String: Date]) -> [[Int]] {
+        var rows: [[Int]] = [[]], used = 0.0
+        for i in apps.indices where blank[apps[i].id] == nil {
+            let width = (widths[apps[i].id] ?? 30) + 10
+            if used + width > 720, !rows[rows.count - 1].isEmpty { rows.append([]); used = 0 }
+            rows[rows.count - 1].append(i); used += width
+        }
+        return rows
+    }
+    /// 推算某格在面板里的水平中心（离面板左缘），非变宽不可时用来稳住鼠标底下的那一格
+    func predictedMidX(of id: String, blank: [String: Date]) -> CGFloat? {
+        let all = rows(blank: blank)
+        let rw = all.map { $0.enumerated().reduce(CGFloat(0)) { $0 + ($1.0 > 0 ? 2 : 0) + ($1.1 == extra.count && $1.1 > 0 ? 9 : 0) + cellWidth(apps[$1.1].id) } }
+        let widest = rw.max() ?? 0
+        for (r, row) in all.enumerated() {
+            var x: CGFloat = 6 + (widest - rw[r])
+            for (pos, i) in row.enumerated() {
+                x += (pos > 0 ? 2 : 0) + (i == extra.count && i > 0 ? 9 : 0)
+                let w = cellWidth(apps[i].id)
+                if apps[i].id == id { return x + w / 2 }
+                x += w
+            }
+        }
+        return nil
     }
 }
 
@@ -189,26 +220,19 @@ struct ShelfView: View {
         }
         .onAppear { model.choose = pick }
         // 数字一变宽度就跳，只让格子变宽、不变窄
-        .onReceive(book.$looks) { looks in for (id, look) in looks where look.size.width > model.widths[id] ?? 0 { model.widths[id] = look.size.width } }
+        .onReceive(book.$widths) { known in
+            for (id, w) in known where w > (model.widths[id] ?? 0) + 0.5 { model.widths[id] = w }
+        }
     }
 
-    /// 一行放不下就换行
-    private var rows: [[Int]] {
-        var rows: [[Int]] = [[]], used = 0.0
-        for i in model.apps.indices where book.blank[model.apps[i].id] == nil {
-            let width = (model.widths[model.apps[i].id] ?? 30) + 10
-            if used + width > 720, !rows[rows.count - 1].isEmpty { rows.append([]); used = 0 }
-            rows[rows.count - 1].append(i); used += width
-        }
-        return rows
-    }
+    private var rows: [[Int]] { model.rows(blank: book.blank) }
 
     @ViewBuilder private func cell(_ i: Int) -> some View {
         let app = model.apps[i], lit = model.hovered == app.id || model.selected == i, isOpen = model.opened == app.id
         if i == model.extra.count, i > 0 { Divider().frame(height: 22).padding(.horizontal, 3) }
         Button { pick(app) } label: {
             face(app)
-                .frame(minWidth: (model.widths[app.id] ?? 28) + 8, minHeight: 34)
+                .frame(minWidth: model.cellWidth(app.id), minHeight: 34)
                 .background(isOpen ? Color.primary.opacity(0.22) : lit ? Color.primary.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 8))
                 .overlay(alignment: .topTrailing) {
                     if model.numbers, i < 10 {
@@ -238,36 +262,63 @@ final class ShelfPanel: NSPanel {
     var onClick: () -> Void = {}
     /// 弹出来的东西要占用这一条的地方时，先隐去
     var isCovered = false { didSet { if isCovered != oldValue { alphaValue = isCovered ? 0 : 1 } } }
+    private static let cornerMask = mask(radius: 14)
+    private static var spare: (glass: NSVisualEffectView, host: NSHostingView<AnyView>)?
+    private let glass: NSVisualEffectView
     private let host: NSHostingView<AnyView>
     private let stay: () -> Double
     private var monitors: [Any] = [], observers: [(NotificationCenter, NSObjectProtocol)] = [], timer: Timer?, away = 0.0
-    private var watches: Set<AnyCancellable> = [], ground: NSScreen?
+    private var watches: Set<AnyCancellable> = [], ground: NSScreen?, dismissed = false
     private(set) var anchor: NSRect?
+
+    /// 启动后空闲时预热一次 SwiftUI 与毛玻璃宿主视图，把首次点击的冷启动耗时挪到前面。
+    static func warmUp() {
+        guard spare == nil else { return }
+        let pair = makeContainer(AnyView(EmptyView()))
+        _ = pair.host.fittingSize
+        let probe = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 64, height: 46), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        probe.contentView = pair.glass; probe.contentView = nil
+        spare = pair
+    }
+    private static func makeContainer(_ root: AnyView) -> (glass: NSVisualEffectView, host: NSHostingView<AnyView>) {
+        let host = NSHostingView(rootView: root)
+        let glass = NSVisualEffectView(frame: .zero)
+        glass.material = .menu; glass.blendingMode = .behindWindow; glass.state = .active; glass.maskImage = cornerMask
+        host.autoresizingMask = [.width, .height]; glass.addSubview(host)
+        return (glass, host)
+    }
 
     init(_ content: some View, model: ShelfModel?, stay: @escaping () -> Double) {
         self.model = model; self.stay = stay
-        host = NSHostingView(rootView: AnyView(content.padding(6)))
-        super.init(contentRect: NSRect(origin: .zero, size: host.fittingSize), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        isOpaque = false; backgroundColor = .clear; hasShadow = true
+        let root = AnyView(content.padding(6))
+        let pair = Self.spare.map { s -> (glass: NSVisualEffectView, host: NSHostingView<AnyView>) in Self.spare = nil; s.host.rootView = root; return s } ?? Self.makeContainer(root)
+        glass = pair.glass; host = pair.host
+        let size = host.fittingSize
+        super.init(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        isOpaque = false; backgroundColor = .clear; hasShadow = true; animationBehavior = .none
         level = NSWindow.Level(rawValue: Cover.level.rawValue + 1); hidesOnDeactivate = false; isReleasedWhenClosed = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        let glass = NSVisualEffectView(frame: NSRect(origin: .zero, size: frame.size))
-        glass.material = .menu; glass.blendingMode = .behindWindow; glass.state = .active
-        glass.maskImage = Self.mask(radius: 14)
-        host.frame = glass.bounds; host.autoresizingMask = [.width, .height]
-        glass.addSubview(host)
+        glass.frame = NSRect(origin: .zero, size: frame.size); host.frame = glass.bounds
         contentView = glass
-        guard model != nil else { return }
+        guard let model else { return }
         // 图标上的字是跟着桌面背景变深变浅的，底色要配得上
         LookBook.shared.$darkInk.sink { [weak self] dark in if !LookBook.shared.looks.isEmpty || Camera.allowed { self?.appearance = NSAppearance(named: dark ? .aqua : .darkAqua) } }.store(in: &watches)
-        LookBook.shared.$looks.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.fit() }.store(in: &watches)
+        // 只在格子真的变宽或增减时重算大小，每秒刷新实时数字不惊动窗口布局
+        model.$widths.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.fit() }.store(in: &watches)
+        LookBook.shared.$blank.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in self?.fit() }.store(in: &watches)
     }
-    /// 图标一个个换成真实的样子，宽度会变；中间对准折栏图标不动
+    /// 首次见到某个宽图标、非变宽不可时调大小；鼠标正停在某格上时稳住那一格不动。
     private func fit() {
         guard isVisible, let ground else { return }
         let size = host.fittingSize
         guard abs(size.width - frame.width) > 0.5 || abs(size.height - frame.height) > 0.5 else { return }
-        setFrame(NSRect(origin: Self.place(size, under: anchor, mouse: NSPoint(x: frame.midX, y: frame.midY), screen: ground.frame, barHeight: ground.menuBarHeight), size: size), display: true)
+        let pin = app(at: NSEvent.mouseLocation).flatMap { id in rect(of: id).flatMap { old in model?.predictedMidX(of: id, blank: LookBook.shared.blank).map { (old.midX, $0) } } }
+        setFrame(NSRect(origin: Self.placeResized(size, under: anchor, mouse: NSPoint(x: frame.midX, y: frame.midY), screen: ground.frame, barHeight: ground.menuBarHeight, pin: pin), size: size), display: true)
+    }
+    static func placeResized(_ size: NSSize, under handle: NSRect?, mouse: NSPoint, screen: NSRect, barHeight: CGFloat, pin: (oldMidX: CGFloat, newLocalMidX: CGFloat)?) -> NSPoint {
+        var origin = place(size, under: handle, mouse: mouse, screen: screen, barHeight: barHeight)
+        if let pin { origin.x = min(max(pin.oldMidX - pin.newLocalMidX, screen.minX + 8), screen.maxX - size.width - 8) }
+        return origin
     }
     /// 某一格在屏幕上的位置
     func rect(of id: String) -> NSRect? { model?.frames[id].map { NSRect(x: frame.minX + $0.minX, y: frame.maxY - $0.maxY, width: $0.width, height: $0.height) } }
@@ -305,6 +356,7 @@ final class ShelfPanel: NSPanel {
     func show(under handle: NSRect?) {
         guard let screen = handle.flatMap({ h in NSScreen.screens.first { $0.frame.contains(NSPoint(x: h.midX, y: h.midY)) } }) ?? NSScreen.underMouse else { return }
         anchor = handle; ground = screen
+        if model != nil { LookBook.shared.beginSession() }
         setFrameOrigin(Self.place(frame.size, under: handle, mouse: NSEvent.mouseLocation, screen: screen.frame, barHeight: screen.menuBarHeight))
         orderFrontRegardless(); if model != nil { makeKey() }
         // 点别处就关。点在自己上面的不算，全局监听也收不到自己的点击
@@ -324,9 +376,20 @@ final class ShelfPanel: NSPanel {
         if away >= stay() { onLeave() }
     }
     func dismiss() {
-        timer?.invalidate(); timer = nil
+        guard !dismissed else { return }
+        dismissed = true
+        if model != nil { LookBook.shared.endSession() }
+        timer?.invalidate(); timer = nil; watches.removeAll()
         monitors.forEach(NSEvent.removeMonitor); monitors = []
         observers.forEach { $0.removeObserver($1) }; observers = []
-        orderOut(nil)
+        ignoresMouseEvents = true
+        let finish = { [weak self] in
+            guard let self else { return }
+            self.orderOut(nil); self.alphaValue = 1; self.ignoresMouseEvents = false
+            if Self.spare == nil { self.host.rootView = AnyView(EmptyView()); self.contentView = nil; Self.spare = (self.glass, self.host) }
+        }
+        guard isVisible, !isCovered, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return finish() }
+        // 和系统菜单一样：打开无动画，关掉时很快淡出
+        NSAnimationContext.runAnimationGroup({ $0.duration = 0.08; animator().alphaValue = 0 }, completionHandler: { MainActor.assumeIsolated { finish() } })
     }
 }

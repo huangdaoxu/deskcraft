@@ -233,21 +233,25 @@ import Combine
         processes = catalog.processes; stale = catalog.stale
         if apps != catalog.apps { apps = catalog.apps }
 
-        let want = wanted(list)
         let old = Set(Ledger(home: home).ids)
+        let want = wanted(list, ours: old)
         let known = old.filter { list.entry($0) != nil } // 名单里已经没有的，没什么可放
         var close: Set<String> = rejected ? [] : want.subtracting(pending).filter { list.entry($0)?.on == true }
         let open = known.subtracting(want).filter { list.entry($0)?.on == false }
-        if known.union(close) != old, !record(known.union(close), list) { close = [] } // 记账失败就什么都不关
+        let bookChanged = known.union(close) != old
+        if bookChanged, !record(known.union(close), list) { close = [] } // 记账失败就什么都不关
 
-        if !open.isEmpty { writes += 1; if !store.flip(Array(open), on: true) { rejected = true } }
-        if !close.isEmpty, !rejected {
+        let after: [SwitchList.Entry], toClose = rejected ? [] : close
+        if !open.isEmpty || !toClose.isEmpty {
             writes += 1
-            // 写不进去时读回来的却是自己写的值，要改回去
-            if !store.flip(Array(close), on: false) { rejected = true; _ = store.flip(Array(close), on: true) }
-        }
-
-        let after = store.load()?.entries ?? list, book = Set(Ledger(home: home).ids)
+            if let verified = store.apply(open: open, close: toClose) { after = verified.entries }
+            else {
+                rejected = true
+                if !toClose.isEmpty { _ = store.flip(Array(open.union(toClose)), on: true) } // 写不进去时读回来的却是自己写的值，要改回去
+                after = store.load()?.entries ?? list
+            }
+        } else { after = list }
+        let book = bookChanged ? Set(Ledger(home: home).ids) : old
         closed = book.intersection(want).filter { after.entry($0)?.on == false }
         released = book.filter { after.entry($0)?.on == true }
         verified.formIntersection(closed)
@@ -259,7 +263,7 @@ import Combine
         confirm(changed: [closed, released] != before)
     }
     /// 现在该关着哪些开关。
-    private func wanted(_ list: [SwitchList.Entry]) -> Set<String> {
+    private func wanted(_ list: [SwitchList.Entry], ours: Set<String>) -> Set<String> {
         var ids: [String] = []
         let a = settings.arrangement
         if settings.enabled {
@@ -274,7 +278,6 @@ import Combine
         var want = Set(ids).subtracting(stale)
         if let trying { want.insert(trying) }
         if let fixing { want.remove(fixing) }
-        let ours = Set(Ledger(home: home).ids)
         // 本来就关着、账本里又没有的，是用户自己关的，不碰。同一个键有两条的，分不清该动哪条，也不碰
         return want.filter { id in
             let mine = list.filter { $0.id == id }
@@ -306,7 +309,8 @@ import Combine
         let a = settings.arrangement
         let known = Set(a.keep + a.fold + a.never).union(noEffect).union(Ledger(home: home).ids)
         for (old, new) in AppCatalog.renames(list, running, known) { rename(old, to: new, list) }
-        // 账已经销掉的是外面放回的（比如命令行 restore），不算用户打开
+        // 账已经销掉的是外面放回的（比如命令行 restore），不算用户打开。
+        // App 更新换了键，新键一开始就是开着的，也不算：账还在旧键上，下面照旧收起来
         for id in closed.intersection(Ledger(home: home).ids) where list.entry(id)?.on == true {
             closed.remove(id); verified.remove(id)
             // 刚启动的多半是系统重新登记，不是用户打开的，照旧收着

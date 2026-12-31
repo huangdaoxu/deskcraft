@@ -16,25 +16,51 @@ struct RunningApp: Equatable {
         return [id, parent, parts.count > 3 ? parts.dropLast().joined(separator: ".") : nil].compactMap { $0 }
     }
 
+    @MainActor private static var cachedAll: [RunningApp]?
+    @MainActor private static var cachedLookups: [String: (name: String, icon: NSImage)?] = [:]
+    @MainActor private static var cachedParents: [String: String?] = [:]
+    @MainActor private static var cacheObserver: NSKeyValueObservation?
+
+    /// 进程列表变化时清缓存，平时切图标不重复扫系统进程和查图标
+    @MainActor static func invalidate() { cachedAll = nil; cachedLookups.removeAll(); cachedParents.removeAll() }
+    @MainActor private static func armCache() {
+        guard cacheObserver == nil else { return }
+        cacheObserver = NSWorkspace.shared.observe(\.runningApplications) { _, _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { invalidate() } }
+        }
+    }
+
     @MainActor static func all() -> [RunningApp] {
-        NSWorkspace.shared.runningApplications.compactMap { a in
+        armCache()
+        if let cachedAll { return cachedAll }
+        let list = NSWorkspace.shared.runningApplications.compactMap { a -> RunningApp? in
             guard let id = a.bundleIdentifier, let url = a.bundleURL else { return nil }
             let parts = url.pathComponents
             var parent: String?
             if let i = parts.firstIndex(where: { $0.hasSuffix(".app") }), i < parts.count - 1 {
-                parent = Bundle(path: NSString.path(withComponents: Array(parts[...i])))?.bundleIdentifier
+                let outer = NSString.path(withComponents: Array(parts[...i]))
+                if let hit = cachedParents[outer] { parent = hit }
+                else { let found = Bundle(path: outer)?.bundleIdentifier; cachedParents[outer] = found; parent = found }
             }
             return RunningApp(id: id, parent: parent, path: url.path, pid: a.processIdentifier, name: a.localizedName ?? id, launched: a.launchDate)
         }
+        cachedAll = list
+        return list
     }
     /// 没有 Dock 图标的 App 启动时不发通知，只能观察这个列表。
     @MainActor static func watch(_ changed: @escaping @MainActor @Sendable () -> Void) -> AnyObject? {
-        NSWorkspace.shared.observe(\.runningApplications) { _, _ in DispatchQueue.main.async { MainActor.assumeIsolated { changed() } } }
+        NSWorkspace.shared.observe(\.runningApplications) { _, _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { invalidate(); changed() } }
+        }
     }
     @MainActor static func lookup(_ id: String) -> (name: String, icon: NSImage)? {
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return nil }
+        armCache()
+        if let hit = cachedLookups[id] { return hit }
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { cachedLookups.updateValue(nil, forKey: id); return nil }
         let name = FileManager.default.displayName(atPath: url.path)
-        return (name.hasSuffix(".app") ? String(name.dropLast(4)) : name, NSWorkspace.shared.icon(forFile: url.path))
+        let result = (name.hasSuffix(".app") ? String(name.dropLast(4)) : name, NSWorkspace.shared.icon(forFile: url.path))
+        cachedLookups[id] = result
+        return result
     }
 }
 

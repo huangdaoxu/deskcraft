@@ -1,58 +1,147 @@
 // 图标在菜单栏上真实的样子，由后台拍下来（Stage.swift），下方那一条和排列页都用它。
 import AppKit
+import ImageIO
+import UniformTypeIdentifiers
 
-/// 上次见到的存在本机，下次一打开就有。
+/// 上次见到的存在本机，下次一打开就有。编码、拷小图和写盘都在后台做，不堵主线程。
 @MainActor final class LookBook: ObservableObject {
     static let shared = LookBook()
     @Published private(set) var looks: [String: NSImage] = [:]
+    /// 每个图标最近 5 次打开各自见过的最大宽度里最大的那个（点）；改窄后再开几次就会自然缩回
+    @Published private(set) var widths: [String: Double] = [:]
     /// 菜单栏上的字是深色还是浅色，由桌面背景决定。底色要跟着配，不然看不清。两种各存一套，换桌面时不用重拍
     @Published private(set) var darkInk = UserDefaults.standard.object(forKey: "darkInk") as? Bool ?? true
     /// 放出来也没多出东西的：在运行，但现在没有菜单栏图标。记下是什么时候看的
     @Published private(set) var blank: [String: Date] = [:]
     /// 每个样子的缩略图，用来在菜单栏的截图里认出它
     private(set) var faces: [String: Runs.Run] = [:]
+    /// 上一次落定时的独立小图，用来在后台比较新旧是不是几乎一样（不拽着整条菜单栏大图）
+    private var raw: [String: CGImage] = [:]
+    /// 最近 5 次打开各自见过的最大宽度
+    private var history: [String: [Double]] = [:]
+    private var sessionMax: [String: Double] = [:]
+    private var inSession = false
+    /// 每个图标的后台更新序号，旧任务回来时不能盖掉新任务
+    private var seq: [String: Int] = [:]
     /// 上次去看它是什么时候。未读数这类会变，隔一阵就重看
     private var seen: [String: Double] = [:]
     private var home: URL?
+    private let io = DispatchQueue(label: "bardrawer.lookbook", qos: .utility)
     private var folder: URL? { home?.appendingPathComponent(darkInk ? "looks/dark" : "looks/light") }
     private var blankFile: URL? { home?.appendingPathComponent("looks/none.json") }
+    private var widthsFile: URL? { home?.appendingPathComponent("looks/widths.json") }
 
     func load(_ home: URL) {
         self.home = home
+        inSession = false; sessionMax = [:]; history = [:]; widths = [:]
         if let blankFile, let data = try? Data(contentsOf: blankFile) { blank = (try? JSONDecoder().decode([String: Date].self, from: data)) ?? [:] }
+        if let widthsFile, let data = try? Data(contentsOf: widthsFile) {
+            if let h = try? JSONDecoder().decode([String: [Double]].self, from: data) { history = h }
+            else if let old = try? JSONDecoder().decode([String: Double].self, from: data) { history = old.mapValues { [$0] } }
+            widths = history.compactMapValues { $0.max() }
+        }
         reload()
     }
     private func reload() {
-        var found: [String: NSImage] = [:]; faces = [:]; seen = [:]
+        var found: [String: NSImage] = [:], dirty = false
+        faces = [:]; raw = [:]; seen = [:]; seq = [:]
         for file in folder.flatMap({ try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil) }) ?? [] where file.pathExtension == "png" {
             guard let image = NSImage(contentsOf: file), image.size.width > 0, let picture = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { continue }
             let id = file.deletingPathExtension().lastPathComponent
-            found[id] = image; faces[id] = Runs(picture, scale: CGFloat(picture.width) / image.size.width).whole
+            found[id] = image; raw[id] = picture; faces[id] = Runs(picture, scale: CGFloat(picture.width) / image.size.width).whole
+            let w = Double(image.size.width)
+            if history[id] == nil { history[id] = [w]; widths[id] = w; dirty = true }
         }
         looks = found
+        if dirty { saveWidths() }
     }
-    /// save：存到本机。实时画面一秒变两次，不存。
+    /// 开始一次那一条的打开周期，记录这次每个图标见过的最大宽度
+    func beginSession() { inSession = true; sessionMax = [:] }
+    /// 关掉那一条时把这次各自见过的最大宽度推进最近 5 次窗口，并刷新对外宽度
+    func endSession() {
+        guard inSession else { return }
+        inSession = false
+        let snap = sessionMax; sessionMax = [:]
+        guard !snap.isEmpty else { return }
+        for (id, maxW) in snap {
+            let next = Array(((history[id] ?? []) + [maxW]).suffix(5))
+            history[id] = next
+            if let m = next.max(), abs((widths[id] ?? 0) - m) > 0.1 { widths[id] = m }
+        }
+        saveWidths()
+    }
+    /// 记住的宽度（最近 5 次打开里的最大宽度）；没记过的用当前样子
+    func width(of id: String) -> Double? {
+        if let w = widths[id], w > 0 { return w }
+        let b = Double(looks[id]?.size.width ?? 0)
+        return b > 0 ? b : nil
+    }
+
+    /// save：存到本机。实时画面每秒刷新，不存；新旧几乎一样时不换图、不写盘。
     func set(_ id: String, _ picture: CGImage, scale: CGFloat, save: Bool) {
         let size = NSSize(width: CGFloat(picture.width) / scale, height: CGFloat(picture.height) / scale)
-        looks[id] = NSImage(cgImage: picture, size: size)
-        guard save else { return }
-        seen[id] = awakeTime(); faces[id] = Runs(picture, scale: scale).whole
-        if blank.removeValue(forKey: id) != nil { saveBlank() }
-        guard let folder else { return }
-        let rep = NSBitmapImageRep(cgImage: picture); rep.size = size
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try? rep.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent(id + ".png"), options: .atomic)
+        let w = Double(size.width)
+        if inSession {
+            if w > (sessionMax[id] ?? 0) { sessionMax[id] = w }
+            let cap = max(history[id]?.max() ?? 0, sessionMax[id] ?? w)
+            if cap > (widths[id] ?? 0) + 0.5 { widths[id] = cap }
+        } else if history[id] == nil {
+            history[id] = [w]; widths[id] = w; saveWidths()
+        } else if w > (widths[id] ?? 0) + 0.5 {
+            var h = history[id] ?? []; h[h.count - 1] = max(h[h.count - 1], w)
+            history[id] = h; widths[id] = w; saveWidths()
+        }
+        if save {
+            seen[id] = awakeTime()
+            if blank.removeValue(forKey: id) != nil { saveBlank() }
+        }
+        let token = (seq[id] ?? 0) + 1
+        seq[id] = token
+        let first = looks[id] == nil
+        if first { looks[id] = NSImage(cgImage: picture, size: size) }
+        let oldRaw = first ? nil : raw[id], oldFace = first ? nil : faces[id]
+        let outFolder = save ? folder : nil, dark = darkInk
+        io.async { [weak self] in
+            let newFace = save ? Runs(picture, scale: scale).whole : nil
+            if !first, Self.looksSame(oldRaw, picture, oldFace: oldFace, newFace: newFace) { return }
+            // 从整条菜单栏截图里 cropping 出来的图会拽着整张大图不放，拷成独立小图省内存
+            let tight = Self.tightCopy(picture) ?? picture
+            if let outFolder { Self.writePNG(tight, scale: scale, to: outFolder.appendingPathComponent(id + ".png")) }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self, self.seq[id] == token, self.darkInk == dark else { return }
+                    self.looks[id] = NSImage(cgImage: tight, size: size)
+                    self.raw[id] = tight
+                    if let newFace { self.faces[id] = newFace }
+                }
+            }
+        }
     }
+
     /// 去看了，没看到图标。以前见过的，照旧用以前的样子；sure：它自己也说没有图标，旧的就不要了。
     func missing(_ id: String, sure: Bool = false) {
         seen[id] = awakeTime()
-        if sure, looks.removeValue(forKey: id) != nil { faces[id] = nil; if let folder { try? FileManager.default.removeItem(at: folder.appendingPathComponent(id + ".png")) } }
+        if sure, looks.removeValue(forKey: id) != nil {
+            faces[id] = nil; raw[id] = nil; seq[id] = (seq[id] ?? 0) + 1
+            if let url = folder?.appendingPathComponent(id + ".png") { io.async { try? FileManager.default.removeItem(at: url) } }
+        }
         if looks[id] == nil { blank[id] = Date(); saveBlank() }
     }
     private func saveBlank() {
-        guard let blankFile else { return }
-        try? FileManager.default.createDirectory(at: blankFile.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? JSONEncoder().encode(blank).write(to: blankFile, options: .atomic)
+        guard let url = blankFile else { return }
+        let snap = blank
+        io.async {
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? JSONEncoder().encode(snap).write(to: url, options: .atomic)
+        }
+    }
+    private func saveWidths() {
+        guard let url = widthsFile else { return }
+        let snap = history
+        io.async {
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? JSONEncoder().encode(snap).write(to: url, options: .atomic)
+        }
     }
     /// 该重看了：有图标的 20 秒，没图标的 10 分钟
     func isOld(_ id: String) -> Bool { blank[id].map { Date().timeIntervalSince($0) > 600 } ?? (awakeTime() - (seen[id] ?? -.infinity) > 20) }
@@ -60,5 +149,49 @@ import AppKit
     func ink(dark: Bool) {
         guard dark != darkInk else { return }
         UserDefaults.standard.set(dark, forKey: "darkInk"); darkInk = dark; reload()
+    }
+
+    /// 拷成只占自身像素大小的独立小图，放掉背后的整条菜单栏大缓冲区。
+    nonisolated static func tightCopy(_ image: CGImage) -> CGImage? {
+        let w = image.width, h = image.height
+        guard w > 0, h > 0, let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                                space: image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!,
+                                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return ctx.makeImage()
+    }
+
+    /// 后台判断新旧截图是不是几乎一模一样：既防静态图标白白闪一下，又不漏掉宽图标里单个数字的变化。
+    nonisolated private static func looksSame(_ old: CGImage?, _ now: CGImage, oldFace: Runs.Run?, newFace: Runs.Run?) -> Bool {
+        guard let old, abs(old.width - now.width) <= 1, abs(old.height - now.height) <= 1 else { return false }
+        if let oldFace, let newFace, abs(oldFace.width - newFace.width) > 0.6 || oldFace.difference(newFace) >= 0.03 { return false }
+        let w = min(old.width, now.width), h = min(old.height, now.height)
+        guard w > 0, h > 0 else { return true }
+        func rgba(_ img: CGImage) -> [UInt8]? {
+            var buf = [UInt8](repeating: 0, count: w * h * 4)
+            guard let ctx = CGContext(data: &buf, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return buf
+        }
+        guard let a = rgba(old), let b = rgba(now) else { return false }
+        var diffPx = 0
+        for i in stride(from: 0, to: a.count, by: 4) {
+            let d = max(max(abs(Int(a[i]) - Int(b[i])), abs(Int(a[i + 1]) - Int(b[i + 1]))),
+                        max(abs(Int(a[i + 2]) - Int(b[i + 2])), abs(Int(a[i + 3]) - Int(b[i + 3]))))
+            if d > 24 { diffPx += 1; if diffPx >= 12 { return false } }
+        }
+        return true
+    }
+
+    /// 用 ImageIO 在后台编码 PNG 并写盘，带上 DPI 让下次读回来的逻辑宽高不变。
+    nonisolated private static func writePNG(_ image: CGImage, scale: CGFloat, to url: URL) {
+        let data = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil) else { return }
+        let dpi = 72.0 * Double(scale)
+        CGImageDestinationAddImage(dest, image, [kCGImagePropertyDPIWidth: dpi, kCGImagePropertyDPIHeight: dpi] as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? (data as Data).write(to: url, options: .atomic)
     }
 }

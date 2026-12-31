@@ -143,6 +143,7 @@ private func status(_ home: URL) -> Int32 {
         if !quiet { handle = Handle(engine: engine); triggers = Triggers(engine: engine) }
         LookBook.shared.load(engine.home)
         engine.start()
+        if !quiet { soon(1.2) { ShelfPanel.warmUp() } }
         note("就绪") // 日志
         if !engine.settings.welcomed || engine.phase == .needsFile { reopen() }
         if !quiet { warnAboutRivals() }

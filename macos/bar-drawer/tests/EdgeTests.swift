@@ -13,6 +13,13 @@ extension EngineTests {
         let kept = away.ledger == [chat, stats]; a.unfold()
         check("换键时那个程序没在运行：账跟过去，展开放得回", kept && away.hidden.isEmpty)
         a.stop()
+        // App 更新换了键，新键一开始就是开着的，旧键过期了但还留在名单里
+        let updated = make("rekey-open", entry(meter, true, [binary("/Applications/Stats.app/Contents/Resources/Bar.app/Contents/MacOS/Bar")]), [meterApp])
+        let o = updated.engine(fold: [meter])
+        updated.rewrite(entry(meter, false, [gone]) + entry(stats, true, [id(meter)]))
+        o.refresh()
+        check("App 更新换了键，新键是开着的：不当成用户打开的，照旧收着", o.settings.arrangement.fold == [stats] && updated.hidden.contains(stats))
+        o.stop()
     }
     /// 标识相近的两个独立 App：正式版和测试版
     @MainActor static func neighbours() async {

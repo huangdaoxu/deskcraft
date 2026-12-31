@@ -21,8 +21,29 @@ extension Snapshots {
             ("FPS 79   MEM 39%   16 KB/s" as NSString).draw(at: NSPoint(x: 46, y: 9), withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)]); return true
         }.cgImage(forProposedRect: nil, context: nil, hints: nil)!
         LookBook.shared.set("monitor", wide, scale: CGFloat(wide.width) / 214, save: false)
-        let real = shelf(8); shot(real, "shelf-real", activeLook: false, contentOnly: true)
+        let real = shelf(8)
+        let initW = real.frame.width
+        shot(real, "shelf-real", activeLook: false, contentOnly: true)
         check("很宽的图标按真实宽度显示", real.model!.widths["monitor"].map { abs($0 - 214) < 1 } == true)
+        check("那一条一出来就是最终宽度，不再二次撑宽", abs(real.frame.width - initW) < 0.5)
+        // 验证手改 settings.json 造成两栏重复 App 时 ShelfModel.init 不崩溃
+        let dupEng = FoldEngine.preview(folded: true)
+        dupEng.update { $0.arrangement.fold = ["monitor"]; $0.arrangement.never = ["monitor"] }
+        let dupModel = ShelfModel(dupEng, all: true, numbers: false)
+        check("重复键出现在两栏时 ShelfModel 不崩溃", dupModel.widths["monitor"] != nil)
+        // 验证最近 5 次打开的最大宽度窗口：改窄后开 4 次仍保持原宽，第 5 次自然缩回
+        let narrow = NSImage(size: NSSize(width: 90, height: 33), flipped: false) { _ in NSColor.black.setFill(); NSRect(x: 4, y: 8, width: 82, height: 16).fill(); return true }.cgImage(forProposedRect: nil, context: nil, hints: nil)!
+        let lbDir = FileManager.default.temporaryDirectory.appendingPathComponent("bardrawer-lb-\(getpid())")
+        defer { try? FileManager.default.removeItem(at: lbDir) }
+        LookBook.shared.load(lbDir)
+        for _ in 0..<5 { LookBook.shared.beginSession(); LookBook.shared.set("meter", wide, scale: CGFloat(wide.width) / 214, save: false); LookBook.shared.endSession() }
+        let w5 = LookBook.shared.width(of: "meter") ?? 0
+        for _ in 0..<4 { LookBook.shared.beginSession(); LookBook.shared.set("meter", narrow, scale: CGFloat(narrow.width) / 90, save: false); LookBook.shared.endSession() }
+        let wAfter4 = LookBook.shared.width(of: "meter") ?? 0
+        LookBook.shared.beginSession(); LookBook.shared.set("meter", narrow, scale: CGFloat(narrow.width) / 90, save: false); LookBook.shared.endSession()
+        let wAfter5 = LookBook.shared.width(of: "meter") ?? 0
+        check("最近 5 次打开最大宽度：前 4 次不乱缩，第 5 次自然恢复窄宽", abs(w5 - 214) < 1 && abs(wAfter4 - 214) < 1 && abs(wAfter5 - 90) < 1)
+        LookBook.shared.set("monitor", wide, scale: CGFloat(wide.width) / 214, save: false)
         LookBook.shared.missing("chat")
         check("没有图标的记下来，不列出", Set(LookBook.shared.blank.keys) == ["chat"])
 
@@ -42,5 +63,19 @@ extension Snapshots {
         check("贴在菜单栏下面，对准折栏图标", place(handle(1000)) == NSPoint(x: 869, y: 898))
         check("靠近右边时往里挪，不出屏幕", place(handle(1480)).x == 1204)
         check("读不到折栏图标的位置：放在鼠标下面", place(nil).x == 950 && place(NSRect(x: 0, y: -33, width: 17, height: 33), mouse: 700).x == 550)
+        let pinOrigin = ShelfPanel.placeResized(NSSize(width: 480, height: 46), under: handle(1000), mouse: NSPoint(x: 1000, y: 900), screen: screen, barHeight: 33, pin: (oldMidX: 980, newLocalMidX: 160))
+        check("非变宽不可时，鼠标底下的那一格原地不动", abs((pinOrigin.x + 160) - 980) < 0.5)
+        let barCtx = CGContext(data: nil, width: 96, height: 66, bitsPerComponent: 8, bytesPerRow: 96 * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        barCtx.setFillColor(red: 0.5, green: 0.5, blue: 0.5, alpha: 0.18); barCtx.fill(CGRect(x: 4, y: 8, width: 68, height: 50))
+        barCtx.setFillColor(red: 0.0, green: 0.0, blue: 0.0, alpha: 0.85); barCtx.fill(CGRect(x: 24, y: 20, width: 28, height: 22))
+        barCtx.setFillColor(red: 0.0, green: 0.0, blue: 0.0, alpha: 0.90); barCtx.fill(CGRect(x: 80, y: 20, width: 10, height: 22)) // 旁边的其他图标不应被擦掉
+        let sampleBar = barCtx.makeImage()!
+        let cal = Curtain.calibrateHandle(icons: sampleBar, cropPx: CGRect(x: 0, y: 0, width: 76, height: 66), scale: 2, widthPt: 38, heightPt: 33, folded: false)
+        let erased = Curtain.erase(sampleBar, rect: CGRect(x: 0, y: 0, width: 76, height: 66))!
+        var ePx = [UInt8](repeating: 0, count: 96 * 66 * 4)
+        CGContext(data: &ePx, width: 96, height: 66, bitsPerComponent: 8, bytesPerRow: 96 * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.draw(erased, in: CGRect(x: 0, y: 0, width: 96, height: 66))
+        var maxIn = 0, maxOut = 0
+        for y in 0..<66 { for x in 0..<96 { let a = Int(ePx[(y * 96 + x) * 4 + 3]); if x < 76 { maxIn = max(maxIn, a) } else { maxOut = max(maxOut, a) } } }
+        check("幕布擦除折栏高亮胶囊、保留旁边图标并还原真实墨色", maxIn == 0 && maxOut > 200 && cal.ink.alphaComponent > 0.75 && cal.ink.redComponent < 0.1)
     }
 }

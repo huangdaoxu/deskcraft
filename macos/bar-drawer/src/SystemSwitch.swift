@@ -87,11 +87,27 @@ struct SwitchStore {
     }
     func load() -> SwitchList? { if case .list(let l) = read() { l } else { nil } }
 
-    /// 一次写入翻好几个 App，省得图标一个一个地闪。现读现改，其他记录一个字都不动。
+    /// 一次读写翻好几个 App，省得图标一个一个地闪。现读现改，其他记录一个字都不动。
     func flip(_ ids: [String], on: Bool) -> Bool {
-        guard var list = load() else { return false }
-        for e in list.entries where e.on != on && ids.contains(e.id ?? "") { list.set(e, on: on) }
-        return save(list) && load()?.entries.allSatisfy { !ids.contains($0.id ?? "") || $0.on == on } == true
+        let set = Set(ids)
+        return apply(open: on ? set : [], close: on ? [] : set) != nil
+    }
+    /// 一次写入同时完成打开和关掉两批开关，返回写入后读回的名单；失败返回 nil。
+    func apply(open: Set<String>, close: Set<String>) -> SwitchList? {
+        guard var list = load() else { return nil }
+        for e in list.entries {
+            guard let id = e.id else { continue }
+            if open.contains(id), !e.on { list.set(e, on: true) }
+            else if close.contains(id), e.on { list.set(e, on: false) }
+        }
+        guard save(list), let verify = load() else { return nil }
+        let ok = verify.entries.allSatisfy { e in
+            guard let id = e.id else { return true }
+            if open.contains(id) { return e.on }
+            if close.contains(id) { return !e.on }
+            return true
+        }
+        return ok ? verify : nil
     }
     /// 删掉一条过期记录，等系统重新登记。删之前整份备份。
     func forget(_ id: String, backup: URL) -> Bool {
