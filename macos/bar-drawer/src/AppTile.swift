@@ -26,7 +26,7 @@ final class AppTile: NSButton, NSDraggingSource {
         target = self
         action = #selector(showMenu)
         let style = NSImage.SymbolConfiguration(pointSize: 13, weight: .bold).applying(.init(paletteColors: [.white, .systemOrange]))
-        badge.image = NSImage(systemSymbolName: "exclamationmark.circle.fill", accessibilityDescription: "开关失灵")?.withSymbolConfiguration(style)
+        badge.image = NSImage(systemSymbolName: "exclamationmark.circle.fill", accessibilityDescription: String(localized: "开关失灵"))?.withSymbolConfiguration(style)
         badge.setAccessibilityElement(false)
         addSubview(badge)
     }
@@ -52,18 +52,18 @@ final class AppTile: NSButton, NSDraggingSource {
         badge.isHidden = app.health != .stale
 
         toolTip = switch (app.health, running) {
-        case (.stale, _): "\(app.name)：开关失灵了。点一下，选「修复…」。"
-        case (.noEffect, _): "\(app.name)：已经收起，但菜单栏没有变化，它可能本来就没有图标。图标明明还在的话，点一下，选「修复…」。"
-        case (.ok, false): "\(app.name)：没在运行。它的位置会保留。"
-        case (.ok, true): item.isCrowdedOut ? "\(app.name)：菜单栏放不下，被系统藏起来了。" : app.name
+        case (.stale, _): String(localized: "\(app.name)：开关失灵了。点一下，选「修复…」。")
+        case (.noEffect, _): String(localized: "\(app.name)：已经收起，但菜单栏没有变化，它可能本来就没有图标。图标明明还在的话，点一下，选「修复…」。")
+        case (.ok, false): String(localized: "\(app.name)：没在运行。它的位置会保留。")
+        case (.ok, true): item.isCrowdedOut ? String(localized: "\(app.name)：菜单栏放不下，被系统藏起来了。") : app.name
         }
         // 旁白读的是按钮的 cell，不是按钮本身
         cell?.setAccessibilityTitle("")
-        cell?.setAccessibilityLabel([app.name, zone.title, app.health == .stale ? "开关失灵" : nil, running ? nil : "没在运行", item.isCrowdedOut ? "菜单栏放不下，被系统藏起来了" : nil].compactMap { $0 }.joined(separator: "，"))
+        cell?.setAccessibilityLabel([app.name, zone.title, app.health == .stale ? String(localized: "开关失灵") : nil, running ? nil : String(localized: "没在运行"), item.isCrowdedOut ? String(localized: "菜单栏放不下，被系统藏起来了") : nil].compactMap { $0 }.joined(separator: String(localized: "，")))
         var actions = Zone.allCases.filter { $0 != zone }.map { to in
-            NSAccessibilityCustomAction(name: "移到「\(to.title)」") { [weak self] in self?.send(to: to); return true }
+            NSAccessibilityCustomAction(name: String(localized: "移到「\(to.title)」")) { [weak self] in self?.send(to: to); return true }
         }
-        if app.health != .ok { actions.append(NSAccessibilityCustomAction(name: "修复…") { [weak self] in self?.startRepair(); return true }) }
+        if app.health != .ok { actions.append(NSAccessibilityCustomAction(name: String(localized: "修复…")) { [weak self] in self?.startRepair(); return true }) }
         cell?.setAccessibilityCustomActions(actions)
         needsLayout = true
     }
@@ -103,7 +103,7 @@ final class AppTile: NSButton, NSDraggingSource {
         }
         if app.health != .ok {
             menu.addItem(.separator())
-            let item = NSMenuItem(title: "修复…", action: #selector(startRepair), keyEquivalent: "")
+            let item = NSMenuItem(title: String(localized: "修复…"), action: #selector(startRepair), keyEquivalent: "")
             item.target = self
             menu.addItem(item)
         }

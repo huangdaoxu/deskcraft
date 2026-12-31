@@ -31,7 +31,7 @@ import SwiftUI
         let off = engine.offIDs
         return apps().filter { $0.isRunning && ($0.id == selected || $0.health == .ok && !off.contains($0.id)) }
     }
-    var selectedName: String { apps().first { $0.id == selected }?.name ?? "这个 App" }
+    var selectedName: String { apps().first { $0.id == selected }?.name ?? String(localized: "这个 App") }
 
     func go(_ step: Step) {
         self.step = step
@@ -76,7 +76,7 @@ struct WelcomeView: View {
         Group {
             if model.phase() == .unknownFormat, model.step != .intro {
                 WelcomeLayout.page {
-                    WelcomeLayout.header("exclamationmark.triangle", .orange, "系统的名单格式变了", "折栏看不懂新的格式，已经停手，什么都没有改。所有图标照常显示。")
+                    WelcomeLayout.header("exclamationmark.triangle", .orange, String(localized: "系统的名单格式变了"), String(localized: "折栏看不懂新的格式，已经停手，什么都没有改。所有图标照常显示。"))
                 } buttons: {
                     Spacer()
                     Button("关闭") { model.close() }.keyboardShortcut(.defaultAction)
@@ -101,9 +101,9 @@ struct WelcomeView: View {
                 Text("欢迎使用折栏").font(.title.bold())
             }
             VStack(alignment: .leading, spacing: 18) {
-                feature("switch.2", "用的是 macOS 自己的开关", "「系统设置 → 菜单栏」里，每个 App 都有「允许在菜单栏显示」。收起就是关掉它，展开就是打开它。")
-                feature("clock.arrow.circlepath", "随时能恢复", "改之前先记下原来的样子，退出时全部放回。哪天不用折栏了，你也能在系统设置里自己打开。")
-                feature("eye.slash", "不联网，不记录按键", "想看到图标原来的样子，要另外允许「录屏」：只截菜单栏和弹出的位置，图片只留在这台电脑上。")
+                feature("switch.2", String(localized: "用的是 macOS 自己的开关"), String(localized: "「系统设置 → 菜单栏」里，每个 App 都有「允许在菜单栏显示」。收起就是关掉它，展开就是打开它。"))
+                feature("clock.arrow.circlepath", String(localized: "随时能恢复"), String(localized: "改之前先记下原来的样子，退出时全部放回。哪天不用折栏了，你也能在系统设置里自己打开。"))
+                feature("eye.slash", String(localized: "不联网，不记录按键"), String(localized: "想看到图标原来的样子，要另外允许「录屏」：只截菜单栏和弹出的位置，图片只留在这台电脑上。"))
             }.padding(.top, 14)
         } buttons: {
             Spacer()
@@ -113,7 +113,7 @@ struct WelcomeView: View {
 
     private var file: some View {
         WelcomeLayout.page {
-            WelcomeLayout.header("doc.badge.gearshape", .blue, "选一次开关文件", "菜单栏的开关记在系统的一个文件里。\nmacOS 要你亲手选一次，折栏才能读写它。")
+            WelcomeLayout.header("doc.badge.gearshape", .blue, String(localized: "选一次开关文件"), String(localized: "菜单栏的开关记在系统的一个文件里。\nmacOS 要你亲手选一次，折栏才能读写它。"))
             GroupBox {
                 HStack(spacing: 12) {
                     Image(nsImage: NSWorkspace.shared.icon(for: .propertyList)).resizable().frame(width: 32, height: 32).accessibilityHidden(true)
@@ -136,10 +136,10 @@ struct WelcomeView: View {
         WelcomeLayout.page(spacing: 14) {
             Text("怎么用").font(.title.bold())
             VStack(alignment: .leading, spacing: 9) {
-                tip("cursorarrow.click", engine.opensBelow ? "点折栏图标，下面会弹出一条，点哪个就用哪个" : "点折栏图标展开，再点一下收起")
-                tip("option", "按住 ⌥ 点，连「始终隐藏」的一起出现")
-                tip("contextualmenu.and.cursorarrow", "右键点它，有菜单")
-                tip("macwindow", "点开以后和平时一样用，面板开着不会收起")
+                tip("cursorarrow.click", engine.opensBelow ? String(localized: "点折栏图标，下面会弹出一条，点哪个就用哪个") : String(localized: "点折栏图标展开，再点一下收起"))
+                tip("option", String(localized: "按住 ⌥ 点，连「始终隐藏」的一起出现"))
+                tip("contextualmenu.and.cursorarrow", String(localized: "右键点它，有菜单"))
+                tip("macwindow", String(localized: "点开以后和平时一样用，面板开着不会收起"))
             }
             .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 6)
             GroupBox {
@@ -238,7 +238,7 @@ private struct DragHint: View {
         window = FoldWindow(contentViewController: host)
         window.styleMask = [.titled, .closable, .fullSizeContentView]
         window.setContentSize(WelcomeView.size)
-        window.title = "欢迎使用折栏"
+        window.title = String(localized: "欢迎使用折栏")
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
         window.isReleasedWhenClosed = false

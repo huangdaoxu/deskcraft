@@ -105,7 +105,7 @@ struct LoginToggle: View {
     var body: some View {
         Toggle(isOn: Binding(get: { on }, set: { want in on = login.set(want); failed = on != want })) {
             Text("登录时自动启动")
-            Text(failed ? "没改成。请到「系统设置 → 通用 → 登录项」里改。" : "开机登录后，折栏自己打开")
+            Text(failed ? "没改成。请到「系统设置 → 通用 → 登录项与扩展」里改。" : "开机登录后，折栏自己打开")
         }
         .onAppear { on = login.isOn() }
         // 用户可能刚在系统设置里改过
@@ -133,7 +133,7 @@ struct GeneralPage: View {
     var login = LoginControl.system
     var loginFailed = false
 
-    private var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "开发版" }
+    private var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? String(localized: "开发版") }
 
     var body: some View {
         Form {
@@ -171,10 +171,10 @@ struct GeneralPage: View {
 
     static func restoreAlert() -> NSAlert {
         let alert = NSAlert()
-        alert.messageText = "把图标全部放回菜单栏？"
-        alert.informativeText = "收起和隐藏的 App 都会移到「留在菜单栏」。之后可以在排列页撤销。"
-        alert.addButton(withTitle: "全部放回")
-        alert.addButton(withTitle: "取消")
+        alert.messageText = String(localized: "把图标全部放回菜单栏？")
+        alert.informativeText = String(localized: "收起和隐藏的 App 都会移到「留在菜单栏」。之后可以在排列页撤销。")
+        alert.addButton(withTitle: String(localized: "全部放回"))
+        alert.addButton(withTitle: String(localized: "取消"))
         // 弹着这个框也不能挡住注销和关机
         alert.window.preventsApplicationTerminationWhenModal = false
         return alert

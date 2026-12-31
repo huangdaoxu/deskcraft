@@ -50,10 +50,10 @@ enum PanelOpener {
         case panel(Panel), menu(BarWindow), window, nothing
         var description: String {
             switch self {
-            case .panel(let p): "面板 \(p.placed)\(p.window == nil ? "，挪不了" : "")"
-            case .menu(let w): "临时弹的菜单 \(w.frame)"
-            case .window: "App 自己的窗口"
-            case .nothing: "没有弹出东西"
+            case .panel(let p): "面板 \(p.placed)\(p.window == nil ? "，挪不了" : "")" // 日志
+            case .menu(let w): "临时弹的菜单 \(w.frame)" // 日志
+            case .window: "App 自己的窗口" // 日志
+            case .nothing: "没有弹出东西" // 日志
             }
         }
     }

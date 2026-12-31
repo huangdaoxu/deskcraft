@@ -270,9 +270,9 @@ import AppKit
             guard !isLifted else { return }
             isLifted = true; curtains.forEach { $0.drop() }; Self.closing -= 1; Trace.add("揭开幕布，\(note)，\(Trace.ms(start))"); Shelf.changed(); then()
         }
-        Task { [camera, front] in await Self.restored(camera, front); lift("菜单栏恢复了") }
+        Task { [camera, front] in await Self.restored(camera, front); lift("菜单栏恢复了") } // 日志
         // 屏幕睡了之类，截图可能一直没有回音。幕布不能留在那里，到点一定撤
-        Task { try? await Task.sleep(for: .seconds(2)); lift("没等到恢复") }
+        Task { try? await Task.sleep(for: .seconds(2)); lift("没等到恢复") } // 日志
     }
     /// 台上那个的面板还开着，不能收：揭开幕布，把它留在菜单栏上，等面板关了由引擎来收。panels 是开着的面板。
     func leave(_ panels: Set<Int>) {

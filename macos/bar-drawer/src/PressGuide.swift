@@ -9,16 +9,16 @@ struct PressGuide: View {
 
     private var isNew: Bool { if #available(macOS 27.3, *) { true } else { false } }
     private var steps: [String] {
-        isNew ? ["点「＋」，在「最近请求」里选「折栏」。\n没有的话，点「选取App…」，到「应用程序」里选 BarDrawer。",
-                 "选「覆盖系统保护」，再点「允许系统与App保护覆盖」。",
-                 "输入密码，点「修改设置」。"]
-              : ["在「辅助功能」的列表里找到「折栏」，打开它的开关。\n没有的话，点「＋」，到「应用程序」里选 BarDrawer。", "输入密码或用触控 ID 确认。"]
+        isNew ? [String(localized: "点「＋」，在「最近请求」里选「折栏」。\n没有的话，点「选取App…」，到「应用程序」里选 BarDrawer。"),
+                 String(localized: "选「覆盖系统保护」，再点「允许系统与App保护覆盖」。"),
+                 String(localized: "输入密码，点「修改设置」。")]
+              : [String(localized: "在「辅助功能」的列表里找到「折栏」，打开它的开关。\n没有的话，点「＋」，到「应用程序」里选 BarDrawer。"), String(localized: "输入密码或用触控 ID 确认。")]
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("允许一次，以后点一下就打开").font(.title2.bold())
-            Text((name.map { "要替你点开「\($0)」，" } ?? "要替你点开菜单栏上的图标，") + "macOS 需要你先允许折栏操作别的 App。允许后，刚才点的会马上打开。")
+            (name.map { Text("要替你点开「\($0)」，macOS 需要你先允许折栏操作别的 App。允许后，刚才点的会马上打开。") } ?? Text("要替你点开菜单栏上的图标，macOS 需要你先允许折栏操作别的 App。"))
                 .fixedSize(horizontal: false, vertical: true)
             GroupBox {
                 VStack(alignment: .leading, spacing: 10) {
@@ -58,7 +58,7 @@ struct PressGuide: View {
         let host = NSHostingController(rootView: PressGuide(name: name, open: { BarReader.request() }, later: { declined = true; close() }))
         host.sizingOptions = [.preferredContentSize]
         let new = FoldWindow(contentViewController: host)
-        new.styleMask = [.titled, .closable]; new.title = "折栏"; new.isReleasedWhenClosed = false
+        new.styleMask = [.titled, .closable]; new.title = String(localized: "折栏"); new.isReleasedWhenClosed = false
         new.level = .floating // 打开系统设置后还要照着做，不能被它盖住
         new.onClose = { timer?.invalidate(); timer = nil }
         window = new

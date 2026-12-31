@@ -3,8 +3,12 @@ import SwiftUI
 
 @MainActor final class RepairModel: ObservableObject {
     enum State: Equatable { case intro, running(RepairStep), ask(RepairStep), done, failed }
-    /// 一步的状态，原始值是旁白读出来的话
-    enum Mark: String { case waiting = "还没做", running = "正在做", asking = "等你决定", tried = "做过了，没补上", fixed = "修好了" }
+    /// 一步的状态
+    enum Mark {
+        case waiting, running, asking, tried, fixed
+        /// 旁白读出来的话
+        var spoken: String { switch self { case .waiting: String(localized: "还没做"); case .running: String(localized: "正在做"); case .asking: String(localized: "等你决定"); case .tried: String(localized: "做过了，没补上"); case .fixed: String(localized: "修好了") } }
+    }
 
     @Published var state: State = .intro
     /// 动手做过的步骤，按先后
@@ -47,27 +51,27 @@ import SwiftUI
 
     var title: String {
         switch state {
-        case .done: "修好了"
-        case .failed: "没能修好"
-        default: "修复「\(name)」的开关"
+        case .done: String(localized: "修好了")
+        case .failed: String(localized: "没能修好")
+        default: String(localized: "修复「\(name)」的开关")
         }
     }
     var message: String {
         switch state {
-        case .intro: "多半是「\(name)」更新或搬过家，系统的开关还指着旧位置，\n所以拨了没反应。修复前会备份。\n三步从轻到重，往下走之前会先问你。"
-        case .running: "正在修复，请稍等。"
-        case .ask(.relaunchApp): "系统还没补上新记录。重开一下「\(name)」，让它重新登记？\n它里面没保存的内容请先保存。"
-        case .ask(.restartMenuBar): "还是没补上。要重启系统的菜单栏进程吗？\n菜单栏会闪一下，图标几秒内回来。"
-        case .ask(.relist): "要再删一次旧记录吗？"
-        case .done: "「\(name)」的开关可以用了。"
-        case .failed: "「\(name)」会照常显示在菜单栏上，不影响其他图标。\n修改前的名单有备份。"
+        case .intro: String(localized: "多半是「\(name)」更新或搬过家，系统的开关还指着旧位置，\n所以拨了没反应。修复前会备份。\n三步从轻到重，往下走之前会先问你。")
+        case .running: String(localized: "正在修复，请稍等。")
+        case .ask(.relaunchApp): String(localized: "系统还没补上新记录。重开一下「\(name)」，让它重新登记？\n它里面没保存的内容请先保存。")
+        case .ask(.restartMenuBar): String(localized: "还是没补上。要重启系统的菜单栏进程吗？\n菜单栏会闪一下，图标几秒内回来。")
+        case .ask(.relist): String(localized: "要再删一次旧记录吗？")
+        case .done: String(localized: "「\(name)」的开关可以用了。")
+        case .failed: String(localized: "「\(name)」会照常显示在菜单栏上，不影响其他图标。\n修改前的名单有备份。")
         }
     }
     func stepTitle(_ step: RepairStep) -> String {
         switch step {
-        case .relist: "备份名单，删掉旧记录，等系统重新登记"
-        case .relaunchApp: "重开「\(name)」"
-        case .restartMenuBar: "重启系统的菜单栏进程"
+        case .relist: String(localized: "备份名单，删掉旧记录，等系统重新登记")
+        case .relaunchApp: String(localized: "重开「\(name)」")
+        case .restartMenuBar: String(localized: "重启系统的菜单栏进程")
         }
     }
 }
@@ -117,7 +121,7 @@ struct RepairView: View {
         }
         .padding(.vertical, 8)
         .accessibilityElement(children: .combine)
-        .accessibilityValue(mark.rawValue)
+        .accessibilityValue(mark.spoken)
     }
 
     @ViewBuilder private var buttons: some View {
@@ -148,7 +152,7 @@ struct RepairView: View {
         host.sizingOptions = [.preferredContentSize] // 每一步的高度不一样，sheet 跟着变
         let window = FoldWindow(contentViewController: host)
         window.styleMask = [.titled]
-        window.title = "修复开关" // sheet 上看不见，旁白会读
+        window.title = String(localized: "修复开关") // sheet 上看不见，旁白会读
         window.isReleasedWhenClosed = false
         // 修到一半也不能挡住注销和关机
         window.preventsApplicationTerminationWhenModal = false

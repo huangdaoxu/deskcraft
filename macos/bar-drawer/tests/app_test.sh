@@ -199,7 +199,7 @@ stop_old_here() (
     set -euo pipefail
     pgrep() { local p found=1; for p in $(command pgrep "$@" || true); do [[ "$(ps -o args= -p "$p")" == *"$H"* ]] && { echo "$p"; found=0; }; done; return $found; }
     APP_NAME=BarDrawer INSTALLED="$H/installed/BarDrawer.app" APP_BUNDLE="$APP" LEDGER="$H/ledger.json"
-    eval "$(sed -n -e '/^owing()/p' -e '/^running()/p' -e '/^stop_old()/,/^}/p' "$ROOT/build.sh")"
+    eval "$(sed -n -e '/^SYSTEM_LANGUAGE=/p' -e '/^say()/p' -e '/^owing()/p' -e '/^running()/p' -e '/^stop_old()/,/^}/p' "$ROOT/build.sh")"
     stop_old
 )
 # 每个用例都先写好它：函数万一走到「先放回」，也只会用这次的 home 和假名单

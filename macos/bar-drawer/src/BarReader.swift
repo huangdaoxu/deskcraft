@@ -78,7 +78,7 @@ struct Report: Codable {
         var r = Report()
         r.mode = "\(engine.mode)"; r.phase = "\(engine.phase)"; r.closed = engine.closed.sorted()
         r.fold = engine.settings.arrangement.fold; r.never = engine.settings.arrangement.never
-        r.screens = NSScreen.screens.map { "\($0.frame) 刘海右边 \($0.auxiliaryTopRightArea.map { "\($0)" } ?? "无")" }
+        r.screens = NSScreen.screens.map { "\($0.frame) 刘海右边 \($0.auxiliaryTopRightArea.map { "\($0)" } ?? "无")" } // 日志
         r.handle = Shelf.anchor().map { "\($0)" } ?? "无"; r.trace = Trace.lines
         let apps = NSWorkspace.shared.runningApplications.compactMap { a in a.bundleIdentifier.map { (id: $0, pid: a.processIdentifier) } }, home = engine.home, draft = r
         DispatchQueue.global().async {

@@ -52,9 +52,9 @@ extension FoldEngine {
         show()
         if let spot {
             CGWarpMouseCursorPosition(spot)
-            Shelf.hint("还没允许折栏替你点，请直接点它", at: spot.x)
+            Shelf.hint(String(localized: "还没允许折栏替你点，请直接点它"), at: spot.x)
         } else {
-            Shelf.hint("「\(app.name)」回到菜单栏了，请直接点它")
+            Shelf.hint(String(localized: "「\(app.name)」回到菜单栏了，请直接点它"))
         }
     }
 }
@@ -99,7 +99,7 @@ enum IconPresser {
         let start = awakeTime()
         while awakeTime() - start < 1.5 { if let who = owner(of: point), who != getpid() { break }; usleep(20_000) }
         click(at: point, right: right)
-        return "x\(Int(point.x))，等了 \(Int((awakeTime() - start) * 1000)) 毫秒，点在 \(owner(of: point).flatMap { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier } ?? "不知道谁") 上"
+        return "x\(Int(point.x))，等了 \(Int((awakeTime() - start) * 1000)) 毫秒，点在 \(owner(of: point).flatMap { NSRunningApplication(processIdentifier: $0)?.bundleIdentifier } ?? "不知道谁") 上" // 日志
     }
     /// 点在这几个图标从左到右的几分之几，点的是哪个
     static func choose(_ icons: [Icon], _ ratio: Double) -> Icon {

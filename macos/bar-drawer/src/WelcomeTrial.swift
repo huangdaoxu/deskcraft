@@ -8,9 +8,9 @@ struct TrialStep: View {
 
     var body: some View {
         WelcomeLayout.page {
-            WelcomeLayout.header("menubar.arrow.down.rectangle", .blue, "拿一个 App 试一次", "它的图标会从菜单栏消失 3 秒，再自己回来。\n点了以后看一眼屏幕右上角。")
+            WelcomeLayout.header("menubar.arrow.down.rectangle", .blue, String(localized: "拿一个 App 试一次"), String(localized: "它的图标会从菜单栏消失 3 秒，再自己回来。\n点了以后看一眼屏幕右上角。"))
             if model.candidates.isEmpty {
-                WelcomeLayout.notice("info.circle.fill", .blue, "现在没有能试的 App。开着一个有菜单栏图标的 App 再来，或者先跳过。")
+                WelcomeLayout.notice("info.circle.fill", .blue, String(localized: "现在没有能试的 App。开着一个有菜单栏图标的 App 再来，或者先跳过。"))
                 Button("重新查找") { model.engine.refresh(); model.pickDefault() }
             } else {
                 Picker("用哪个 App", selection: $model.selected) {
@@ -40,15 +40,15 @@ struct TrialStep: View {
             GroupBox {
                 Group {
                     switch result {
-                    case .ok: WelcomeLayout.notice("checkmark.circle.fill", .green, "成功了：「\(name)」消失了一下，又回来了。")
-                    case .notGone: WelcomeLayout.notice("exclamationmark.triangle.fill", .orange, "开关拨了，菜单栏没有变化。「\(name)」可能本来就没有显示图标，换一个试试。图标明明在的话，多半是它更新或搬过家，修一下就好。")
-                    case .notBack: WelcomeLayout.notice("exclamationmark.triangle.fill", .red, "「\(name)」的图标没有回来。请打开「系统设置 → 菜单栏」，在「允许在菜单栏显示」里把它打开。")
-                    case .refused: WelcomeLayout.notice("xmark.circle.fill", .red, "开关写不进去，什么都没有改，「\(name)」照常显示。可以重新选一次开关文件。")
+                    case .ok: WelcomeLayout.notice("checkmark.circle.fill", .green, String(localized: "成功了：「\(name)」消失了一下，又回来了。"))
+                    case .notGone: WelcomeLayout.notice("exclamationmark.triangle.fill", .orange, String(localized: "开关拨了，菜单栏没有变化。「\(name)」可能本来就没有显示图标，换一个试试。图标明明在的话，多半是它更新或搬过家，修一下就好。"))
+                    case .notBack: WelcomeLayout.notice("exclamationmark.triangle.fill", .red, String(localized: "「\(name)」的图标没有回来。请打开「系统设置 → 菜单栏」，在「允许在菜单栏显示」里把它打开。"))
+                    case .refused: WelcomeLayout.notice("xmark.circle.fill", .red, String(localized: "开关写不进去，什么都没有改，「\(name)」照常显示。可以重新选一次开关文件。"))
                     case .unsure:
                         VStack(alignment: .trailing, spacing: 10) {
                             WelcomeLayout.notice("questionmark.circle.fill", .blue, NSScreen.underMouse?.hasNotch == true
-                                ? "刘海屏放不下时，系统会自己藏起一些图标，所以量不出来。刚才「\(name)」的图标消失又回来了吗？"
-                                : "量不出图标动没动。刚才「\(name)」的图标消失又回来了吗？")
+                                ? String(localized: "刘海屏放不下时，系统会自己藏起一些图标，所以量不出来。刚才「\(name)」的图标消失又回来了吗？")
+                                : String(localized: "量不出图标动没动。刚才「\(name)」的图标消失又回来了吗？"))
                             HStack {
                                 if NSScreen.underMouse?.hasNotch == true { Button("本来就看不见") { model.go(.usage) } }
                                 else { Button("没回来") { model.trial = .result(.notBack) } }

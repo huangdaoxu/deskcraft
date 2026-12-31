@@ -88,12 +88,12 @@ struct ArrangeContent: View {
         .padding(.top, 4)
     }
     var notes: String {
-        if !enabled { return "折栏已停用：现在所有图标照常显示，排列会保留。\n到「通用」里启用后生效。" }
-        guard let bar else { return "拖动图标，或点一下图标来排。\n时钟、控制中心和系统没给开关的 App 收不了，所以不在这里。" }
-        var lines = ["拖动图标，或点一下图标来排。淡色的系统图标和时钟收不了。"]
-        if items(in: .keep).contains(where: \.isCrowdedOut) { lines.append("最左边淡色的几个放不下，被系统藏起来了。把别的收进折栏，它们就会出现。") }
+        if !enabled { return String(localized: "折栏已停用：现在所有图标照常显示，排列会保留。\n到「通用」里启用后生效。") }
+        guard let bar else { return String(localized: "拖动图标，或点一下图标来排。\n时钟、控制中心和系统没给开关的 App 收不了，所以不在这里。") }
+        var lines = [String(localized: "拖动图标，或点一下图标来排。淡色的系统图标和时钟收不了。")]
+        if items(in: .keep).contains(where: \.isCrowdedOut) { lines.append(String(localized: "最左边淡色的几个放不下，被系统藏起来了。把别的收进折栏，它们就会出现。")) }
         let blank = apps.filter { $0.isRunning && bar.blank.contains($0.id) }.map(\.name)
-        if !blank.isEmpty { lines.append("在运行但没有菜单栏图标的，不在这里：\(blank.joined(separator: "、"))。") }
+        if !blank.isEmpty { lines.append(String(localized: "在运行但没有菜单栏图标的，不在这里：\(blank.joined(separator: String(localized: "、")))。")) }
         return lines.joined(separator: "\n")
     }
 

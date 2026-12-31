@@ -72,7 +72,7 @@ import AppKit
     func menuNeedsUpdate(_ menu: NSMenu) {
         let id = ObjectIdentifier(menu)
         guard let origin = waiting[id], let fetch = fetches[id], menu.items.isEmpty else { return }
-        if let found = fetch.result() { fill(menu, found, origin.path); self.fetch() } else { menu.addItem(withTitle: "这个 App 没有回应", action: nil, keyEquivalent: "").isEnabled = false }
+        if let found = fetch.result() { fill(menu, found, origin.path); self.fetch() } else { menu.addItem(withTitle: String(localized: "这个 App 没有回应"), action: nil, keyEquivalent: "").isEnabled = false }
     }
     @objc private func choose(_ item: NSMenuItem) { chosen = item.representedObject as? Origin }
 }

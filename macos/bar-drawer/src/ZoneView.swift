@@ -53,7 +53,7 @@ final class ZoneView: NSView {
     private var parts: [(view: NSView, width: CGFloat)] = []
     private var fixed: [NSImageView] = []
     private var move: (String, Zone) -> Void = { _, _ in }
-    private let empty = NSTextField(labelWithString: "把图标拖到这里")
+    private let empty = NSTextField(labelWithString: String(localized: "把图标拖到这里"))
     /// 有图标拖到这一栏上面
     var isTargeted = false { didSet { needsDisplay = true } }
 
@@ -103,7 +103,7 @@ final class ZoneView: NSView {
             } else {
                 let image = spare.popLast() ?? NSImageView()
                 image.image = item.face; image.imageScaling = .scaleNone; image.alphaValue = 0.4
-                image.toolTip = "系统图标、时钟和折栏自己，收不了"; image.setAccessibilityElement(false)
+                image.toolTip = String(localized: "系统图标、时钟和折栏自己，收不了"); image.setAccessibilityElement(false)
                 fixed.append(image); view = image
             }
             if view.superview == nil { addSubview(view) }

@@ -2,6 +2,7 @@
 // 窗口从不显示到屏幕上。在仓库根目录运行：
 //   mkdir -p build/tests
 //   swiftc -parse-as-library $(ls src/*.swift | grep -v '/App\.swift$') tests/{Snapshots,ShelfShots,StripShots,MenuShots}.swift -o build/tests/snapshots && build/tests/snapshots
+// 看英文版的排版：把它和 lang/en.lproj 放到同一个目录，加上 --shots <存到哪> 运行，只截图、不检查。tests/ui.sh 两样都会做。
 import AppKit
 import SwiftUI
 
@@ -20,7 +21,8 @@ private final class RefuseQuit: NSObject, NSApplicationDelegate {
 }
 
 @main @MainActor struct Snapshots {
-    static let out = URL(fileURLWithPath: "build/shots")
+    static let only = CommandLine.arguments.firstIndex(of: "--shots").map { CommandLine.arguments[$0 + 1] }
+    static let out = URL(fileURLWithPath: only ?? "build/shots")
     static var failed = 0, count = 0
     static var presented: [NSMenu] = []
 
@@ -64,6 +66,7 @@ private final class RefuseQuit: NSObject, NSApplicationDelegate {
         try? FileManager.default.removeItem(at: out)
         try! FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         arrangeShots(); preferenceShots(); welcomeShots(); repairShots(); shelfShots(); guideShots(); stripShots(); menuShots()
+        if only != nil { print("共 \(count) 张图，在 \(out.path)"); exit(0) }
         holdOpenChecks(); arrangeChecks(); flowChecks(); quitCheck(app)
         print("共 \(count) 张图，在 \(out.path)")
         print(failed == 0 ? "全部通过" : "\(failed) 项失败"); exit(failed == 0 ? 0 : 1)

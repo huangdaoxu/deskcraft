@@ -89,8 +89,8 @@ import SwiftUI
             case .another(let id): serving = nil; if made == nil { next.putBack() }; if let other = model.apps.first(where: { $0.id == id }) { pick(other, engine) }
             case .escaped: stays()
             case .closed where row.frame.insetBy(dx: -8, dy: -8).contains(NSEvent.mouseLocation): stays()
-            case .crowded: close(); hint("「\(app.name)」这次没能露出来，再点一次试试")
-            case .changed: close(); hint("「\(app.name)」的菜单刚变了，没有替你点，请再选一次")
+            case .crowded: close(); hint(String(localized: "「\(app.name)」这次没能露出来，再点一次试试"))
+            case .changed: close(); hint(String(localized: "「\(app.name)」的菜单刚变了，没有替你点，请再选一次"))
             case .closed, .done: close() // 收尾还要用到 serving，由它来清
             }
         }

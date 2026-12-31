@@ -4,7 +4,7 @@ import SwiftUI
 
 enum SettingsPage: CaseIterable {
     case arrange, reveal, general
-    var title: String { switch self { case .arrange: "排列"; case .reveal: "展开"; case .general: "通用" } }
+    var title: String { switch self { case .arrange: String(localized: "排列"); case .reveal: String(localized: "tab.reveal", defaultValue: "展开"); case .general: String(localized: "通用") } }
     var symbol: String { switch self { case .arrange: "rectangle.grid.1x2"; case .reveal: "menubar.arrow.down.rectangle"; case .general: "gearshape" } }
 }
 
@@ -167,8 +167,8 @@ final class SettingsController: NSTabViewController, NSWindowDelegate {
         /// 要告诉用户的话；选对了或取消了就没有
         var message: String? {
             switch self {
-            case .wrong: "选的不是开关文件。\n请再选一次，打开后直接按「允许」。"
-            case .unreadable: "还是读不到开关名单。请再选一次。"
+            case .wrong: String(localized: "选的不是开关文件。\n请再选一次，打开后直接按「允许」。")
+            case .unreadable: String(localized: "还是读不到开关名单。请再选一次。")
             case .cancelled, .ok: nil
             }
         }
@@ -181,8 +181,8 @@ final class SettingsController: NSTabViewController, NSWindowDelegate {
     static func choose(_ engine: FoldEngine, in window: NSWindow?, done: @escaping (Outcome) -> Void) {
         let panel = NSOpenPanel()
         panel.directoryURL = engine.store.file // 系统会打开它所在的文件夹并选中它
-        panel.prompt = "允许"
-        panel.message = "开关文件已经选好，直接按「允许」。"
+        panel.prompt = String(localized: "允许")
+        panel.message = String(localized: "开关文件已经选好，直接按「允许」。")
         panel.canChooseDirectories = false
         panel.allowsMultipleSelection = false
         let finish = { (response: NSApplication.ModalResponse) in done(check(response == .OK ? panel.url : nil, engine)) }

@@ -51,15 +51,15 @@ private func restore(home: URL, file: URL) -> Int32 {
         FileManager.default.fileExists(atPath: ledger.url.path) && (try? JSONDecoder().decode([String: [String]].self, from: Data(contentsOf: ledger.url))) != [:]
     }
     guard owing() else {
-        print("没有要放回的图标。")
-        if InstanceLock.holder(home) != nil { print("折栏还在运行。不想让它再收起图标，请在它的右键菜单里选「暂停折栏」。") }
+        print(String(localized: "没有要放回的图标。"))
+        if InstanceLock.holder(home) != nil { print(String(localized: "折栏还在运行。不想让它再收起图标，请在它的右键菜单里选「暂停折栏」。")) }
         return 0
     }
     if let pid = InstanceLock.holder(home) {
-        print("折栏正在运行，请它放回图标并退出…")
+        print(String(localized: "折栏正在运行，请它放回图标并退出…"))
         if pid > 0 { kill(pid, SIGTERM) }
     } else if Bundle.main.bundlePath.hasSuffix(".app") {
-        print("正在打开折栏来放回图标…")
+        print(String(localized: "正在打开折栏来放回图标…"))
         let opener = Process()
         opener.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         opener.arguments = ["-g", "-n", Bundle.main.bundlePath, "--args", "--put-back", "--home", home.path, "--file", file.path]
@@ -73,21 +73,21 @@ private func restore(home: URL, file: URL) -> Int32 {
     let pause = !arguments.contains("--keep-settings")
     if pause { var s = Settings.load(home); s.enabled = false; s.save(home) }
     if done {
-        print("图标已经全部放回。" + (pause ? "折栏现在是暂停状态；想继续用，打开它，在右键菜单里选「继续折栏」。" : ""))
+        print(pause ? String(localized: "图标已经全部放回。折栏现在是暂停状态；想继续用，打开它，在右键菜单里选「继续折栏」。") : String(localized: "图标已经全部放回。"))
         return 0
     }
-    print("没能确认图标都放回来了。请打开「系统设置 → 菜单栏」，在「允许在菜单栏显示」里手动打开。")
-    if !ledger.ids.isEmpty { print("还记在账上的：" + ledger.ids.joined(separator: "、")) }
+    print(String(localized: "没能确认图标都放回来了。请打开「系统设置 → 菜单栏」，在「允许在菜单栏显示」里手动打开。"))
+    if !ledger.ids.isEmpty { print(String(localized: "还记在账上的：\(ledger.ids.joined(separator: ", "))")) }
     return 1
 }
 
 /// `BarDrawer status`：权限是给 App 的，终端里问不出来，所以请正在运行的那一份来写。
 private func status(_ home: URL) -> Int32 {
     let file = Report.file(home); try? FileManager.default.removeItem(at: file)
-    guard InstanceLock.holder(home) != nil else { print("折栏没在运行。"); return 1 }
+    guard InstanceLock.holder(home) != nil else { print(String(localized: "折栏没在运行。")); return 1 }
     ask("status", home)
     for _ in 0..<50 { if let text = try? String(contentsOf: file, encoding: .utf8) { print(text); try? FileManager.default.removeItem(at: file); return 0 }; usleep(100_000) }
-    print("折栏没有回话。"); return 1
+    print(String(localized: "折栏没有回话。")); return 1
 }
 
 @main @MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -107,12 +107,12 @@ private func status(_ home: URL) -> Int32 {
         if let parent = option("--watch").flatMap({ pid_t($0) }) { Watchdog.run(parent: parent, store: SwitchStore(file: file), home: home) }
         if arguments.first == "restore" { exit(restore(home: home, file: file)) }
         if let what = arguments.first, ["fold", "unfold", "permissions"].contains(what) {
-            guard InstanceLock.holder(home) != nil else { print("折栏没在运行。"); exit(1) }
+            guard InstanceLock.holder(home) != nil else { print(String(localized: "折栏没在运行。")); exit(1) }
             ask(what, home); exit(0)
         }
         // BarDrawer open iStat：不用鼠标，直接打开一个收起来的图标。名字或标识里包含这几个字就行
         if arguments.first == "open", arguments.count > 1 {
-            guard InstanceLock.holder(home) != nil else { print("折栏没在运行。"); exit(1) }
+            guard InstanceLock.holder(home) != nil else { print(String(localized: "折栏没在运行。")); exit(1) }
             ask("open:" + arguments[1], home); exit(0)
         }
         if arguments.first == "status" { exit(status(home)) }
@@ -141,7 +141,7 @@ private func status(_ home: URL) -> Int32 {
         if !quiet { handle = Handle(engine: engine); triggers = Triggers(engine: engine) }
         LookBook.shared.load(engine.home)
         engine.start()
-        note("就绪")
+        note("就绪") // 日志
         if !engine.settings.welcomed || engine.phase == .needsFile { reopen() }
         if !quiet { warnAboutRivals() }
     }
@@ -168,7 +168,7 @@ private func status(_ home: URL) -> Int32 {
     }
 
     private func show(welcome: Bool) {
-        if quiet { note(welcome ? "打开欢迎窗口" : "打开设置窗口") } else if welcome { Windows.showWelcome(engine) } else { Windows.showSettings(engine) }
+        if quiet { note(welcome ? "打开欢迎窗口" : "打开设置窗口") } else if welcome { Windows.showWelcome(engine) } else { Windows.showSettings(engine) } // 日志
     }
 
     /// 测试靠这几行输出知道走到了哪一步
@@ -224,9 +224,9 @@ private func status(_ home: URL) -> Int32 {
         if found.isEmpty { return }
         UserDefaults.standard.set(told + found, forKey: "warnedRivals")
         let alert = NSAlert()
-        alert.messageText = "\(found.joined(separator: "、")) 也在运行"
-        alert.informativeText = "两个菜单栏折叠工具一起用会互相打架，图标可能乱跳或找不到。建议只留一个。"
-        alert.addButton(withTitle: "知道了")
+        alert.messageText = String(localized: "\(found.joined(separator: String(localized: "、"))) 也在运行")
+        alert.informativeText = String(localized: "两个菜单栏折叠工具一起用会互相打架，图标可能乱跳或找不到。建议只留一个。")
+        alert.addButton(withTitle: String(localized: "知道了"))
         alert.window.preventsApplicationTerminationWhenModal = false // 不能因为这个框挡住注销
         NSApp.activate()
         alert.runModal()

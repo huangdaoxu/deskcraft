@@ -132,7 +132,7 @@ extension FoldEngine {
         else if timer == nil {
             quietSince = world.now()
             // 没有窗口的 App 会被系统放慢定时器（App Nap），那样到点了也不收
-            vigil = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "等着自动收起")
+            vigil = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "等着自动收起") // 日志
             timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
         }
     }

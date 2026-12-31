@@ -5,8 +5,8 @@ import AppKit
 enum Zone: String, Codable, CaseIterable, Identifiable {
     case keep, fold, never
     var id: Self { self }
-    var title: String { switch self { case .keep: "留在菜单栏"; case .fold: "收进折栏"; case .never: "始终隐藏" } }
-    var hint: String { switch self { case .keep: "一直看得见"; case .fold: "点一下折栏图标就出现"; case .never: "按住 ⌥ 点折栏图标才出现" } }
+    var title: String { switch self { case .keep: String(localized: "留在菜单栏"); case .fold: String(localized: "收进折栏"); case .never: String(localized: "始终隐藏") } }
+    var hint: String { switch self { case .keep: String(localized: "一直看得见"); case .fold: String(localized: "点一下折栏图标就出现"); case .never: String(localized: "按住 ⌥ 点折栏图标才出现") } }
 }
 
 /// 点折栏图标后，收起来的图标出现在哪里。
@@ -14,7 +14,7 @@ enum RevealStyle: String, Codable, CaseIterable, Identifiable {
     /// onNotch 早先叫 auto，是那时的默认。存着旧名字的读不出来，正好落到现在的默认 below
     case below, onNotch, inBar
     var id: Self { self }
-    var title: String { switch self { case .below: "在折栏图标下面弹出一条"; case .onNotch: "只在刘海屏弹出一条"; case .inBar: "放回菜单栏原处" } }
+    var title: String { switch self { case .below: String(localized: "在折栏图标下面弹出一条"); case .onNotch: String(localized: "只在刘海屏弹出一条"); case .inBar: String(localized: "放回菜单栏原处") } }
 }
 
 /// 三栏的排列，从左到右。存的是系统名单里的键（App 标识），不存图标名字，因为名字会随内容变。

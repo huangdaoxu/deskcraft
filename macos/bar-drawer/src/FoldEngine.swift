@@ -200,7 +200,7 @@ import Combine
         let task = Task {
             await previous?.value
             // 没有窗口的 App 会被系统放慢定时器（App Nap），量尺子和等系统时不能慢
-            let awake = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "核对菜单栏图标")
+            let awake = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "核对菜单栏图标") // 日志
             defer { ProcessInfo.processInfo.endActivity(awake) }
             return await job()
         }
@@ -385,9 +385,10 @@ import Combine
     static func preview(folded: Bool = false) -> FoldEngine {
         let e = FoldEngine(store: SwitchStore(file: URL(fileURLWithPath: "/nonexistent/preview.plist")), home: URL(fileURLWithPath: NSTemporaryDirectory() + "bardrawer-preview"))
         func icon(_ s: String) -> NSImage { NSWorkspace.shared.icon(forFile: "/System/Applications/\(s).app") }
-        let list = [("chat", "聊天", "Messages"), ("vpn", "VPN", "Maps"), ("mouse", "MouseScroll", "Calculator"), ("cloud", "网盘同步", "Weather"), ("clip", "剪贴板", "Notes"), ("shot", "截图", "Preview"), ("monitor", "系统监控", "Stocks"), ("music", "音乐", "Music"), ("timer", "番茄钟", "Clock"), ("pass", "密码库", "Passwords"), ("box", "容器", "Automator"), ("color", "取色器", "Photos")]
+        let english = String(localized: "折栏") != "折栏"
+        let list = [("chat", "聊天", "Chat", "Messages"), ("vpn", "VPN", "VPN", "Maps"), ("mouse", "MouseScroll", "MouseScroll", "Calculator"), ("cloud", "网盘同步", "Cloud Sync", "Weather"), ("clip", "剪贴板", "Clipboard", "Notes"), ("shot", "截图", "Screenshots", "Preview"), ("monitor", "系统监控", "System Monitor", "Stocks"), ("music", "音乐", "Music", "Music"), ("timer", "番茄钟", "Focus Timer", "Clock"), ("pass", "密码库", "Passwords", "Passwords"), ("box", "容器", "Containers", "Automator"), ("color", "取色器", "Color Picker", "Photos")] // 日志
         e.isPreview = true
-        e.apps = list.enumerated().map { BarApp(id: $1.0, name: $1.1, icon: icon($1.2), pids: $1.0 == "color" ? [] : [pid_t($0 + 1)], health: $1.0 == "box" ? .stale : .ok) }
+        e.apps = list.enumerated().map { BarApp(id: $1.0, name: english ? $1.2 : $1.1, icon: icon($1.3), pids: $1.0 == "color" ? [] : [pid_t($0 + 1)], health: $1.0 == "box" ? .stale : .ok) }
         e.settings.arrangement = Arrangement(keep: ["chat", "vpn", "mouse"], fold: ["cloud", "clip", "shot", "monitor", "music", "timer", "pass"], never: ["box", "color"])
         e.mode = folded ? .folded : .open; e.isFolded = folded
         return e

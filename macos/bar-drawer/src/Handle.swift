@@ -18,7 +18,7 @@ import Combine
         item.button?.target = self
         item.button?.action = #selector(click)
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
-        item.button?.setAccessibilityCustomActions([NSAccessibilityCustomAction(name: "打开菜单", target: self, selector: #selector(openMenu))])
+        item.button?.setAccessibilityCustomActions([NSAccessibilityCustomAction(name: String(localized: "打开菜单"), target: self, selector: #selector(openMenu))])
         // objectWillChange 在改之前发，晚一拍再读
         watch = engine.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.draw() }
         Shelf.anchor = { [weak self] in self?.item.button?.window?.frame }
@@ -33,22 +33,22 @@ import Combine
         item.button?.image = Self.image(folded: engine.isFolded && !Shelf.isOpen, problem: engine.phase != .ready)
         item.button?.appearsDisabled = !engine.settings.enabled
         let state = Self.state(of: engine)
-        item.button?.toolTip = "折栏：" + state
-        item.button?.setAccessibilityLabel("折栏，" + state)
+        item.button?.toolTip = String(localized: "折栏：\(state)")
+        item.button?.setAccessibilityLabel(String(localized: "折栏，\(state)"))
     }
 
     /// 提示文字和旁白念的话
     static func state(of engine: FoldEngine) -> String {
         let a = engine.settings.arrangement
         return switch engine.phase {
-        case .needsFile: "还没选开关文件，点一下去设置"
-        case .unknownFormat: "系统的名单格式变了，已经停手，图标照常显示"
+        case .needsFile: String(localized: "还没选开关文件，点一下去设置")
+        case .unknownFormat: String(localized: "系统的名单格式变了，已经停手，图标照常显示")
         case .ready:
-            if !engine.settings.enabled { "已暂停，图标照常显示" }
-            else if engine.canToggle() { engine.isFolded || engine.opensBelow ? "已收起，点一下拿出来" : "已展开，点一下收起" }
-            else if engine.canToggle(all: true) { "只有始终隐藏的图标，按住 ⌥ 点一下拿出来" }
-            else if a.fold.isEmpty && a.never.isEmpty { "还没有要收的图标，点一下去排列" }
-            else { "要收的图标现在都收不了，点一下看看原因" }
+            if !engine.settings.enabled { String(localized: "已暂停，图标照常显示") }
+            else if engine.canToggle() { engine.isFolded || engine.opensBelow ? String(localized: "已收起，点一下拿出来") : String(localized: "已展开，点一下收起") }
+            else if engine.canToggle(all: true) { String(localized: "只有始终隐藏的图标，按住 ⌥ 点一下拿出来") }
+            else if a.fold.isEmpty && a.never.isEmpty { String(localized: "还没有要收的图标，点一下去排列") }
+            else { String(localized: "要收的图标现在都收不了，点一下看看原因") }
         }
     }
 
@@ -74,13 +74,13 @@ import Combine
             entry.target = target
             return entry
         }
-        add(engine.isFolded ? "展开" : "收起", #selector(toggle)).isEnabled = engine.canToggle()
-        add("排列图标…", #selector(arrange))
-        add("折栏设置…", #selector(preferences))
+        add(engine.isFolded ? String(localized: "展开") : String(localized: "收起"), #selector(toggle)).isEnabled = engine.canToggle()
+        add(String(localized: "排列图标…"), #selector(arrange))
+        add(String(localized: "折栏设置…"), #selector(preferences))
         menu.addItem(.separator())
-        add(engine.settings.enabled ? "暂停折栏" : "继续折栏", #selector(pause))
+        add(engine.settings.enabled ? String(localized: "暂停折栏") : String(localized: "继续折栏"), #selector(pause))
         menu.addItem(.separator())
-        add("退出折栏（图标会全部放回）", #selector(quit))
+        add(String(localized: "退出折栏（图标会全部放回）"), #selector(quit))
         return menu
     }
 
