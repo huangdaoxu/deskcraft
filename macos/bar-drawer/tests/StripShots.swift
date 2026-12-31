@@ -21,7 +21,7 @@ extension Snapshots {
             bar.faces["monitor"] = face("", 214, dark: dark, text: "FPS 79   MEM 39%   16 KB/s ↓27")
             // 菜单栏上的先后和排列里的不一样，中间还夹着系统图标
             bar.cells = [("vpn", "network", 36), (nil, "square.stack.3d.up", 38), ("chat", "message.fill", 38), (nil, "character.square", 40), ("mouse", "computermouse.fill", 32), (nil, "wifi", 38), (nil, "switch.2", 36)].map { .init(app: $0.0, image: face($0.1, $0.2, dark: dark)) }
-            bar.cells.append(.init(app: nil, image: face("", 150, dark: dark, text: "12月31日 周四 17:35")))
+            bar.cells.append(.init(app: nil, image: face("", 150, dark: dark, text: String(localized: "折栏") == "折栏" ? "12月31日 周四 17:35" : "Thu Dec 31  5:35 PM")))
             bar.blank = ["pass"]
             return bar
         }
@@ -34,6 +34,12 @@ extension Snapshots {
         var full = look(dark: true); full.cells.removeAll { $0.app == "mouse" }; full.crowded = ["mouse"]
         let crowded = page(full, canUndo: true); shot(window(crowded).window, "strip-crowded")
         var busy = look(dark: true); busy.left = 7; busy.faces["timer"] = nil; shot(window(page(busy)).window, "strip-shooting")
+
+        // 介绍里用的那张：每个都正常
+        var neat = look(dark: true); neat.blank = []
+        for (id, symbol) in [("pass", "key.fill"), ("box", "shippingbox.fill"), ("color", "eyedropper")] { neat.faces[id] = face(symbol) }
+        let well = engine.apps.map { BarApp(id: $0.id, name: $0.name, icon: $0.icon, pids: [1]) }
+        shot(window(ArrangeContent(phase: .ready, apps: well, arrangement: a, canUndo: true, bar: neat)).window, "strip-readme")
 
         let zones = all(ZoneView.self, in: controller.view), keep = zones.first { $0.zone == .keep }!, fold = zones.first { $0.zone == .fold }!
         check("常驻的照菜单栏的顺序排，不照排列里的", keep.tiles.map(\.app.id) == ["vpn", "chat", "mouse"] && a.keep == ["chat", "vpn", "mouse"])
