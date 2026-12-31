@@ -144,4 +144,54 @@ extension Curtain {
         windows.filter { !pids.contains($0.pid) && $0.alpha > 0.01 && $0.width >= 2 && $0.height >= 2 && $0.frame.intersects(band) }
             .flatMap { [$0.id] + [$0.x, $0.y, $0.width, $0.height, $0.alpha * 100].map { Int($0.rounded()) } }
     }
+
+    // MARK: 全屏与自动隐藏菜单栏跟随
+
+    /// 用来判断全屏空间和系统菜单栏是否可见的窗口摘要（主屏左上角为原点）
+    struct WindowTag: Sendable {
+        let owner: String, name: String, layer: Int, onScreen: Bool, frame: CGRect
+    }
+
+    /// 后台扫一次在屏窗口，同时拿到阴影指纹用的 BarWindow 和菜单栏跟随用的 WindowTag。
+    nonisolated static func snapshotWindows() -> (bars: [BarWindow], tags: [WindowTag]) {
+        let raw = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        var bars: [BarWindow] = [], tags: [WindowTag] = []
+        bars.reserveCapacity(raw.count); tags.reserveCapacity(raw.count)
+        for w in raw {
+            guard let b = w[kCGWindowBounds as String] as? [String: Any] else { continue }
+            let x = b["X"] as? Double ?? 0, y = b["Y"] as? Double ?? 0, width = b["Width"] as? Double ?? 0, height = b["Height"] as? Double ?? 0
+            let layer = w[kCGWindowLayer as String] as? Int ?? 0
+            if let id = w[kCGWindowNumber as String] as? Int, let pid = w[kCGWindowOwnerPID as String] as? pid_t {
+                bars.append(BarWindow(id: id, pid: pid, layer: layer, alpha: w[kCGWindowAlpha as String] as? Double ?? 1, width: width, height: height, x: x, y: y))
+            }
+            tags.append(WindowTag(owner: w[kCGWindowOwnerName as String] as? String ?? "", name: w[kCGWindowName as String] as? String ?? "", layer: layer,
+                                  onScreen: w[kCGWindowIsOnscreen as String] as? Bool ?? true, frame: CGRect(x: x, y: y, width: width, height: height)))
+        }
+        return (bars, tags)
+    }
+    /// 这块屏幕上当前是不是全屏空间：WindowManager 的 Fullscreen Backdrop 在屏即算全屏。
+    nonisolated static func isFullScreen(in windows: [WindowTag], on display: CGRect) -> Bool {
+        windows.contains { w in
+            guard w.onScreen, w.owner == "WindowManager", w.name == "Fullscreen Backdrop" else { return false }
+            let hit = w.frame.intersection(display)
+            return hit.width > display.width * 0.5 && hit.height > display.height * 0.5
+        }
+    }
+    /// 系统菜单栏相对这块屏幕顶部的垂直偏移（0 表示完全露着，负值表示正往上滑，nil 表示已经收起看不见）。
+    nonisolated static func menuBarOffset(in windows: [WindowTag], on display: CGRect, barHeight: CGFloat) -> CGFloat? {
+        let match = windows.first { w in
+            guard w.onScreen, w.owner == "Window Server", w.name == "Menubar", w.layer >= 24 else { return false }
+            guard w.frame.width > 100, w.frame.height > 10 else { return false }
+            guard w.frame.midX >= display.minX && w.frame.midX <= display.maxX else { return false }
+            // 收起来时在 y = display.minY - 62 或 on=false，maxY <= display.minY + 1 即完全看不见
+            return w.frame.maxY > display.minY + 1 && w.frame.minY < display.minY + max(barHeight, 40)
+        }
+        return match.map { min(0, $0.frame.minY - display.minY) }
+    }
+    /// 根据菜单栏偏移算幕布位置；返回 nil 表示幕布应跟着收起来。上方另有屏幕时一滑走就立刻收起，不越界到上屏。
+    nonisolated static func curtainFrame(rest: NSRect, offset: CGFloat?, hasScreenAbove: Bool) -> NSRect? {
+        guard let offset else { return nil }
+        if hasScreenAbove, offset < -2 { return nil }
+        return NSRect(x: rest.minX, y: rest.minY - min(0, offset), width: rest.width, height: rest.height)
+    }
 }

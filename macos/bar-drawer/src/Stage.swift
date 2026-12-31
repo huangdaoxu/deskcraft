@@ -339,13 +339,14 @@ import AppKit
     func close(immediately: Bool = false, then: @escaping () -> Void = {}) {
         guard !isClosed else { return then() }
         let mine = isMine
-        let touched = (mine && engine.mode != old) || isSolo
+        let switched = (mine && engine.mode != old) || isSolo
         finish()
         let drop = takeCurtains()
         // 只收自己放出来的。用户已经点开了别的，就别动
         if mine, engine.mode != old { engine.back(to: old) }
         if isSolo { rig.stepAside(false) }
-        if immediately || !touched {
+        // 刚收掉的那个可能还在淡出，也要等
+        if immediately || !switched && awakeTime() >= cleanAt {
             drop()
             Trace.add("揭开幕布，\(immediately ? "立刻撤掉" : "没动过图标")") // 日志
             rig.changed()
@@ -364,7 +365,7 @@ import AppKit
             then()
         }
         let (shoot, scale, front) = (rig.bar, rig.scale, front)
-        let soonest = start + 0.3 * rig.pace
+        let soonest = switched ? start + 0.3 * rig.pace : cleanAt
         Task {
             await Self.restored(shoot, scale: scale, front)
             // 被盖住的图标系统不一定还画着，拍到「没了」不作数。它淡出要 0.2 秒，揭早了就看得见它在闪

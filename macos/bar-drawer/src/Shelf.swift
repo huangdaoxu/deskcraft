@@ -42,7 +42,7 @@ import SwiftUI
         let model = ShelfModel(engine, all: all, numbers: byKey), new = ShelfPanel.reuse(ShelfView(model: model) { pick($0, engine) }, model: model, stay: { serving == nil ? Double(engine.settings.autoFold) : 0 })
         model.choose = { pick($0, engine) }
         model.chooseRight = { pick($0, engine, right: true) }
-        let mine = show(new); Trace.add("打开那一条")
+        let mine = show(new); Trace.add("打开那一条\(sincePress())")
         // 如果之前误把有图标的 App 记进了 blank，而 AX 能看到它报了图标，立刻恢复显示
         let blankApps = model.apps.filter { LookBook.shared.blank[$0.id] != nil && engine.canPress($0) }.map { ($0.id, (engine.processes[$0.id] ?? []).map(\.pid)) }
         if !blankApps.isEmpty {
@@ -54,12 +54,17 @@ import SwiftUI
         // 先用上次拍的画出来，再到后台去看现在的样子
         let work = Task { [line] () -> Backstage? in
             await line?.value // 上一条可能还没收完
-            guard openID == mine, engine.mode == .folded, let made = await Backstage.open(engine, on: .underMouse, clicked: { clickedAbove($0, right: $1) }) else { return nil }
+            guard openID == mine, engine.mode == .folded, let made = await Backstage.open(engine, on: .underMouse, clicked: { clickedAbove(engine, $0, right: $1) }) else { return nil }
             if openID == mine { return made }
             made.close(); return nil
         }
         stage = work
         Task { if let made = await work.value, made.isActive, openID == mine, serving == nil { made.play(model.apps.map(\.id)) } }
+    }
+    /// 从按下鼠标到现在过了多久，排查卡不卡用
+    private static func sincePress() -> String {
+        guard let press = NSApp.currentEvent, [.leftMouseDown, .rightMouseDown].contains(press.type) else { return "" }
+        return "，离按下 \(Int((ProcessInfo.processInfo.systemUptime - press.timestamp) * 1000)) 毫秒" // 日志
     }
     /// 只说一句话，三秒后自己消失。
     static func hint(_ text: String, at x: CGFloat? = nil) {
@@ -139,9 +144,13 @@ import SwiftUI
         }
     }
     /// 点了盖在菜单栏上的画面：先收掉。点的是别的图标，等菜单栏恢复了再替用户点下去。
-    private static func clickedAbove(_ point: NSPoint, right: Bool) {
-        let there = point.flipped, again = { if BarReader.allowed { Task { Trace.add("替用户点菜单栏 \(await inBackground { IconPresser.clickBar(at: there, right: right) })") } } }
-        if let panel { close(then: panel.anchor?.contains(point) == true ? {} : again) } else { Task { await Backstage.settled(); again() } }
+    private static func clickedAbove(_ engine: FoldEngine, _ point: NSPoint, right: Bool) {
+        let there = point.flipped, onHandle = (panel?.anchor ?? anchor())?.contains(point) == true
+        func again() { if BarReader.allowed { Task { Trace.add("替用户点菜单栏 \(await inBackground { IconPresser.clickBar(at: there, right: right) })") } } }
+        if panel != nil { return close(then: onHandle ? {} : again) }
+        // 刚关掉、画面还没揭开，又点了折栏：马上打开，不等揭开
+        if onHandle, !right { return open(engine, all: NSEvent.modifierFlags.contains(.option)) }
+        Task { await Backstage.settled(); again() }
     }
 
     @discardableResult private static func show(_ new: ShelfPanel, at x: CGFloat? = nil) -> Int {

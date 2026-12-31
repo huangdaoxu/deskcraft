@@ -96,4 +96,47 @@ extension StageTests {
             check("透明底（fill == nil）：直接走第一条路，不触发整屏核对", !picked.usesView && !Curtain.isOpaque(nil))
         }
     }
+
+    @MainActor static func curtainFollowTests() {
+        let main = CGRect(x: 0, y: 0, width: 1024, height: 768)
+        let side = CGRect(x: 1024, y: 0, width: 1920, height: 1080)
+        let backdrop = Curtain.WindowTag(owner: "WindowManager", name: "Fullscreen Backdrop", layer: -2147483622, onScreen: true, frame: main)
+        let barShown = Curtain.WindowTag(owner: "Window Server", name: "Menubar", layer: 24, onScreen: true, frame: CGRect(x: 0, y: 0, width: 1024, height: 30))
+        let barSliding = Curtain.WindowTag(owner: "Window Server", name: "Menubar", layer: 24, onScreen: true, frame: CGRect(x: 0, y: -12, width: 1024, height: 30))
+        let barOff = Curtain.WindowTag(owner: "Window Server", name: "Menubar", layer: 24, onScreen: false, frame: CGRect(x: 0, y: -62, width: 1024, height: 30))
+        let barWayUp = Curtain.WindowTag(owner: "Window Server", name: "Menubar", layer: 24, onScreen: true, frame: CGRect(x: 0, y: -62, width: 1024, height: 30))
+        let sideBar = Curtain.WindowTag(owner: "Window Server", name: "Menubar", layer: 24, onScreen: true, frame: CGRect(x: 1024, y: 0, width: 1920, height: 30))
+
+        // 1. 全屏空间识别（按屏区分）
+        check("普通桌面（无 Fullscreen Backdrop）：不当全屏", !Curtain.isFullScreen(in: [barShown], on: main))
+        check("全屏空间：只在有 Fullscreen Backdrop 的那块屏判全屏", Curtain.isFullScreen(in: [backdrop, sideBar], on: main) && !Curtain.isFullScreen(in: [backdrop, sideBar], on: side))
+
+        // 2. 菜单栏显隐和偏移判断
+        check("菜单栏完全露着：偏移为 0", Curtain.menuBarOffset(in: [backdrop, barShown], on: main, barHeight: 31) == 0)
+        check("菜单栏正在往上滑（y=-12）：报偏移 -12", Curtain.menuBarOffset(in: [backdrop, barSliding], on: main, barHeight: 31) == -12)
+        check("菜单栏收起（on=false 或 y=-62）：报 nil", Curtain.menuBarOffset(in: [backdrop, barOff], on: main, barHeight: 31) == nil && Curtain.menuBarOffset(in: [backdrop, barWayUp], on: main, barHeight: 31) == nil)
+        check("副屏菜单栏不干扰主屏判断", Curtain.menuBarOffset(in: [backdrop, sideBar], on: main, barHeight: 31) == nil && Curtain.menuBarOffset(in: [backdrop, sideBar], on: side, barHeight: 31) == 0)
+
+        // 3. 幕布跟随位置与上下屏边界保护
+        let rest = NSRect(x: 400, y: 737, width: 300, height: 31)
+        check("菜单栏可见：幕布在原位", Curtain.curtainFrame(rest: rest, offset: 0, hasScreenAbove: false) == rest)
+        check("菜单栏上滑 12pt：幕布同步上移 12pt", Curtain.curtainFrame(rest: rest, offset: -12, hasScreenAbove: false) == NSRect(x: 400, y: 749, width: 300, height: 31))
+        check("菜单栏收起：幕布收起（返回 nil）", Curtain.curtainFrame(rest: rest, offset: nil, hasScreenAbove: false) == nil)
+        check("上方紧挨另一块屏幕时：菜单栏一上滑就先收起，不越界到上屏", Curtain.curtainFrame(rest: rest, offset: -5, hasScreenAbove: true) == nil)
+
+        // 4. 假窗口列表按「露着 → 滑走 → 收起 → 滑回 → 到位」变化，幕布位置跟着走（上方有屏时一滑走就收起）
+        let frames: [[Curtain.WindowTag]] = [
+            [backdrop, barShown],
+            [backdrop, barSliding],
+            [backdrop, barOff],
+            [backdrop, Curtain.WindowTag(owner: "Window Server", name: "Menubar", layer: 24, onScreen: true, frame: CGRect(x: 0, y: -6, width: 1024, height: 30))],
+            [backdrop, barShown],
+        ]
+        let singlePath = frames.map { Curtain.curtainFrame(rest: rest, offset: Curtain.menuBarOffset(in: $0, on: main, barHeight: 31), hasScreenAbove: false) }
+        let stackedPath = frames.map { Curtain.curtainFrame(rest: rest, offset: Curtain.menuBarOffset(in: $0, on: main, barHeight: 31), hasScreenAbove: true) }
+        check("露着→滑走→收起→滑回→到位：单屏幕布同步挪动、收起再出现",
+              singlePath == [rest, NSRect(x: 400, y: 749, width: 300, height: 31), nil, NSRect(x: 400, y: 743, width: 300, height: 31), rest])
+        check("露着→滑走→收起→滑回→到位：上方有屏时一滑走就先收起，到位再出现",
+              stackedPath == [rest, nil, nil, nil, rest])
+    }
 }

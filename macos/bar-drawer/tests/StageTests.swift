@@ -356,7 +356,27 @@ import Combine
             check("折栏图标不在这块屏幕上：不拦", Backstage.knows(clear, handle.offsetBy(dx: 1600, dy: 0), on: screen) && Backstage.knows(clear, nil, on: screen))
         }
 
+        // 正在换人的空当里收工：台上没人，但刚收掉的那个还在淡出，幕布要等它淡完
+        do {
+            let (bar, e) = setup("close-mid-swap", fold: [chat, mail])
+            var dropped = 0, stepped = false
+            func liveBar() -> CGImage {
+                draw((stepped ? [] : [handleSpec]) + (bar.hidden.contains(stats) ? [] : [keptSpec]) + [chat, mail].filter { !bar.hidden.contains($0) }.map { specs[$0]! })
+            }
+            let rig = StageRig(scale: 2, displayID: 21, notch: nil, corner: .zero, barHeight: 33, bar: { liveBar() }, icons: { _ in [] }, systemIcons: { [] },
+                               dropCurtains: { dropped += 1 }, stepAside: { stepped = $0 }, changed: {}, pace: 0.4)
+            let stage = Backstage.start(e, rig: rig, book: LookBook(), front: Runs(liveBar(), scale: 2), old: .folded)
+            stage.play([chat, mail])
+            var wasOn = false
+            let swapping = await soon { if e.mode != .folded { wasOn = true }; return wasOn && e.mode == .folded }
+            stage.close()
+            check("换人的空当里收工：旧图标还没淡完，幕布先不撤", swapping && dropped == 0)
+            check("淡完就撤，图标都收好", await soon { dropped == 1 } && bar.hidden == [chat, mail, own])
+            e.stop()
+        }
+
         curtainPickTests()
+        curtainFollowTests()
 
         // 13-15. macOS 27 过渡动画（55–70ms 开始淡出、200ms 消失；100ms 淡入、250ms 站稳）下换人拍照与点开
         await transitionTests(list: list, procs: procs, handleSpec: handleSpec, keptSpec: keptSpec)
