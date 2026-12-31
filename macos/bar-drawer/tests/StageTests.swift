@@ -1,5 +1,5 @@
 // 后台拍照与底线停手测试：假菜单栏画面 + 假开关，不碰真实屏幕。
-import AppKit
+import SwiftUI
 import Combine
 
 @main struct StageTests {
@@ -353,7 +353,31 @@ import Combine
             check("认得出折栏自己的图标才拉幕布", Backstage.knows(clear, handle, on: screen))
             check("整条菜单栏被当成一个图标：不动", !Backstage.knows(Runs(whole.makeImage()!, scale: 2), handle, on: screen))
             check("该有折栏图标的地方是空的（拍到的不是眼前这条）：不动", !Backstage.knows(clear, handle.offsetBy(dx: -300, dy: 0), on: screen))
+            check("别的屏幕上整条被当成一个图标：盖不住，也不动", Backstage.isReadable(clear, width: 1512) && !Backstage.isReadable(Runs(whole.makeImage()!, scale: 2), width: 1512))
             check("折栏图标不在这块屏幕上：不拦", Backstage.knows(clear, handle.offsetBy(dx: 1600, dy: 0), on: screen) && Backstage.knows(clear, nil, on: screen))
+        }
+
+        // 没有幕布时点了一个，还没弹出来就改了主意：谁放出来的谁收回去，别人放的不动
+        do {
+            let (bar, e) = setup("lend", fold: [chat, mail], canPress: true)
+            let row = ShelfPanel(EmptyView(), model: nil, stay: { 10 }), first = Serving(chat, e), second = Serving(mail, e)
+            let opening = Task { await first.run(nil, right: false, ratio: 0.5, row) }
+            let isOut = await soon { e.mode == .one(chat) }
+            first.stop(); second.putBack()
+            check("还没轮到的那个不去收别人放出来的", isOut && e.mode == .one(chat))
+            _ = await opening.value; first.putBack()
+            check("改了主意：放出来的那个收得回去", e.mode == .folded && bar.hidden == [chat, mail, own])
+            e.stop()
+        }
+
+        // 实时画面先更新过，正式拍的时候样子没变：也要存下来，下次打开才有
+        do {
+            let dir = FakeBar.folder.appendingPathComponent("lookbook-live-first"), book = LookBook(), picture = iconImage(specs[chat]!)
+            book.load(dir); book.set(chat, picture, scale: 2, save: false); _ = await soon { book.looks[chat] != nil }
+            try? await Task.sleep(for: .milliseconds(50))
+            book.set(chat, picture, scale: 2, save: true)
+            let again = LookBook()
+            check("先有实时画面、后来正式拍的那张也存得下来", await soon { again.load(dir); return again.looks[chat] != nil && book.faces[chat] != nil })
         }
 
         // 正在换人的空当里收工：台上没人，但刚收掉的那个还在淡出，幕布要等它淡完

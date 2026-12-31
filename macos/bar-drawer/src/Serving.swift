@@ -122,6 +122,8 @@ enum PanelOpener {
     private var before: Set<Int> = []
     private var icon: IconPresser.Icon?, panel: PanelOpener.Panel?, popup: MenuPopup?
     private let mind = ChangedMind()
+    /// 没有幕布，图标是自己放回菜单栏的
+    private var isOut = false
     private var isOver: Bool { mind.isSet }
     private weak var stage: Backstage?
     /// 它开着的面板，连旁边再弹出来的小面板
@@ -174,7 +176,7 @@ enum PanelOpener {
             if !stage.isBlind { return nil }
         }
         // 没有「录屏」权限、或拍不到当前菜单栏：盖不住菜单栏，就直接只放回这一个
-        engine.reveal(id); let list = Array(pids)
+        engine.reveal(id); isOut = true; let list = Array(pids)
         // 菜单栏自己藏着时（全屏）看不出来露没露，它报了图标就试着按
         return await inBackground { IconPresser.find(list, within: 1) ?? { $0.isEmpty ? nil : $0 }(IconPresser.icons(list)) }
     }
@@ -219,8 +221,8 @@ enum PanelOpener {
         return isOver ? .done : .closed
     }
 
-    /// 没有幕布时是自己放出来的，自己收回去
-    func putBack() { if engine.mode == .one(id) { engine.fold() } }
+    /// 没有幕布时是自己放出来的，自己收回去。别人放的不动，所以随时可以叫
+    func putBack() { if isOut, engine.mode == .one(id) { engine.fold() }; isOut = false }
     /// 没有幕布、但面板没关（用户钉住了）：交给引擎守着，关掉后马上收回
     func leaveOpen() { engine.baseline.subtract(Set(open.map(\.id))); engine.used = !open.isEmpty }
     /// 用户改主意了：还没点下去的就不点了，已经点下去的等它弹出来就关掉。要当场调用，晚几毫秒就点下去了。

@@ -136,7 +136,9 @@ import UniformTypeIdentifiers
         let dark = darkInk
         io.async { [weak self] in
             let newFace = save ? Runs(picture, scale: scale).whole : nil
-            if !first, Self.looksSame(oldRaw, picture, oldFace: oldFace, newFace: newFace) { return }
+            // 实时画面更新过、但从没正式存过的，就算样子没变也要存
+            let isKept = !save || oldFace != nil
+            if !first, isKept, Self.looksSame(oldRaw, picture, oldFace: oldFace, newFace: newFace) { return }
             // 裁出来的图背后还拽着整条菜单栏大图，拷成独立小图放掉内存
             let tight = Self.tightCopy(picture) ?? picture
             if let outFolder {

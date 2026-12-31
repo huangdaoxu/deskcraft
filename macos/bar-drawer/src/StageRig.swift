@@ -44,9 +44,15 @@ import AppKit
         var curtains = [Curtain(camera, bar, runs, on: screen, clicked: clicked)]
         // 每块屏幕都有自己的菜单栏，图标进进出出时都看得见，全盖上
         for other in NSScreen.screens where other != screen {
-            guard let otherCam = await Camera.acquire(other), let otherBar = await otherCam.bar() else { continue }
+            guard let otherCam = await Camera.acquire(other), let otherBar = await otherCam.bar() else {
+                // 拍不到：那边的菜单栏收着就不用盖；明明露着却盖不住，就一个图标都不能放
+                let bounds = CGDisplayBounds(other.displayID), height = other.menuBarHeight
+                if await inBackground({ Curtain.menuBarOffset(in: Curtain.snapshotWindows().tags, on: bounds, barHeight: height) != nil }) { return nil }
+                continue
+            }
             let otherScale = otherCam.scale
             let otherRuns = await inBackground { Runs(otherBar, scale: otherScale) }
+            guard Backstage.isReadable(otherRuns, width: other.frame.width) else { return nil }
             if !otherRuns.list.isEmpty {
                 curtains.append(Curtain(otherCam, otherBar, otherRuns, on: other, clicked: clicked))
             }
@@ -116,13 +122,15 @@ extension Backstage {
         let run: Runs.Run?
     }
 
-    /// 这张截图看得懂吗：折栏自己的图标在哪是知道的，那里得真有一个图标，而且不能宽到占了小半个屏幕（那是把菜单栏的底色当成了图标）。
+    /// 这张截图看得懂吗：折栏自己的图标在哪是知道的，那里得真有一个图标。
     /// 看不懂就既认不出谁露了面，也盖不住菜单栏，这时一个图标都不能放出来
     static func knows(_ runs: Runs, _ handle: NSRect?, on screen: NSRect) -> Bool {
         guard let handle, (screen.minX...screen.maxX).contains(handle.midX) else { return true }
         let x = handle.midX - screen.minX
-        return runs.list.contains { $0.start - 2 <= x && x <= $0.end + 2 && $0.width < screen.width / 3 }
+        return isReadable(runs, width: screen.width) && runs.list.contains { $0.start - 2 <= x && x <= $0.end + 2 }
     }
+    /// 没有哪一段宽到占了小半个屏幕。有的话，那是把菜单栏的底色当成了图标
+    static func isReadable(_ runs: Runs, width: Double) -> Bool { runs.list.allSatisfy { $0.width < width / 3 } }
 
     /// 等菜单栏不动了再拍：连着两张位置一样才算，最多一秒。
     static func still(

@@ -76,5 +76,8 @@ jobs:
           if [ "$GITHUB_REF_NAME" != "bar-drawer-v$version" ]; then
             echo "Tag $GITHUB_REF_NAME does not match VERSION $version in build.sh" >&2; exit 1
           fi
+          if ! grep -q "BarDrawer-$version.zip" RELEASE.md || ! grep -q "bar-drawer-v$version/" RELEASE.md; then
+            echo "RELEASE.md still describes another version" >&2; exit 1
+          fi
           gh release create "$GITHUB_REF_NAME" "$GITHUB_WORKSPACE/package/BarDrawer-$version.zip" \
             --verify-tag --title "BarDrawer $version" --notes-file RELEASE.md

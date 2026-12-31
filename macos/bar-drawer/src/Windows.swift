@@ -15,6 +15,7 @@ enum SettingsPage: CaseIterable {
     /// 打开设置窗口并切到某一页；已经开着就拿到最前面。
     static func showSettings(_ engine: FoldEngine, page: SettingsPage = .arrange) {
         if settings == nil { settings = SettingsController(engine) }
+        RunningApp.invalidate(); engine.refresh() // 没在运行的 App 可能换过、删过，名字和图标重新查
         settings?.show(page)
     }
     /// 用户说过「以后再说」

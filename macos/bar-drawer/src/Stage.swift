@@ -368,7 +368,7 @@ import AppKit
         let soonest = switched ? start + 0.3 * rig.pace : cleanAt
         Task {
             await Self.restored(shoot, scale: scale, front)
-            // 被盖住的图标系统不一定还画着，拍到「没了」不作数。它淡出要 0.2 秒，揭早了就看得见它在闪
+            // 刚拨完开关时，截图里它会先没了，几十毫秒后又冒出来慢慢淡，所以头一张拍到「没了」不作数。它淡完要 0.2 秒，揭早了就看得见它在闪
             try? await Task.sleep(for: .seconds(max(0, soonest - awakeTime())))
             lift("菜单栏恢复了") // 日志
         }

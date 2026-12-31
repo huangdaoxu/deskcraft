@@ -101,24 +101,24 @@ import SwiftUI
             await line?.value
             if let last {
                 await last.dismiss(clicked: clicked)
+                guard mine == turn else { return last.putBack() } // 还没轮到自己就作废了，前一个放出来的要替它收好
                 // 点的就是开着的那个：关掉就好，不再打开
                 if last.id == app.id, !right {
-                    guard mine == turn else { return }
-                    serving = nil; model.opened = nil
+                    serving = nil; model.opened = nil; row.isCovered = false
                     if let made = await stage?.value, made.isActive, mine == turn { made.play(model.apps.map(\.id)) } else { last.putBack() }
                     return
                 }
             }
             let made = await stage?.value
             let active = made?.isActive == true ? made : nil
-            guard mine == turn else { return }
-            model.opened = app.id
+            guard mine == turn else { last?.putBack(); return }
+            model.opened = app.id; row.isCovered = false
             let ending = await next.run(active, right: right, ratio: ratio, row)
             Trace.add("\(app.name) 完了：\(ending)\(mine == turn ? "" : "，已经换了别的")")
             guard mine == turn else { return }
             model.opened = nil
             /// 内容关了，那一条留着：接着看别的图标。没有幕布时，要把放回菜单栏的那个收回去
-            @MainActor func stays() { serving = nil; if let active, active.isActive { active.play(model.apps.map(\.id)) } else { next.putBack() } }
+            @MainActor func stays() { serving = nil; row.isCovered = false; if let active, active.isActive { active.play(model.apps.map(\.id)) } else { next.putBack() } }
             switch ending {
             case .another(let id): serving = nil; if active?.isActive != true { next.putBack() }; if let other = model.apps.first(where: { $0.id == id }) { pick(other, engine) }
             case .escaped: stays()
