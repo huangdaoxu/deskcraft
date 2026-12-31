@@ -78,6 +78,9 @@ import UniformTypeIdentifiers
         return b > 0 ? b : nil
     }
 
+    /// 还没拍到过的，先照它自己报的宽度留位置，第一次打开时那一条才不会忽然变宽。拍到以后以拍到的为准
+    func expect(_ id: String, width: Double) { if self.width(of: id) == nil { widths[id] = width } }
+
     /// save：存到本机。实时画面每秒刷新，不存；新旧几乎一样时不换图、不写盘。
     func set(_ id: String, _ picture: CGImage, scale: CGFloat, save: Bool) {
         let size = NSSize(width: CGFloat(picture.width) / scale, height: CGFloat(picture.height) / scale)

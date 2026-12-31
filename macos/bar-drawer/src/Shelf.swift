@@ -22,6 +22,18 @@ import SwiftUI
     static var isOpen: Bool { panel != nil }
     static var justClosed: Bool { awakeTime() - closedAt < 0.4 }
 
+    /// 趁空闲先把窗口准备好，再问问没见过的图标有多宽
+    static func prepare(_ engine: FoldEngine) {
+        ShelfPanel.warmUp()
+        let a = engine.settings.arrangement, book = LookBook.shared
+        let new = engine.apps.filter { $0.isRunning && (a.fold + a.never).contains($0.id) && book.width(of: $0.id) == nil && engine.canPress($0) }.map { ($0.id, (engine.processes[$0.id] ?? []).map(\.pid)) }
+        guard !new.isEmpty else { return }
+        Task {
+            let found = await inBackground { new.map { ($0.0, IconPresser.icons($0.1).map(\.frame)) } }
+            // 它报的宽度两边带着空白，拍下来的图只留四点
+            for (id, frames) in found { if let a = frames.first, let b = frames.last { book.expect(id, width: b.maxX - a.minX - 10) } }
+        }
+    }
     static func open(_ engine: FoldEngine, all: Bool = false, byKey: Bool = false) {
         if panel != nil, stage != nil {
             let mark = turn + 1

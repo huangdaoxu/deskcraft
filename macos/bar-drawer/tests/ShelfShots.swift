@@ -44,6 +44,8 @@ extension Snapshots {
         let wAfter5 = LookBook.shared.width(of: "meter") ?? 0
         check("最近 5 次打开最大宽度：前 4 次不乱缩，第 5 次自然恢复窄宽", abs(w5 - 214) < 1 && abs(wAfter4 - 214) < 1 && abs(wAfter5 - 90) < 1)
         LookBook.shared.set("monitor", wide, scale: CGFloat(wide.width) / 214, save: false)
+        LookBook.shared.expect("new", width: 180); LookBook.shared.expect("monitor", width: 20)
+        check("没拍到过的先照它报的宽度留位置，拍到过的不改", LookBook.shared.width(of: "new") == 180 && LookBook.shared.width(of: "monitor").map { $0 > 200 } == true)
         LookBook.shared.missing("chat")
         check("没有图标的记下来，不列出", Set(LookBook.shared.blank.keys) == ["chat"])
 

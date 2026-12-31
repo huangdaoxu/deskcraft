@@ -1,5 +1,6 @@
 // 程序入口：认命令行、保证只开一份、启动和退出。
 import AppKit
+import Combine
 
 private let arguments = Array(CommandLine.arguments.dropFirst())
 /// 命令行里 name 后面跟着的值
@@ -97,7 +98,7 @@ private func status(_ home: URL) -> Int32 {
     private var handle: Handle?
     private var triggers: Triggers?
     private var signals: [DispatchSourceSignal] = []
-    private var quitting = false
+    private var quitting = false, idle: AnyCancellable?
 
     private init(_ engine: FoldEngine) { self.engine = engine }
 
@@ -143,7 +144,8 @@ private func status(_ home: URL) -> Int32 {
         if !quiet { handle = Handle(engine: engine); triggers = Triggers(engine: engine) }
         LookBook.shared.load(engine.home)
         engine.start()
-        if !quiet { soon(1.2) { ShelfPanel.warmUp() } }
+        // 启动以后，和每次有 App 打开、退出以后，等一会儿再准备
+        if !quiet { idle = engine.$apps.debounce(for: .seconds(1.2), scheduler: DispatchQueue.main).sink { [engine] _ in Shelf.prepare(engine) } }
         note("就绪") // 日志
         if !engine.settings.welcomed || engine.phase == .needsFile { reopen() }
         if !quiet { warnAboutRivals() }
