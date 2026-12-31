@@ -133,6 +133,8 @@ private func status(_ home: URL) -> Int32 {
         signals = [SIGTERM, SIGINT, SIGHUP].map { s in Self.onSignal(s) { [weak self] in self?.quit() } }
         // restore 打开的那一次：只放回，不收起
         if arguments.contains("--put-back") { exit(Ledger(home: engine.home).restore(engine.store) ? 0 : 1) }
+        // 下载以后没移到「应用程序」就打开，系统会把它放到一个临时位置运行，权限和登录项都留不住
+        if Bundle.main.bundlePath.contains("/AppTranslocation/") { return askToMove() }
 
         DistributedNotificationCenter.default().addObserver(forName: request, object: engine.home.path, queue: .main) { [weak self] note in
             let what = note.userInfo?["do"] as? String
@@ -174,6 +176,17 @@ private func status(_ home: URL) -> Int32 {
     /// 测试靠这几行输出知道走到了哪一步
     private func note(_ line: String) {
         if quiet { FileHandle.standardOutput.write(Data((line + "\n").utf8)) }
+    }
+
+    /// 还什么都没做，说完就退出
+    private func askToMove() {
+        let alert = NSAlert()
+        alert.messageText = String(localized: "请先把折栏移到「应用程序」")
+        alert.informativeText = String(localized: "从「下载」里直接打开，macOS 不会让它记住权限。移过去再打开就好。")
+        alert.addButton(withTitle: String(localized: "退出"))
+        NSApp.activate()
+        alert.runModal()
+        exit(0)
     }
 
     // MARK: 退出

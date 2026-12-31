@@ -184,7 +184,7 @@ start() { rm -f "$OUT"; "$BIN" --home "$H" --file "$F" --no-bar >"$OUT" 2>&1 & P
 # 有没有不属于本次测试的折栏进程
 others() { local p; for p in $(pgrep -x BarDrawer); do [[ "$(ps -o args= -p "$p")" == *"$TAG"* ]] || return 0; done; return 1; }
 stop() { kill -TERM "$PID" 2>/dev/null; waitfor 20 gone "$PID" || kill -9 "$PID"; wait "$PID" 2>/dev/null; }
-cli() { "$BIN" "$@" --home "$H" --file "$F"; }
+cli() { "$BIN" "$@" --home "$H" --file "$F" -AppleLanguages "(${SPEAK:-zh-Hans})"; } # 核对的是中文提示，英文系统上也要说中文
 gone() { ! kill -0 "$1" 2>/dev/null; }
 windows() { [[ $(grep -c '打开.*窗口' "$OUT") -ge $1 ]]; }
 has_ledger() { [[ -e "$H/ledger.json" ]]; }
@@ -292,6 +292,7 @@ new none
 out="$(cli restore)"; code=$?
 expect "说没有要放回的，退出码 0" test "$code" = 0 -a "$out" = "没有要放回的图标。"
 expect "  没改设置，也没启动 App" bash -c "! grep -q enabled '$H/settings.json' && [ ! -e '$H/lock' ]"
+for lang in en ja; do expect "  系统语言是 ${lang}：说英文" test "$(SPEAK=$lang cli restore)" = "No icons to put back."; done
 
 echo "== restore：App 没在运行"
 new off false false; owe

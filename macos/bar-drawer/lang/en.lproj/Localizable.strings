@@ -212,6 +212,11 @@
 "完成" = "Done";
 "好" = "OK";
 
+/* 没移到「应用程序」就打开 */
+"请先把折栏移到「应用程序」" = "Move BarDrawer to Applications First";
+"从「下载」里直接打开，macOS 不会让它记住权限。移过去再打开就好。" = "If you open it straight from Downloads, macOS won’t let it keep its permissions. Move it to Applications, then open it again.";
+"退出" = "Quit";
+
 /* 同时开着别的折叠工具 */
 "%@ 也在运行" = "Also running: %@";
 "两个菜单栏折叠工具一起用会互相打架，图标可能乱跳或找不到。建议只留一个。" = "Two menu bar organizers get in each other’s way, and icons may jump around or go missing. Keep only one.";
