@@ -26,6 +26,7 @@
 "这个 App 没有回应" = "This app isn’t responding";
 "还没允许折栏替你点，请直接点它" = "BarDrawer isn’t allowed to click for you yet. Click the icon yourself.";
 "「%@」回到菜单栏了，请直接点它" = "“%@” is back in the menu bar. Click it there.";
+"「%@」回到菜单栏了。把鼠标移到屏幕最上边，点它就行" = "“%@” is back in the menu bar. Move the pointer to the top of the screen and click it there.";
 "「%@」这次没能露出来，再点一次试试" = "“%@” couldn’t be shown this time. Click it again.";
 "「%@」的菜单刚变了，没有替你点，请再选一次" = "The “%@” menu just changed, so nothing was clicked. Please choose again.";
 "收起来的 App 现在都没在运行" = "None of the folded apps are running";

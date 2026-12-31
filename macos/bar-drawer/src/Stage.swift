@@ -205,8 +205,7 @@ import AppKit
         while awakeTime() < start + rig.pace {
             try? await Task.sleep(for: .milliseconds(Int(max(5, 30 * rig.pace))))
             guard let now = await icons(id), mine == turn else { return nil }
-            // 刚放出来那一下还没接好，按了不理人
-            if !now.isEmpty, now == last, awakeTime() > start + 0.2 * rig.pace { break }
+            if !now.isEmpty, now == last, awakeTime() > start + 0.1 * rig.pace { break }
             last = now
         }
         Trace.add("菜单栏收着，\(id) 直接按，\(Trace.ms(start))，\(last.count) 个图标")

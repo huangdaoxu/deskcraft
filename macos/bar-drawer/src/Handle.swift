@@ -6,7 +6,7 @@ import Combine
     private let engine: FoldEngine
     // 宽度固定：换图案时它自己和两边的图标都不动
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    private var watch: AnyCancellable?
+    private var watch: AnyCancellable?, inkWatch: AnyCancellable?
     private static var cache: [Int: NSImage] = [:]
     private var lastDrawn: (folded: Bool, problem: Bool, disabled: Bool, state: String)?
     private var wasShelfOpen = false
@@ -25,6 +25,13 @@ import Combine
         item.button?.setAccessibilityCustomActions([NSAccessibilityCustomAction(name: String(localized: "打开菜单"), target: self, selector: #selector(openMenu))])
         // objectWillChange 在改之前发，晚一拍再读
         watch = engine.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] _ in self?.draw() }
+        // 系统按菜单栏的底色告诉图标该用深色还是浅色的笔画。让位时问到的不作数
+        Shelf.darkInk = { [weak self] in
+            guard let self, item.isVisible, let button = item.button else { return nil }
+            return button.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) != .darkAqua
+        }
+        // 切换桌面时会连着变好几次，停下来再问
+        inkWatch = item.button?.publisher(for: \.effectiveAppearance).debounce(for: .seconds(1), scheduler: DispatchQueue.main).sink { _ in Shelf.guessInk() }
         Shelf.anchor = { [weak self] in self?.item.button?.window?.frame }
         Shelf.changed = { [weak self] in self?.draw() }
         Shelf.stepAside = { [weak self] in if self?.item.isVisible == $0 { self?.item.isVisible = !$0 } }

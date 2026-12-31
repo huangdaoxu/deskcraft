@@ -52,7 +52,8 @@ enum SettingsPage { case arrange, reveal, general }
 @MainActor enum Windows { static func showSettings(_ engine: FoldEngine, page: SettingsPage = .arrange) {} }
 @MainActor enum Curtain { static func setHandle(folded: Bool, problem: Bool, disabled: Bool) {} }
 @MainActor enum Shelf {
-    static var anchor: () -> NSRect? = { nil }, changed: () -> Void = {}, stepAside: (Bool) -> Void = { _ in }, isOpen = false, opened = 0
+    static var anchor: () -> NSRect? = { nil }, changed: () -> Void = {}, stepAside: (Bool) -> Void = { _ in }, darkInk: () -> Bool? = { nil }, isOpen = false, opened = 0
+    static func guessInk() {}
     static func open(_ engine: FoldEngine) { opened += 1 }
 }
 

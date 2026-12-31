@@ -9,7 +9,7 @@ import AppKit
     private let window = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
     private let view = NSImageView(), camera: Camera, fill: CGImage?, icons: CGImage, area: CGRect, handleArea: CGRect?
     /// 菜单栏和它下面一截。窗口在这一段里，阴影才投得到菜单栏上
-    private let band: CGRect, displayBounds: CGRect, barHeight: CGFloat, restFrame: NSRect, hasScreenAbove: Bool
+    private let band: CGRect, displayBounds: CGRect, restFrame: NSRect, hasScreenAbove: Bool
     private let clicked: (NSPoint, Bool) -> Void
     private var handleView: NSImageView?, handleInk: NSColor?
     /// 画面不用再跟着背后的桌面变：底色不透明，背后的看不见；或者直接用了整屏截图
@@ -33,7 +33,7 @@ import AppKit
         // 窗口只能放在整点上，刘海的边却在半点。不先取整，图标会偏半个点，拉上、撤掉时就抖一下
         let left = span.lowerBound.rounded(.down), wide = span.upperBound.rounded(.down) - left
         area = CGRect(x: left * s, y: 0, width: wide * s, height: height * s)
-        displayBounds = CGDisplayBounds(screen.displayID); barHeight = height
+        displayBounds = CGDisplayBounds(screen.displayID)
         restFrame = NSRect(x: screen.frame.minX + left, y: screen.frame.maxY - height, width: wide, height: height)
         hasScreenAbove = NSScreen.screens.contains { $0 != screen && abs($0.frame.minY - screen.frame.maxY) < 4 && $0.frame.maxX > screen.frame.minX && $0.frame.minX < screen.frame.maxX }
         band = CGRect(origin: displayBounds.origin, size: CGSize(width: screen.frame.width, height: height + 120))
@@ -115,16 +115,16 @@ import AppKit
     }
     /// 背后的窗口变了重拍阴影；全屏或开了自动隐藏菜单栏时，同一轮里跟着系统菜单栏一起收起和出现。
     private func keep() async {
-        let band = band, display = displayBounds, height = barHeight
+        let band = band, display = displayBounds
         let mine = Set([getpid()] + NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent").map(\.processIdentifier))
-        let desktopHide = Self.hidesOnDesktop
+        let desktopHide = SystemBar.hidesOnDesktop
         var last: [Int]?, sawBar = false
         while !Task.isCancelled {
             let needLayout = !isFixed
             let snap = await inBackground {
-                let s = Self.snapshotWindows()
-                let autoHide = desktopHide || Self.isFullScreen(in: s.tags, on: display)
-                let offset = autoHide ? Self.menuBarOffset(in: s.tags, on: display, barHeight: height) : 0
+                let s = SystemBar.windows()
+                let autoHide = desktopHide || SystemBar.isFullScreen(in: s.tags, on: display)
+                let offset = autoHide ? SystemBar.offset(in: s.tags, on: display) : 0
                 return (autoHide: autoHide, offset: offset, layout: needLayout ? Self.layout(of: s.bars, in: band, except: mine) : [])
             }
             guard !Task.isCancelled else { return }

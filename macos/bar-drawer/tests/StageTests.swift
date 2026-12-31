@@ -409,6 +409,20 @@ import Combine
             check("彩色的不反", (after?.redComponent ?? 0) > 0.8 && (after?.greenComponent ?? 1) < 0.35)
         }
 
+        // 打开之前先问折栏自己的图标，菜单栏上的字是深是浅
+        do {
+            let book = LookBook.shared
+            var says = false
+            Shelf.darkInk = { says }
+            book.ink(dark: true); Shelf.guessInk()
+            check("不等截图，先按折栏图标说的配颜色", !book.darkInk)
+            Shelf.sawInk(dark: false); says = true; Shelf.guessInk()
+            check("猜对了，下次接着猜", book.darkInk)
+            Shelf.sawInk(dark: false); Shelf.sawInk(dark: false); Shelf.guessInk()
+            check("连着猜错两次，以后只信截图", !book.darkInk)
+            Shelf.darkInk = { nil }
+        }
+
         // 没有幕布时点了一个，还没弹出来就改了主意：谁放出来的谁收回去，别人放的不动
         do {
             let (bar, e) = setup("lend", fold: [chat, mail], canPress: true)

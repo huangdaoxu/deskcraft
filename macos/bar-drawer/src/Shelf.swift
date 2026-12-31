@@ -7,6 +7,9 @@ import SwiftUI
     static var anchor: () -> NSRect? = { nil }
     /// 打开或关掉以后通知 Handle 换图案。
     static var changed: () -> Void = {}
+    /// 菜单栏上的字现在是不是深色，问折栏自己的图标
+    static var darkInk: () -> Bool? = { nil }
+    private static var wrongGuesses = 0
     /// 菜单栏太挤时，折栏图标自己先让位（上面盖着画面，看不出来）。
     static var stepAside: (Bool) -> Void = { _ in }
     private static var panel: ShelfPanel?
@@ -22,6 +25,13 @@ import SwiftUI
     static var isOpen: Bool { panel != nil }
     static var justClosed: Bool { awakeTime() - closedAt < 0.4 }
 
+    /// 不等截图，先把深浅配对，那一条一出来就是对的颜色
+    static func guessInk() { if !isOpen, wrongGuesses < 2, let dark = darkInk() { LookBook.shared.ink(dark: dark) } }
+    /// 截图看到的才算数。连着两次和猜的不一样，就不再猜了，免得每次打开都变一下色
+    static func sawInk(dark: Bool) {
+        if let guess = darkInk() { wrongGuesses = guess == dark ? 0 : wrongGuesses + 1 }
+        LookBook.shared.ink(dark: dark)
+    }
     /// 趁空闲先把窗口准备好，再问问没见过的图标有多宽
     static func prepare(_ engine: FoldEngine) {
         ShelfPanel.warmUp()
@@ -39,6 +49,7 @@ import SwiftUI
             let mark = turn + 1
             return close { if turn == mark { open(engine, all: all, byKey: byKey) } }
         } // 已经弹着一条：先收干净
+        guessInk()
         let model = ShelfModel(engine, all: all, numbers: byKey), new = ShelfPanel.reuse(ShelfView(model: model) { pick($0, engine) }, model: model, stay: { serving == nil ? Double(engine.settings.autoFold) : 0 })
         model.choose = { pick($0, engine) }
         model.chooseRight = { pick($0, engine, right: true) }
@@ -123,6 +134,7 @@ import SwiftUI
             case .another(let id): serving = nil; if active?.isActive != true { next.putBack() }; if let other = model.apps.first(where: { $0.id == id }) { pick(other, engine) }
             case .escaped: stays()
             case .closed where row.frame.insetBy(dx: -8, dy: -8).contains(NSEvent.mouseLocation): stays()
+            case .unreachable: close { engine.handBack(app) }
             case .crowded: close(); hint(String(localized: "「\(app.name)」这次没能露出来，再点一次试试"))
             case .changed: close(); hint(String(localized: "「\(app.name)」的菜单刚变了，没有替你点，请再选一次"))
             case .closed, .done: close() // 收尾还要用到 serving，由它来清

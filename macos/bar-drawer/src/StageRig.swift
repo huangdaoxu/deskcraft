@@ -48,8 +48,8 @@ import AppKit
         for other in NSScreen.screens where other != screen {
             guard let otherCam = await Camera.acquire(other), let otherBar = await otherCam.bar() else {
                 // 拍不到：那边的菜单栏收着就不用盖；明明露着却盖不住，就一个图标都不能放
-                let bounds = CGDisplayBounds(other.displayID), height = other.menuBarHeight
-                if await inBackground({ Curtain.menuBarOffset(in: Curtain.snapshotWindows().tags, on: bounds, barHeight: height) != nil }) { return nil }
+                let bounds = CGDisplayBounds(other.displayID)
+                if await inBackground({ SystemBar.offset(in: SystemBar.windows().tags, on: bounds) != nil }) { return nil }
                 continue
             }
             let otherScale = otherCam.scale
@@ -74,7 +74,7 @@ import AppKit
             bar: { await camera.bar() },
             patch: { await camera.patch($0) },
             window: { await camera.window($0) },
-            isAway: { await inBackground { Curtain.isBarAway(on: bounds) } },
+            isAway: { await inBackground { SystemBar.isAway(on: bounds) } },
             letThrough: { on in active.forEach { $0.letsThrough = on } },
             dropCurtains: { active.forEach { $0.drop() } }
         )
@@ -116,7 +116,7 @@ extension Backstage {
         await settled()
         guard let screen, let prepared = await StageRig.prepare(on: screen, clicked: clicked) else { return nil }
         guard engine.mode == old, !engine.staged else { return nil }
-        LookBook.shared.ink(dark: prepared.dark)
+        Shelf.sawInk(dark: prepared.dark)
         prepared.show()
         return start(engine, rig: prepared.rig, front: prepared.runs, old: old)
     }

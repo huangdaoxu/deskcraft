@@ -111,6 +111,8 @@ enum PanelOpener {
         case done
         /// 别人都让了位，它还是没露出来
         case crowded
+        /// 菜单栏自己收着（全屏），又只能真的点一下才打得开
+        case unreachable
         /// 选好以后菜单又变了，找不到选的那一项，没有按
         case changed
         /// 菜单开着时点了那一条里的另一个
@@ -148,6 +150,8 @@ enum PanelOpener {
         var real = RealMenu(icon: icon, right: right, pids: pids)
         if let entries = await inBackground({ [real] in real.attached.flatMap { MenuEntry.list($0) } }) { return isOver ? .done : await menu(real, entries, isRead: false, active, layout, row) }
         guard !isOver else { return .done }
+        let spot = CGPoint(x: icon.frame.midX, y: icon.frame.midY)
+        if right, await inBackground({ SystemBar.isAway(at: spot) }) { return isOver ? .done : .unreachable }
         // 面板会先在真图标底下露面，挪好之前先挡住
         let cover = await active?.cover(layout.reach()); defer { cover?.drop() }
         guard !isOver else { return .done } // 截图的工夫，用户可能已经点了别处
@@ -155,7 +159,8 @@ enum PanelOpener {
         let result = await inBackground { PanelOpener.open(icon, right: right, pids, layout, mind) }
         active?.letThrough(false); Trace.add("\(id) 点开了：\(result)")
         switch result {
-        case .window, .nothing: return .done
+        case .window: return .done
+        case .nothing: return await inBackground { SystemBar.isAway(at: spot) } && !isOver ? .unreachable : .done
         case .menu(let window):
             // 点了才临时弹的菜单：照样在遮挡后面读完、关掉，照着弹
             real.isBrief = true
@@ -179,7 +184,7 @@ enum PanelOpener {
         engine.reveal(id); isOut = true; let list = Array(pids), display = row.screen.map { CGDisplayBounds($0.displayID) }
         return await inBackground {
             // 问不出是不是真露着时，它报了图标就试着按
-            IconPresser.find(list, within: 1, unseen: display.map { Curtain.isBarAway(on: $0) } ?? false) ?? { $0.isEmpty ? nil : $0 }(IconPresser.icons(list))
+            IconPresser.find(list, within: 1, unseen: display.map { SystemBar.isAway(on: $0) } ?? false) ?? { $0.isEmpty ? nil : $0 }(IconPresser.icons(list))
         }
     }
 

@@ -57,6 +57,11 @@ extension FoldEngine {
             Shelf.hint(String(localized: "「\(app.name)」回到菜单栏了，请直接点它"))
         }
     }
+    /// 菜单栏自己收着、替不了用户点：放回去，告诉他怎么点
+    func handBack(_ app: BarApp) {
+        reveal(app.id)
+        Shelf.hint(String(localized: "「\(app.name)」回到菜单栏了。把鼠标移到屏幕最上边，点它就行"))
+    }
 }
 
 private extension Task { func discard() {} }
@@ -82,7 +87,7 @@ enum IconPresser {
         var last: [Icon] = []
         repeat {
             let now = icons(pids)
-            if !now.isEmpty, now == last, unseen ? awakeTime() - start > 0.2 : now.allSatisfy({ isShowing($0, pids) }) { return now }
+            if !now.isEmpty, now == last, unseen ? awakeTime() - start > 0.1 : now.allSatisfy({ isShowing($0, pids) }) { return now }
             last = now; usleep(40_000)
         } while awakeTime() - start < seconds
         return nil
@@ -124,9 +129,12 @@ enum IconPresser {
             if result == .success || result == .cannotComplete { return }
         }
         // 右键没有对应的动作，自己画的图标也可能不认上面那个，就真的点一下那个位置，再把鼠标放回去。
+        // 菜单栏自己收着时不能这样：那里现在是全屏的那个 App，会点到它身上
+        let point = CGPoint(x: icon.frame.midX, y: icon.frame.midY)
+        guard !SystemBar.isAway(at: point) else { return }
         // 幕布刚说好让鼠标穿过，要一小会儿才生效
         usleep(60_000)
-        click(at: CGPoint(x: icon.frame.midX, y: icon.frame.midY), right: right)
+        click(at: point, right: right)
     }
     /// 自己发的点击带着这个记号，免得被当成用户点了别处
     private static let mark: Int64 = 0x42617244

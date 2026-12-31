@@ -100,25 +100,25 @@ extension StageTests {
     @MainActor static func curtainFollowTests() {
         let main = CGRect(x: 0, y: 0, width: 1024, height: 768)
         let side = CGRect(x: 1024, y: 0, width: 1920, height: 1080)
-        let backdrop = Curtain.WindowTag(owner: "WindowManager", name: "Fullscreen Backdrop", layer: -2147483622, onScreen: true, frame: main)
-        let barShown = Curtain.WindowTag(owner: "Window Server", name: "Menubar", layer: 24, onScreen: true, frame: CGRect(x: 0, y: 0, width: 1024, height: 30))
-        let barSliding = Curtain.WindowTag(owner: "Window Server", name: "Menubar", layer: 24, onScreen: true, frame: CGRect(x: 0, y: -12, width: 1024, height: 30))
-        let barOff = Curtain.WindowTag(owner: "Window Server", name: "Menubar", layer: 24, onScreen: false, frame: CGRect(x: 0, y: -62, width: 1024, height: 30))
-        let barWayUp = Curtain.WindowTag(owner: "Window Server", name: "Menubar", layer: 24, onScreen: true, frame: CGRect(x: 0, y: -62, width: 1024, height: 30))
-        let sideBar = Curtain.WindowTag(owner: "Window Server", name: "Menubar", layer: 24, onScreen: true, frame: CGRect(x: 1024, y: 0, width: 1920, height: 30))
+        let backdrop = SystemBar.Tag(owner: "WindowManager", name: "Fullscreen Backdrop", layer: -2147483622, onScreen: true, frame: main)
+        let barShown = SystemBar.Tag(owner: "Window Server", name: "Menubar", layer: 24, onScreen: true, frame: CGRect(x: 0, y: 0, width: 1024, height: 30))
+        let barSliding = SystemBar.Tag(owner: "Window Server", name: "Menubar", layer: 24, onScreen: true, frame: CGRect(x: 0, y: -12, width: 1024, height: 30))
+        let barOff = SystemBar.Tag(owner: "Window Server", name: "Menubar", layer: 24, onScreen: false, frame: CGRect(x: 0, y: -62, width: 1024, height: 30))
+        let barWayUp = SystemBar.Tag(owner: "Window Server", name: "Menubar", layer: 24, onScreen: true, frame: CGRect(x: 0, y: -62, width: 1024, height: 30))
+        let sideBar = SystemBar.Tag(owner: "Window Server", name: "Menubar", layer: 24, onScreen: true, frame: CGRect(x: 1024, y: 0, width: 1920, height: 30))
 
         // 1. 全屏空间识别（按屏区分）
-        check("普通桌面（无 Fullscreen Backdrop）：不当全屏", !Curtain.isFullScreen(in: [barShown], on: main))
-        check("全屏空间：只在有 Fullscreen Backdrop 的那块屏判全屏", Curtain.isFullScreen(in: [backdrop, sideBar], on: main) && !Curtain.isFullScreen(in: [backdrop, sideBar], on: side))
+        check("普通桌面（无 Fullscreen Backdrop）：不当全屏", !SystemBar.isFullScreen(in: [barShown], on: main))
+        check("全屏空间：只在有 Fullscreen Backdrop 的那块屏判全屏", SystemBar.isFullScreen(in: [backdrop, sideBar], on: main) && !SystemBar.isFullScreen(in: [backdrop, sideBar], on: side))
 
         // 2. 菜单栏显隐和偏移判断
-        check("菜单栏完全露着：偏移为 0", Curtain.menuBarOffset(in: [backdrop, barShown], on: main, barHeight: 31) == 0)
-        check("菜单栏正在往上滑（y=-12）：报偏移 -12", Curtain.menuBarOffset(in: [backdrop, barSliding], on: main, barHeight: 31) == -12)
-        check("菜单栏收起（on=false 或 y=-62）：报 nil", Curtain.menuBarOffset(in: [backdrop, barOff], on: main, barHeight: 31) == nil && Curtain.menuBarOffset(in: [backdrop, barWayUp], on: main, barHeight: 31) == nil)
-        check("副屏菜单栏不干扰主屏判断", Curtain.menuBarOffset(in: [backdrop, sideBar], on: main, barHeight: 31) == nil && Curtain.menuBarOffset(in: [backdrop, sideBar], on: side, barHeight: 31) == 0)
+        check("菜单栏完全露着：偏移为 0", SystemBar.offset(in: [backdrop, barShown], on: main) == 0)
+        check("菜单栏正在往上滑（y=-12）：报偏移 -12", SystemBar.offset(in: [backdrop, barSliding], on: main) == -12)
+        check("菜单栏收起（on=false 或 y=-62）：报 nil", SystemBar.offset(in: [backdrop, barOff], on: main) == nil && SystemBar.offset(in: [backdrop, barWayUp], on: main) == nil)
+        check("副屏菜单栏不干扰主屏判断", SystemBar.offset(in: [backdrop, sideBar], on: main) == nil && SystemBar.offset(in: [backdrop, sideBar], on: side) == 0)
 
         // 菜单栏是不是自己收走了
-        func away(_ windows: [Curtain.WindowTag], _ hides: Bool = false) -> Bool { Curtain.isBarAway(in: windows, on: main, hidesOnDesktop: hides) }
+        func away(_ windows: [SystemBar.Tag], _ hides: Bool = false) -> Bool { SystemBar.isAway(in: windows, on: main, hidesOnDesktop: hides) }
         check("全屏里菜单栏露着、正在滑：不算收走", !away([backdrop, barShown]) && !away([backdrop, barSliding]))
         check("全屏里菜单栏不见了：收走了", away([backdrop, barOff]) && away([backdrop]))
         check("普通桌面上认不出菜单栏的窗口：当它还在", !away([]) && !away([barOff]))
@@ -132,15 +132,15 @@ extension StageTests {
         check("上方紧挨另一块屏幕时：菜单栏一上滑就先收起，不越界到上屏", Curtain.curtainFrame(rest: rest, offset: -5, hasScreenAbove: true) == nil)
 
         // 4. 假窗口列表按「露着 → 滑走 → 收起 → 滑回 → 到位」变化，幕布位置跟着走（上方有屏时一滑走就收起）
-        let frames: [[Curtain.WindowTag]] = [
+        let frames: [[SystemBar.Tag]] = [
             [backdrop, barShown],
             [backdrop, barSliding],
             [backdrop, barOff],
-            [backdrop, Curtain.WindowTag(owner: "Window Server", name: "Menubar", layer: 24, onScreen: true, frame: CGRect(x: 0, y: -6, width: 1024, height: 30))],
+            [backdrop, SystemBar.Tag(owner: "Window Server", name: "Menubar", layer: 24, onScreen: true, frame: CGRect(x: 0, y: -6, width: 1024, height: 30))],
             [backdrop, barShown],
         ]
-        let singlePath = frames.map { Curtain.curtainFrame(rest: rest, offset: Curtain.menuBarOffset(in: $0, on: main, barHeight: 31), hasScreenAbove: false) }
-        let stackedPath = frames.map { Curtain.curtainFrame(rest: rest, offset: Curtain.menuBarOffset(in: $0, on: main, barHeight: 31), hasScreenAbove: true) }
+        let singlePath = frames.map { Curtain.curtainFrame(rest: rest, offset: SystemBar.offset(in: $0, on: main), hasScreenAbove: false) }
+        let stackedPath = frames.map { Curtain.curtainFrame(rest: rest, offset: SystemBar.offset(in: $0, on: main), hasScreenAbove: true) }
         check("露着→滑走→收起→滑回→到位：单屏幕布同步挪动、收起再出现",
               singlePath == [rest, NSRect(x: 400, y: 749, width: 300, height: 31), nil, NSRect(x: 400, y: 743, width: 300, height: 31), rest])
         check("露着→滑走→收起→滑回→到位：上方有屏时一滑走就先收起，到位再出现",
