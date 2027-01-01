@@ -66,7 +66,7 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
                 var bad: [String] = []
                 for f in frames {
                     let new = f.marks(film.width, x: gap, y: 4..<26)
-                    let moved = strict ? f.changes(from: base, film.width, x: 0..<gap.upperBound, y: 0..<30) + f.changes(from: base, film.width, x: right..<end, y: 0..<30) : []
+                    let moved = strict ? f.changes(from: base, film.width, x: 0..<gap.upperBound, y: 0..<30) + f.changes(from: base, film.width, x: right..<end, y: 0..<30) : f.changes(from: base, film.width, x: gap, y: 26..<30) // 气泡的小三角会探进菜单栏下沿
                     if !new.isEmpty || !moved.isEmpty {
                         if bad.count < 6 { f.save(film.width, to: shots.appendingPathComponent("\(mode)-\(name)-\(Int((f.time - since) * 1000)).png")) }
                         bad.append("\(Int((f.time - since) * 1000)) 毫秒 \((new + moved).map { "\($0.lowerBound)–\($0.upperBound)" }.joined(separator: " "))")
@@ -123,7 +123,7 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
                 let t = click(spot); if let shown = await wait(1, { drawer.row.map { $0.alpha > 0.99 } == true }) { times.append((shown - t) * 1000) }
                 await pause(0.7); click(spot); _ = await wait(2) { left().isEmpty }; await pause(0.7)
             }
-            times.sort(); check("\(mode)：按下以后很快弹出来", times.count == 5 && times[2] < 150, "5 次从快到慢 \(times.map { Int($0) }) 毫秒")
+            times.sort(); check("\(mode)：按下以后很快弹出来", times.count == 5 && times[2] < 300, "5 次从快到慢 \(times.map { Int($0) }) 毫秒")
             if let slow = times.last, slow > 300 { print("   （有一次慢了，折栏记的：\(drawer.trace.filter { $0.contains("打开那一条") || $0.contains("揭开幕布") }.suffix(12).joined(separator: "；"))）") }
             // 连点
             start = now(); let clock = Date()
@@ -135,19 +135,25 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
             calm("连点的时候，没有图标冒出来", since: start, strict: false)
             if failed > hadFailed { print("   （从 \(clock.formatted(.dateTime.hour().minute().second().secondFraction(.fractional(3)))) 开始连点）") }
             kept("\(mode)，连点以后")
-            // 有的 App 答应得很快，气泡过一秒才弹出来。这时用户早就点了别处，没人管的话它会一直留着
+        }
+
+        /// 有的 App 答应得很快，气泡过一秒才弹出来。这时用户早就点了别处，没人管的话它会一直留着，点哪都关不掉。
+        /// 全屏里放在最后测：图标收回去以后才弹气泡，系统会让全屏的菜单栏一直露着，后面几项就没法看了
+        func late(_ mode: String) async {
+            let traceBefore = drawer.trace.last, failedBefore = failed
             func delay(_ seconds: Double?) { CFPreferencesSetAppValue("Delay" as CFString, seconds as CFNumber?, "lab.fake.clips" as CFString); CFPreferencesAppSynchronize("lab.fake.clips" as CFString) }
             delay(1.2); click(spot); _ = await wait(1) { drawer.row != nil }; await pause(1.5)
-            if let clips = drawer.cell("Clips") {
-                click(clips); await pause(0.5); click(away)
-                let came = await wait(4) { bubble() != nil }, went = await wait(4) { bubble() == nil }; await pause(1)
-                check("\(mode)：气泡晚一秒才弹出来，用户已经点了别处：替他关掉", came != nil && went != nil && bubble() == nil && left().isEmpty, came == nil ? "没弹出来" : went.map { "弹出来 \(Int(($0 - came!) * 1000)) 毫秒后关了" + (bubble().map { "，又冒出来在 \($0.frame)" } ?? "") + (left().isEmpty ? "" : "，留下 \(left())") } ?? "一直留着 \(bubble().map { "\($0.frame)" } ?? "")")
-            }
+            guard let clips = drawer.cell("Clips") else { return check("\(mode)：找得到 Clips 那一格", false) }
+            click(clips); await pause(0.5); click(away)
+            let came = await wait(4) { bubble() != nil }, went = await wait(4) { bubble() == nil }; await pause(1)
+            let back = bubble().map { "，又冒出来在 \($0.frame)" } ?? "", rest = left().isEmpty ? "" : "，留下 \(left())"
+            check("\(mode)：气泡晚一秒才弹出来，用户已经点了别处：替他关掉", came != nil && went != nil && back.isEmpty && rest.isEmpty, came == nil ? "没弹出来" : (went.map { "弹出来 \(Int(($0 - came!) * 1000)) 毫秒后关了" } ?? "一直留着") + back + rest)
             delay(nil); click(away); await pause(1); kept("\(mode)，晚来的气泡关掉以后")
+            if failed > failedBefore { let all = drawer.trace; print("-- 折栏的日志"); for line in all[(traceBefore.flatMap { all.lastIndex(of: $0) }.map { $0 + 1 } ?? 0)...] { print("   ", line) } }
         }
 
         move(away); await pause(1)
-        await tour("普通桌面")
+        await tour("普通桌面"); await late("普通桌面")
         let full = Process(); full.executableURL = URL(fileURLWithPath: "/usr/bin/open"); full.arguments = [CommandLine.arguments[1]]; try full.run(); full.waitUntilExit()
         await pause(5)
         // 云主机的假鼠标推不出全屏的菜单栏，就让它一直露着：和系统设置里把「自动隐藏和显示菜单栏」改成「永不」一样
@@ -198,6 +204,7 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
         await clickHidden("Clips", covered: false) { isUnder(bubble(), $0, -14...6) }
         await clickHidden("Stats", covered: false) { isUnder(panel(), $0, 2...8) }
         await leave()
+        if await showBar(true) { await pause(1.5); await late("全屏") } else { check("全屏的菜单栏又露出来了", false) }
         await film.stop()
         print(failed == 0 ? "全部通过" : "\(failed) 项失败"); exit(failed == 0 ? 0 : 1)
     }

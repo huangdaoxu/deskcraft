@@ -344,6 +344,13 @@ private func resourceSnapshot(pid: pid_t) -> (rssKB: Int, drawerWins: Int, drawe
             }
 
             // 2b) closed 和 mode 核对
+            // 已知的限制：菜单栏收着时按右键，图标会放回菜单栏请用户自己点，不算错。收回去再往下走
+            let own = drawer.trace, first = (traceBefore.flatMap { own.lastIndex(of: $0) }.map { $0 + 1 } ?? 0)
+            if drawer.mode.hasPrefix("one("), own[first...].contains(where: { $0.contains("unreachable") }) {
+                print("  （第\(seg)段：\(drawer.mode) 是右键时菜单栏收着，图标放回去了，属于已知限制）")
+                _ = shellOut("/Applications/BarDrawer.app/Contents/MacOS/BarDrawer", ["fold"])
+                _ = await wait(5) { Set(drawer.closedApps) == foldedIDs && drawer.mode == "folded" }; await pause(1)
+            }
             let closedSet = Set(drawer.closedApps), curMode = drawer.mode
             if closedSet != foldedIDs || curMode != "folded" {
                 saveShot("fail-seg\(seg)-closed.png")

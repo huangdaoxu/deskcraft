@@ -41,9 +41,9 @@ struct Layout: Sendable {
     static let gap: CGFloat = 5
     /// 气泡窗口四周的外边距（顶上含小三角），藏进那一条下面后气泡身子正好紧贴那一条下边
     static let popoverInset: CGFloat = 13
-    /// 点开时要挡住的一块：图标左右各 width 点，从菜单栏底下往下 height 点。往上多挡 6 点：气泡的小三角会探进菜单栏下沿两三点
+    /// 点开时要挡住的一块：图标左右各 width 点，从菜单栏底下往下 height 点
     func reach(_ width: CGFloat = 480, _ height: CGFloat = 4000) -> CGRect {
-        CGRect(x: icon.midX - width, y: screen.minY + barHeight - 6, width: width * 2, height: height + 6).intersection(screen).integral
+        CGRect(x: icon.midX - width, y: screen.minY + barHeight, width: width * 2, height: height).intersection(screen).integral
     }
 }
 
@@ -208,7 +208,10 @@ enum PanelOpener {
         case another(String)
     }
     let id: String
-    private let engine: FoldEngine, pids: Set<pid_t>
+    private let engine: FoldEngine
+    private var pids: Set<pid_t>
+    /// 每个 App 的图标替用户点过几次。晚来的气泡归最后一次管
+    private static var presses: [String: Int] = [:]
     /// 点开之前就在的窗口
     private var before: Set<Int> = []
     private var icon: IconPresser.Icon?, panel: PanelOpener.Panel?, popup: MenuPopup?
@@ -238,6 +241,7 @@ enum PanelOpener {
         guard let icons = await expose(stage, row), !icons.isEmpty else { return isOver ? .done : .crowded }
         let active = stage?.isActive == true ? stage : nil
         self.stage = active
+        pids.formUnion((engine.processes[id] ?? []).map(\.pid)) // 它可能刚重启过
         let icon = IconPresser.choose(icons, ratio), pids = pids, mind = mind; self.icon = icon
         guard !isOver, let layout = row.layout(id, icon.frame) else { return .done }
         var real = RealMenu(icon: icon, right: right, pids: pids)
@@ -250,6 +254,7 @@ enum PanelOpener {
         guard !isOver else { return .done } // 截图的工夫，用户可能已经点了别处
         self.cover = cover
         let through = Backstage.through(active)
+        Self.presses[id, default: 0] += 1
         let result = await inBackground { PanelOpener.open(icon, right: right, pids, layout, mind, through: through) }
         Trace.add("\(id) 点开了：\(result)")
         switch result {
@@ -367,14 +372,14 @@ enum PanelOpener {
     }
     /// 点下去了，东西还没弹出来，用户就去点别的了。不让他等，但要在后面守几秒：App 可能答应得很快、弹得很慢，弹出来没人管就一直留在屏幕上
     private func sweep(_ icon: IconPresser.Icon) {
-        let id = id, pids = pids, before = before, end = awakeTime() + 4
+        let id = id, pids = pids, before = before, mine = Self.presses[id], end = awakeTime() + 4
         Task {
             func late() async -> Int? { await inBackground { BarWindow.onScreen().first { pids.contains($0.pid) && $0.layer > 0 && $0.alpha > 0.98 && $0.height > 40 && !before.contains($0.id) }?.id } }
-            while awakeTime() < end, !Shelf.isServing(id) { // 用户又点开了它，就归那一次管
+            while awakeTime() < end, Self.presses[id] == mine { // 后来又替用户点过它，就归那一次管
                 try? await Task.sleep(for: .milliseconds(60))
-                guard let window = await late() else { continue }
+                guard !Shelf.isServing(id), let window = await late() else { continue }
                 try? await Task.sleep(for: .milliseconds(250)) // 有的会自己关，这时再按反而又弹出来
-                guard !Shelf.isServing(id), await late() == window else { continue }
+                guard !Shelf.isServing(id), Self.presses[id] == mine, await late() == window else { continue }
                 Trace.add("\(id) 慢半拍才弹出来，替用户关掉")
                 _ = await inBackground { AXUIElementSetMessagingTimeout(icon.item.element, 0.5); return AXUIElementPerformAction(icon.item.element, kAXPressAction as CFString) }
                 return

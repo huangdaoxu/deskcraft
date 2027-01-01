@@ -41,7 +41,8 @@ import AppKit
         band = CGRect(origin: displayBounds.origin, size: CGSize(width: screen.frame.width, height: height + 120))
         window.setFrame(restFrame, display: false)
         view.imageScaling = .scaleAxesIndependently; window.contentView = view
-        window.level = .statusBar; window.hasShadow = false; window.hidesOnDeactivate = false; window.isReleasedWhenClosed = false
+        // 要高过气泡：它的小三角会探进菜单栏下沿两三点，幕布在下面就盖不住
+        window.level = Cover.level; window.hasShadow = false; window.hidesOnDeactivate = false; window.isReleasedWhenClosed = false
         window.isOpaque = false; window.backgroundColor = .clear
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
         self.clicked = clicked
