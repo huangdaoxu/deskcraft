@@ -1,0 +1,61 @@
+/* 英文界面。左边是代码里的中文原文，改了原文这里要跟着改，tests/lang.sh 会查漏。
+   系统设置里的名字照抄 macOS 英文版。 */
+
+/* 顶上的状态 */
+"运行中" = "Running";
+"已暂停" = "Paused";
+"等待系统授权" = "Waiting for permission";
+"外接鼠标滚轮已独立反转，触控板不受影响" = "The mouse wheel is reversed. The trackpad isn't touched.";
+"鼠标与触控板均使用系统默认方向" = "The mouse and the trackpad both follow macOS.";
+"授权完成后会自动激活，无需重启" = "It starts by itself once you allow it. No restart needed.";
+"请在「系统与App保护覆盖」（macOS 27.3 以前叫「辅助功能」）里点「+」添加 MouseScroll，再选「覆盖系统保护」。" = "In “System & App Protection Override” (called “Accessibility” before macOS 27.3), click + and add MouseScroll, then choose “Override System Protections”.";
+"打开系统设置授权" = "Open System Settings";
+"刷新状态" = "Check Again";
+
+/* 方向 */
+"鼠标滚轮方向（不影响触控板）" = "Mouse wheel direction (the trackpad stays as it is)";
+"反转垂直滚动（上下）" = "Reverse up and down";
+"保持系统「自然滚动」开启，仅反转外接鼠标滚轮" = "Leave Natural Scrolling on in System Settings";
+"反转水平滚动（左右）" = "Reverse left and right";
+"适用于支持滚轮左右倾斜或侧滚轮的鼠标（如罗技 MX / M 系列）" = "For mice with a tilting wheel or a thumb wheel, such as Logitech MX";
+
+/* 常规 */
+"常规" = "General";
+"登录时自动启动" = "Open at login";
+"写入 ~/Library/LaunchAgents，启动后静默驻留" = "Adds a file to ~/Library/LaunchAgents and starts quietly";
+"在顶部菜单栏显示图标" = "Show in the menu bar";
+"无法定位程序路径" = "Couldn't find out where the app is";
+"操作失败：%@" = "That didn't work: %@";
+
+/* 实时识别 */
+"滚一下鼠标或滑一下触控板，这里会显示实时识别结果" = "Scroll with the mouse or the trackpad to see which one it detects";
+"最近检测：外接鼠标滚轮（已自动反转）" = "Just now: mouse wheel, reversed";
+"最近检测：外接鼠标滚轮（当前方向未开启反转）" = "Just now: mouse wheel, not reversed in this direction";
+"最近检测：MacBook 触控板（原样放行，未做任何修改）" = "Just now: trackpad, left as it is";
+
+/* 底部和菜单 */
+"开源 · 不联网 · 只看得到滚轮事件" = "Open source · never goes online · only sees scrolling";
+"退出" = "Quit";
+"启用鼠标滚轮反转" = "Reverse Mouse Wheel";
+"打开设置…" = "Settings…";
+"退出 MouseScroll" = "Quit MouseScroll";
+"MouseScroll 设置" = "MouseScroll Settings";
+
+/* 命令行 */
+"cli.help" = "Usage: MouseScroll <command>
+  status               Is it running, and what are the settings
+  on | off             Turn mouse wheel reversal on or off
+  vertical on | off    Reverse up and down
+  horizontal on | off  Reverse left and right
+  show                 Open the settings window
+  quit                 Quit MouseScroll";
+"（MouseScroll 没在运行，用 open -a MouseScroll 打开它）" = "(MouseScroll isn't running. Open it with: open -a MouseScroll)";
+"正在运行" = "Running";
+"没在运行" = "Not running";
+"反转鼠标滚轮：%@" = "Reverse the mouse wheel: %@";
+"上下方向：%@" = "Up and down: %@";
+"左右方向：%@" = "Left and right: %@";
+"开" = "on";
+"关" = "off";
+"已经请 MouseScroll 退出" = "Asked MouseScroll to quit";
+"不认识 %@，用 --help 看用法" = "Unknown command: %@. Try --help.";

@@ -1,0 +1,8 @@
+/* 中文就是代码里的原文。这里只放键不是原文的那几条。 */
+"cli.help" = "MouseScroll 命令行用法：
+  status               看它有没有在运行、现在的设置
+  on | off             开启 / 暂停反转鼠标滚轮
+  vertical on | off    反转上下方向
+  horizontal on | off  反转左右方向
+  show                 打开设置窗口
+  quit                 退出 MouseScroll";

@@ -215,42 +215,27 @@ final class ScrollEngine: ObservableObject {
             return Unmanaged.passUnretained(event)
         }
 
-        // 区分设备：触控板为连续滚动（isContinuous != 0），直接放行不做任何修改
-        let isContinuous = event.getIntegerValueField(.scrollWheelEventIsContinuous)
-        guard isContinuous == 0 else {
-            recordMonitor(.trackpadPassedThrough)
-            return Unmanaged.passUnretained(event)
-        }
-
-        var modified = false
-
-        if reverseVertical {
-            // 必须先读取全部三个字段，再按 delta -> fixedPt -> pointDelta 顺序回写，防止 CoreGraphics 内部互相覆盖
-            let d1 = event.getIntegerValueField(.scrollWheelEventDeltaAxis1)
-            let p1 = event.getIntegerValueField(.scrollWheelEventPointDeltaAxis1)
-            let f1 = event.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1)
-            if d1 != 0 || p1 != 0 || f1 != 0 {
-                event.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: -d1)
-                event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: -f1)
-                event.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: -p1)
-                modified = true
-            }
-        }
-
-        if reverseHorizontal {
-            let d2 = event.getIntegerValueField(.scrollWheelEventDeltaAxis2)
-            let p2 = event.getIntegerValueField(.scrollWheelEventPointDeltaAxis2)
-            let f2 = event.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2)
-            if d2 != 0 || p2 != 0 || f2 != 0 {
-                event.setIntegerValueField(.scrollWheelEventDeltaAxis2, value: -d2)
-                event.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2, value: -f2)
-                event.setIntegerValueField(.scrollWheelEventPointDeltaAxis2, value: -p2)
-                modified = true
-            }
-        }
-
-        recordMonitor(modified ? .mouseReversed : .mousePassedThrough)
+        recordMonitor(Self.flip(event, vertical: reverseVertical, horizontal: reverseHorizontal))
         return Unmanaged.passUnretained(event)
+    }
+
+    /// 把这一次滚动反过来，就地改。触控板的是连续滚动（isContinuous != 0），一点都不改
+    static func flip(_ event: CGEvent, vertical: Bool, horizontal: Bool) -> LastScrollKind {
+        guard event.getIntegerValueField(.scrollWheelEventIsContinuous) == 0 else { return .trackpadPassedThrough }
+        var isReversed = false
+        if vertical, turn(event, .scrollWheelEventDeltaAxis1, .scrollWheelEventFixedPtDeltaAxis1, .scrollWheelEventPointDeltaAxis1) { isReversed = true }
+        if horizontal, turn(event, .scrollWheelEventDeltaAxis2, .scrollWheelEventFixedPtDeltaAxis2, .scrollWheelEventPointDeltaAxis2) { isReversed = true }
+        return isReversed ? .mouseReversed : .mousePassedThrough
+    }
+    /// 一个方向上的三个数一起取反。返回这个方向上动没动
+    private static func turn(_ event: CGEvent, _ delta: CGEventField, _ fixed: CGEventField, _ point: CGEventField) -> Bool {
+        // 必须先读完三个，再按 delta -> fixedPt -> pointDelta 的顺序写回去，不然 CoreGraphics 内部会互相覆盖
+        let d = event.getIntegerValueField(delta), f = event.getDoubleValueField(fixed), p = event.getIntegerValueField(point)
+        guard d != 0 || f != 0 || p != 0 else { return false }
+        event.setIntegerValueField(delta, value: -d)
+        event.setDoubleValueField(fixed, value: -f)
+        event.setIntegerValueField(point, value: -p)
+        return true
     }
 
     private func recordMonitor(_ kind: LastScrollKind) {

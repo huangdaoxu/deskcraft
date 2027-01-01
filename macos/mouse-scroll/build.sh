@@ -1,30 +1,48 @@
 #!/usr/bin/env bash
+# 编译 MouseScroll。
+#   ./build.sh              编译到 build/MouseScroll.app，只给这台 Mac 的芯片用
+#   ./build.sh --install    编译并装到 /Applications
+#   ./build.sh --package    编译成 Apple 芯片和 Intel 都能用的一份，打成 build/MouseScroll-版本号.zip，给别人下载用
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_NAME="MouseScroll"
 BUNDLE_ID="com.local.MouseScroll"
+VERSION="1.0.0"
+MIN_MACOS="13.0"
 BUILD_DIR="$PROJECT_DIR/build"
 APP_BUNDLE="$BUILD_DIR/$APP_NAME.app"
 CONTENTS_DIR="$APP_BUNDLE/Contents"
 MACOS_DIR="$CONTENTS_DIR/MacOS"
 RESOURCES_DIR="$CONTENTS_DIR/Resources"
+INSTALLED="/Applications/$APP_NAME.app"
+
+# 中文系统说中文，其他说英文
+SYSTEM_LANGUAGE="$(defaults read -g AppleLanguages 2>/dev/null | sed -n '2s/[^A-Za-z-]//gp')"
+say() { if [[ "$SYSTEM_LANGUAGE" == zh-Hans* ]]; then echo "$1"; else echo "$2"; fi; }
+
+case "${1:-}" in
+    "" | --install | --package) ;;
+    *) say "用法：./build.sh [--install | --package]" "Usage: ./build.sh [--install | --package]" >&2; exit 2 ;;
+esac
 
 rm -rf "$APP_BUNDLE"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
+cp -R "$PROJECT_DIR"/lang/*.lproj "$RESOURCES_DIR/"
 
-echo "==> 1. 使用苹果自带 swiftc 编译源码..."
-swiftc \
-    -O \
-    -framework Cocoa \
-    -framework SwiftUI \
-    -framework CoreGraphics \
-    -o "$MACOS_DIR/$APP_NAME" \
-    "$PROJECT_DIR/src/ScrollEngine.swift" \
-    "$PROJECT_DIR/src/SettingsView.swift" \
-    "$PROJECT_DIR/src/main.swift"
+say "==> 1. 使用苹果自带 swiftc 编译源码..." "==> 1. Compiling with Apple's swiftc..."
+# 一定要写明最低系统。不写的话，编译器按这台 Mac 的系统来，在老系统上打不开
+if [[ "${1:-}" == "--package" ]]; then ARCHS=(arm64 x86_64); else ARCHS=("$(uname -m)"); fi
+SLICES=()
+for arch in "${ARCHS[@]}"; do
+    swiftc -O -target "$arch-apple-macosx$MIN_MACOS" -o "$BUILD_DIR/$APP_NAME-$arch" "$PROJECT_DIR"/src/*.swift
+    SLICES+=("$BUILD_DIR/$APP_NAME-$arch")
+done
+lipo -create "${SLICES[@]}" -output "$MACOS_DIR/$APP_NAME"
+strip -x "$MACOS_DIR/$APP_NAME"
+rm -f "${SLICES[@]}"
 
-echo "==> 2. 生成应用图标..."
+say "==> 2. 生成应用图标..." "==> 2. Drawing the app icon..."
 ICONSET_DIR="$BUILD_DIR/$APP_NAME.iconset"
 rm -rf "$ICONSET_DIR"
 mkdir -p "$ICONSET_DIR"
@@ -93,14 +111,16 @@ for (px, name) in sizes {
 iconutil -c icns "$ICONSET_DIR" -o "$RESOURCES_DIR/AppIcon.icns"
 rm -rf "$ICONSET_DIR"
 
-echo "==> 3. 写入 Info.plist..."
+say "==> 3. 写入 Info.plist..." "==> 3. Writing Info.plist..."
 cat > "$CONTENTS_DIR/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
     <key>CFBundleDevelopmentRegion</key>
-    <string>zh_CN</string>
+    <string>en</string>
+    <key>CFBundleLocalizations</key>
+    <array><string>en</string><string>zh-Hans</string></array>
     <key>CFBundleExecutable</key>
     <string>$APP_NAME</string>
     <key>CFBundleIconFile</key>
@@ -116,11 +136,11 @@ cat > "$CONTENTS_DIR/Info.plist" <<EOF
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.0.0</string>
+    <string>$VERSION</string>
     <key>CFBundleVersion</key>
-    <string>1</string>
+    <string>$VERSION</string>
     <key>LSMinimumSystemVersion</key>
-    <string>13.0</string>
+    <string>$MIN_MACOS</string>
     <key>LSUIElement</key>
     <true/>
     <key>NSHighResolutionCapable</key>
@@ -129,15 +149,31 @@ cat > "$CONTENTS_DIR/Info.plist" <<EOF
 </plist>
 EOF
 
-echo "==> 4. 本地自签名..."
-codesign --force --deep --sign - --identifier "$BUNDLE_ID" "$APP_BUNDLE"
+say "==> 4. 签名..." "==> 4. Signing..."
+if [[ "${1:-}" == "--package" ]]; then
+    # 给别人下载的，只认这一份程序，别的程序冒充不了。代价是每次更新后要重新允许权限
+    codesign --force --sign - --identifier "$BUNDLE_ID" "$APP_BUNDLE"
+else
+    # 自己编译自己用的，只认标识，重新编译后不用再允许一次权限。代价是本机上别的程序冒用这个标识，也会继承这个权限
+    codesign --force --sign - --identifier "$BUNDLE_ID" --requirements "=designated => identifier \"$BUNDLE_ID\"" "$APP_BUNDLE"
+fi
 
-echo "==> 编译完成: $APP_BUNDLE"
+say "==> 编译完成: $APP_BUNDLE" "==> Built: $APP_BUNDLE"
 
 if [[ "${1:-}" == "--install" ]]; then
-    echo "==> 5. 安装到 /Applications/$APP_NAME.app ..."
-    pkill -x "$APP_NAME" 2>/dev/null || true
-    rm -rf "/Applications/$APP_NAME.app"
-    cp -R "$APP_BUNDLE" "/Applications/$APP_NAME.app"
-    echo "==> 安装完成: /Applications/$APP_NAME.app"
+    say "==> 5. 安装到 $INSTALLED ..." "==> 5. Installing to $INSTALLED ..."
+    # 先请正在运行的那份退出，最多等 5 秒
+    running() { pgrep -x -U "$(id -u)" "$APP_NAME" >/dev/null; }
+    if running; then
+        for pid in $(pgrep -x -U "$(id -u)" "$APP_NAME"); do kill -TERM "$pid" 2>/dev/null || true; done
+        for _ in $(seq 25); do running || break; sleep 0.2; done
+    fi
+    rm -rf "/Applications/MouseScroll.app"
+    ditto "$APP_BUNDLE" "$INSTALLED"
+    say "==> 安装完成: $INSTALLED" "==> Installed: $INSTALLED"
+elif [[ "${1:-}" == "--package" ]]; then
+    ZIP="$BUILD_DIR/$APP_NAME-$VERSION.zip"
+    rm -f "$ZIP"
+    ditto -c -k --keepParent "$APP_BUNDLE" "$ZIP"
+    say "==> 打好包: $ZIP" "==> Packaged: $ZIP"
 fi
