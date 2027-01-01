@@ -13,11 +13,17 @@ import AppKit
     private let clicked: (NSPoint, Bool) -> Void
     private var handleView: NSImageView?, handleInk: NSColor?, shown: CGImage?
     /// 画在上面的图（折栏自己那一格是空的），盖着哪一块（像素）
-    var picture: (image: CGImage, area: CGRect)? { shown.map { ($0, area) } }
+    var picture: (image: CGImage, area: CGRect)? { isRetired || isSliding ? nil : shown.map { ($0, area) } }
     /// 折栏自己那一格（点，从这块屏幕左边算起），两边各放宽一点
     var ownCell: ClosedRange<Double>? { handleArea.map { ($0.minX + area.minX) / camera.scale - 1...($0.maxX + area.minX) / camera.scale + 1 } }
     /// 画面不用再跟着背后的桌面变：底色不透明，背后的看不见；或者直接用了整屏截图
     private var isFixed: Bool, isHiddenForMenuBar = false, lead = Lead()
+    /// 在全屏和普通桌面之间换了：画的是另一条菜单栏，底色都不一样，不再露面
+    private var isRetired = false
+    /// 正在滑走，先藏着
+    private var isSliding = false
+    /// 看到过菜单栏露着；拉上时开没开着全屏
+    var sawBar = false, isFull = false
     private var monitor: Any?, keeper: Task<Void, Never>?, pending: Task<Void, Never>?, observers: [NSObjectProtocol] = []
     /// 让鼠标穿过去，点到下面真的图标
     var letsThrough: Bool { get { window.ignoresMouseEvents } set { window.ignoresMouseEvents = newValue } }
@@ -33,7 +39,7 @@ import AppKit
     /// icons：拉上那一刻的图标，底是透明的。clicked：点在画面上的哪里（屏幕坐标），是不是右键。
     init(_ camera: Camera, _ icons: CGImage, _ runs: Runs, on screen: NSScreen, clicked: @escaping (NSPoint, Bool) -> Void) {
         self.camera = camera; fill = camera.fill; isFixed = Self.isOpaque(camera.fill)
-        let span = runs.changing(notch: screen.auxiliaryTopRightArea.map { $0.minX - screen.frame.minX }), height = screen.menuBarHeight, s = camera.scale
+        let span = runs.changing(notch: screen.notchEdge), height = screen.menuBarHeight, s = camera.scale
         // 窗口只能放在整点上，刘海的边却在半点。不先取整，图标会偏半个点，拉上、撤掉时就抖一下
         let left = span.lowerBound.rounded(.down), wide = span.upperBound.rounded(.down) - left
         area = CGRect(x: left * s, y: 0, width: wide * s, height: height * s)
@@ -103,10 +109,12 @@ import AppKit
         for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didHideApplicationNotification, NSWorkspace.didUnhideApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification] {
             observers.append(ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.refreshSoon() } })
         }
+        observers.append(ws.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.checkSpace() } })
         keeper = Task { await keep() }
     }
     /// 菜单栏自己滑走了，幕布跟着走，不然会孤零零留在屏幕上边；它回来，幕布也回来。offset 是它离原位多远，nil 是看不见了
     private func follow(_ offset: CGFloat?) {
+        guard !isRetired else { return }
         guard let next = Self.curtainFrame(rest: restFrame, offset: lead.next(offset), hasScreenAbove: hasScreenAbove) else {
             if !isHiddenForMenuBar { isHiddenForMenuBar = true; window.putAway() }
             return
@@ -114,12 +122,28 @@ import AppKit
         if abs(window.frame.origin.y - next.origin.y) > 0.5 { window.setFrameOrigin(next.origin) }
         if isHiddenForMenuBar { isHiddenForMenuBar = false; window.orderFrontRegardless() }
     }
+    /// 问系统的窗口列表（从上到下排的）：幕布露着、不透明、在原位，而且排在菜单栏前面
+    func isOnTop() async -> Bool {
+        guard shown != nil, !isHiddenForMenuBar else { return false }
+        let id = window.windowNumber, display = displayBounds, height = restFrame.height
+        return await inBackground {
+            let list = SystemBar.windows().tags
+            guard let me = list.firstIndex(where: { $0.id == id }), let bar = SystemBar.shown(in: list, on: display), let under = list.firstIndex(where: { $0.id == bar.id }) else { return false }
+            return me < under && list[me].alpha > 0.99 && abs(list[me].frame.minY - bar.frame.minY) < 1 && list[me].frame.height >= height - 1
+        }
+    }
     /// 菜单栏好好地待在原位，幕布却没盖住：回原位，重新放到最上面
     func raise() {
-        guard Self.active.contains(where: { $0 === self }) else { return }
+        guard !isRetired, !isSliding, Self.active.contains(where: { $0 === self }) else { return }
         // 日志：为什么没盖住，全靠这一行查
         Trace.add("幕布 #\(window.windowNumber) 没盖住：藏着 \(isHiddenForMenuBar) 可见 \(window.isVisible) 露出 \(window.occlusionState.contains(.visible)) 在这个空间 \(window.isOnActiveSpace) 位置 \(Int(window.frame.minX)),\(Int(window.frame.minY)) 应在 \(Int(restFrame.minY))；顶上的窗口 \(SystemBar.atTop(of: displayBounds))")
         isHiddenForMenuBar = false; window.setFrameOrigin(restFrame.origin); window.orderFrontRegardless()
+    }
+    private func retire() { isRetired = true; isHiddenForMenuBar = true; window.putAway() }
+    /// 换了桌面空间。从普通桌面到普通桌面，菜单栏长得一样，接着盖；别的就撤
+    private func checkSpace() {
+        let display = displayBounds, wasFull = isFull
+        Task { if await inBackground({ SystemBar.hides(in: SystemBar.windows().tags, on: display) }) != wasFull { retire() } }
     }
     private func refreshSoon() {
         pending?.cancel()
@@ -130,16 +154,23 @@ import AppKit
         let band = band, display = displayBounds
         let mine = Set([getpid()] + NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.MenuBarAgent").map(\.processIdentifier))
         let desktopHide = SystemBar.hidesOnDesktop
-        var last: [Int]?, sawBar = false
+        var last: [Int]?
         while !Task.isCancelled {
             let needLayout = !isFixed
             let snap = await inBackground {
                 let s = SystemBar.windows()
-                let autoHide = desktopHide || SystemBar.isFullScreen(in: s.tags, on: display)
+                let full = SystemBar.hides(in: s.tags, on: display), autoHide = desktopHide || full
                 let offset = autoHide ? SystemBar.offset(in: s.tags, on: display) : 0
-                return (autoHide: autoHide, offset: offset, layout: needLayout ? Self.layout(of: s.bars, in: band, except: mine) : [])
+                return (full: full, autoHide: autoHide, offset: offset, isSliding: SystemBar.isSliding(in: s.tags, on: display), layout: needLayout ? Self.layout(of: s.bars, in: band, except: mine) : [])
             }
             guard !Task.isCancelled else { return }
+            // 正从全屏滑走，先藏起来，不等系统通知。滑到一半又退回来的，停好了照样接着盖；停在别处，就撤
+            if snap.isSliding {
+                if isFull, !isSliding { isSliding = true; isHiddenForMenuBar = true; window.putAway() }
+                try? await Task.sleep(for: .milliseconds(16)); continue
+            }
+            isSliding = false
+            if snap.full != isFull { retire(); return }
             // 先看到过它露着，才跟着它收。认不出菜单栏那个窗口的话，就当它一直在：宁可多盖，也不能让图标露出来
             sawBar = sawBar || snap.offset != nil
             if snap.autoHide, sawBar { follow(snap.offset) }
@@ -150,7 +181,7 @@ import AppKit
             // 收着、正在滑、忽然看不到它的时候，只盯菜单栏那几个窗口，跟得紧：慢一两帧，图标就光着了。
             // 隔 0.2 秒还是全看一遍，系统可能新建一个，也可能已经退了全屏
             if snap.autoHide, sawBar, snap.offset != 0 {
-                let ids = await inBackground { SystemBar.all(in: SystemBar.windows(all: true).tags, on: display).map(\.id) }
+                let ids = await inBackground { SystemBar.watched(in: SystemBar.windows(all: true).tags, on: display) }
                 for _ in 0..<25 {
                     try? await Task.sleep(for: .milliseconds(8))
                     let offset = await inBackground { SystemBar.offset(in: SystemBar.tags(of: ids), on: display) }

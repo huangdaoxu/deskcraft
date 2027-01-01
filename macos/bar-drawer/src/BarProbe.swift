@@ -13,6 +13,8 @@ import AppKit
     var now: @MainActor () -> Date = { Date() }
     /// 能不能替用户点这几个 App 的图标
     var canPress: @MainActor ([String]) -> Bool = { BarReader.allowed($0) }
+    /// 这个程序自己在菜单栏上放了图标没有。没有权限看不了，就当没有。在后台线程调用
+    var draws: @Sendable (RunningApp) -> Bool = { BarReader.allowed([$0.id]) && !BarReader.elements($0.pid).isEmpty }
     /// 磁盘上的开关是不是变成了 on，最多等几秒。在后台线程调用。
     var settled: @Sendable (SwitchStore, String, Bool, Double) -> Bool
     var watchdog: @MainActor (SwitchStore, URL) -> Void
@@ -20,6 +22,8 @@ import AppKit
     var restartMenuBar: @MainActor () -> Void
     /// 修复的三步各等系统多少秒
     var patience: [Double] = [4, 6, 12]
+    /// 问一个程序画没画图标，每次之前各等多少毫秒
+    var waits = [0, 500, 800, 1200]
 
     static var live: Surroundings {
         Surroundings(running: RunningApp.all, watch: RunningApp.watch, lookup: RunningApp.lookup, ownID: Bundle.main.bundleIdentifier ?? "local.bardrawer",
@@ -44,7 +48,7 @@ import AppKit
         guard let f = item?.button?.window?.frame else { return nil }
         // 刘海左边是系统塞放不下的图标的地方，在那里量不准
         let onBar = NSScreen.screens.contains { s in
-            let left = s.auxiliaryTopRightArea.map { s.frame.maxX - $0.width } ?? s.frame.minX
+            let left = s.notchEdge.map { s.frame.minX + $0 } ?? s.frame.minX
             return f.minX >= left && f.minX < s.frame.maxX && f.minY < s.frame.maxY && f.maxY > s.frame.maxY - 50
         }
         return onBar ? f.minX : nil
@@ -168,6 +172,7 @@ extension FoldEngine {
     /// 刚移进收起的栏：单独收这一个，看它是不是真的消失了。
     func check(_ id: String) async {
         guard pending.contains(id), !stopped else { return }
+        await mendFirst(id) // 登记错了的先补上，不然拨了也白拨
         let ruler = placeRuler(); defer { ruler.remove() }
         let base = await ruler.steady()
         guard !stopped, pending.remove(id) != nil else { return }

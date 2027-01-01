@@ -5,9 +5,9 @@ import AppKit
     nonisolated(unsafe) static var failed = 0
     static func check(_ name: String, _ ok: Bool) { print(ok ? "通过" : "失败", name); if !ok { failed += 1 } }
 
-    /// 一个假图标：宽度，和一个决定花纹的数字。chevron 是系统的「«」
-    enum Icon { case plain(Double, Int), text(Double, Int), chevron }
-    static func width(_ i: Icon) -> Double { switch i { case .plain(let w, _), .text(let w, _): w; case .chevron: 12.5 } }
+    /// 一个假图标：宽度，和一个决定花纹的数字。chevron 是系统的「«」，opened 是按过以后的「»」
+    enum Icon { case plain(Double, Int), text(Double, Int), chevron, opened }
+    static func width(_ i: Icon) -> Double { switch i { case .plain(let w, _), .text(let w, _): w; case .chevron, .opened: 12.5 } }
     /// 从右往左排，每个之间隔 20 点；左边画几个 App 菜单
     /// over：在这个位置再叠一个系统的提示标志，49 点宽
     static func bar(_ icons: [Icon], ink: NSColor = .black, nudge: Double = 0, over: Double? = nil, menus: [Double] = [20, 54, 125, 170]) -> CGImage {
@@ -33,6 +33,10 @@ import AppKit
             case .chevron:
                 for d in [0.0, 6.0] {
                     let p = NSBezierPath(); p.move(to: NSPoint(x: at + d + 6, y: 11)); p.line(to: NSPoint(x: at + d + 0.8, y: 16.5)); p.line(to: NSPoint(x: at + d + 6, y: 22)); p.lineWidth = 1.5; p.stroke()
+                }
+            case .opened:
+                for d in [0.0, 6.0] {
+                    let p = NSBezierPath(); p.move(to: NSPoint(x: at + d + 0.8, y: 11)); p.line(to: NSPoint(x: at + d + 6, y: 16.5)); p.line(to: NSPoint(x: at + d + 0.8, y: 22)); p.lineWidth = 1.5; p.stroke()
                 }
             }
             x -= 20
@@ -66,6 +70,8 @@ import AppKit
         check("多出一个宽的，里面有好几段空白", fits(added(base, [pill, a, b, c, meter, wifi, center, clock]), 198, right: slot))
         check("放不下，左边几个被系统收进「«」", fits(added(base, [pill, .chevron, meter, wifi, center, clock], nudge: 3), 198, right: slot))
         check("左边全被收走，只剩「«」", fits(added([a, b, c, wifi, center, clock], [.chevron, meter, wifi, center, clock]), 198, right: slot))
+        // 真机上按下「«」以后：系统的「3」让开，被藏的两个露出来，箭头掉头变成「»」
+        check("按了「«」，它和别的图标一起露出来：找的是它，不把「»」算进去", fits(added([pill, a, b, wifi, center, clock], [a, meter, .opened, b, wifi, center, clock], nudge: 3), 198, right: 1490 - 108 - 20 - 14 - 20 - 17 - 20 - 16 - 20 - 12.5 - 20))
         check("排在最左边的也找得到", added(base, [.plain(18, 0b100111100)] + base) != nil)
         // 上一个图标还没退场就拍了「收起前」那张
         check("收起前那张里混进别的图标，也不会把旁边的一起剪进来", fits(added([pill, a, b, c, .plain(22, 0b110101011), wifi, center, clock], [pill, .plain(18, 0b100111100), a, b, c, wifi, center, clock]), 18, right: slot - 17 - 20 - 16 - 20 - 20 - 20))

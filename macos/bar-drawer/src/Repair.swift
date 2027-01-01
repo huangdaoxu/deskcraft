@@ -19,6 +19,56 @@ enum RepairResult: Equatable {
 }
 
 extension FoldEngine {
+    private var newBackup: URL { home.appendingPathComponent("backups/list-\(Int(Date().timeIntervalSince1970 * 1000)).plist") }
+
+    /// 开关在它名下，里面登记的却全是别的程序，拨了没用：App 换了画图标的程序，系统没跟着改（ChatGPT 就是）。
+    /// 看到图标确实是它自己画的，就把它补进自己那条，马上就管用，不用重开它。只管用户要收起来的
+    private func needsMend(_ id: String) -> Bool { !stopped && phase == .ready && settings.enabled && settings.arrangement.zone(of: id) != .keep && misfiled.contains(id) }
+    func mend() {
+        let now = awakeTime()
+        for id in misfiled.subtracting(pending) where needsMend(id) && mending[id, default: 0] <= now {
+            mending[id] = now + 30 // 它可能真没有图标，别每次收放都去问一遍
+            Task { [weak self] in
+                guard let self, let app = await self.painter(of: id, waits: self.world.waits) else { return }
+                self.enqueue { [weak self] in self?.mend(id, app) }
+            }
+        }
+    }
+    /// 刚拖进来，等着核对的：只问一次，问不到就先核对，回头再补
+    func mendFirst(_ id: String) async { if needsMend(id), let app = await painter(of: id, waits: [0]) { mend(id, app) } }
+    /// 图标是它的哪个进程画的。菜单栏挤的时候它被系统藏着，问不到，别的收走以后才露出来，所以隔一会儿再问
+    private func painter(of id: String, waits: [Int]) async -> RunningApp? {
+        guard let apps = processes[id], world.canPress(apps.map(\.id)) else { return nil }
+        let draws = world.draws
+        for wait in waits {
+            if wait > 0 { try? await Task.sleep(for: .milliseconds(wait)) }
+            guard needsMend(id) else { return nil }
+            if let app = await inBackground({ apps.first(where: draws) }) { return app }
+        }
+        return nil
+    }
+    private func mend(_ id: String, _ app: RunningApp) {
+        // 问它的工夫，用户可能又拖了回去，它登记的那个程序可能也开了
+        guard needsMend(id), let places = store.load()?.entry(id)?.places, !world.running().contains(where: { places.contains($0.id) }) else { return }
+        let book = Ledger(home: home), isOurs = book.ids.contains(id)
+        guard !isOurs || book.widen(id, with: app.id) else { return }
+        writes += 1
+        // 用户自己关过的，因为登记错了，其实一直露着。补上的那一刻，旧的「关」就会生效，账上又没有，以后就叫不出来了。所以先改成开，再照常记账、收起
+        switch store.mend(id, with: app.id, places: places, opening: !isOurs, backup: newBackup) {
+        case true?: noEffect.remove(id); Trace.add("\(id) 的开关里登记的是 \(places.joined(separator: "、"))，把它自己补进去了") // 日志
+        case false?: broken[id] = places
+        case nil: break
+        }
+        reconcile()
+    }
+    /// 打开折叠栏时看见这几个还在菜单栏上，那一条里就不再画。其中已经收过的，是开关不管用：标成失灵，用户可以点「修复…」
+    func sawOutside(_ ids: Set<String>) {
+        if outside != ids { outside = ids }
+        let stuck = (store.load()?.entries ?? []).filter { e in e.id.map { ids.contains($0) && closed.contains($0) } == true }
+        guard !stuck.isEmpty else { return }
+        for e in stuck { broken[e.id!] = e.places; Trace.add("\(e.id!) 收了还在菜单栏上，开关不管用") } // 日志
+        reconcile()
+    }
     func fix(_ asked: String, step: RepairStep) async -> RepairResult {
         reconcile()
         let id = processes[asked] == nil ? rekeyed[asked] ?? asked : asked
@@ -33,9 +83,8 @@ extension FoldEngine {
             let running = world.running()
             let dead = targets.flatMap { app in app.family.filter { list.entry($0)?.isLeftover(of: app, among: running) == true } }
             for key in Set(dead + [id]) where list.entry(key) != nil {
-                let backup = home.appendingPathComponent("backups/list-\(Int(Date().timeIntervalSince1970 * 1000)).plist")
                 writes += 1
-                guard store.forget(key, backup: backup) else { return .failed }
+                guard store.forget(key, backup: newBackup) else { return .failed }
             }
         case .relaunchApp:
             guard await world.relaunch(targets) else { return .failed }
@@ -49,7 +98,7 @@ extension FoldEngine {
             fixing = nil; reconcile()
             return next.map { .needs($0) } ?? .failed
         }
-        repairing[id] = nil; fixing = nil; noEffect.remove(id); noEffect.remove(new)
+        repairing[id] = nil; fixing = nil; noEffect.remove(id); noEffect.remove(new); broken[id] = nil; broken[new] = nil
         reconcile {
             if new != id, let now = store.load() { rename(id, to: new, now.entries) }
             // 要收的先别关，下面单独收它、用尺子核对

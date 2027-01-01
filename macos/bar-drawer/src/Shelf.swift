@@ -71,7 +71,7 @@ import SwiftUI
             made.close(); return nil
         }
         stage = work
-        Task { if let made = await work.value, made.isActive, openID == mine, serving == nil { made.play(model.apps.map(\.id)) } }
+        Task { if let made = await work.value, made.isActive, openID == mine, serving == nil { made.play(model.all) } }
     }
     /// 从按下鼠标到现在过了多久，排查卡不卡用
     private static func sincePress() -> String {
@@ -118,20 +118,22 @@ import SwiftUI
                 // 点的就是开着的那个：关掉就好，不再打开
                 if last.id == app.id, !right {
                     serving = nil; model.opened = nil; row.isCovered = false
-                    if let made = await stage?.value, made.isActive, mine == turn { made.play(model.apps.map(\.id)) } else { last.putBack() }
+                    if let made = await stage?.value, made.isActive, mine == turn { made.play(model.all) } else { last.putBack() }
                     return
                 }
             }
             let made = await stage?.value
             let active = made?.isActive == true ? made : nil
-            guard mine == turn else { last?.putBack(); return }
+            // 没有幕布时，前一个是自己放回菜单栏的，先还回去。不然它请别人让的位没人归还，折栏自己也跟着不见
+            if active == nil || mine != turn { last?.putBack() }
+            guard mine == turn else { return }
             model.opened = app.id; row.isCovered = false
             let ending = await next.run(active, right: right, ratio: ratio, row)
             Trace.add("\(app.name) 完了：\(ending)\(mine == turn ? "" : "，已经换了别的")")
             guard mine == turn else { return }
             model.opened = nil
             /// 内容关了，那一条留着：接着看别的图标。没有幕布时，要把放回菜单栏的那个收回去
-            @MainActor func stays() { serving = nil; row.isCovered = false; if let active, active.isActive { active.play(model.apps.map(\.id)) } else { next.putBack() } }
+            @MainActor func stays() { serving = nil; row.isCovered = false; if let active, active.isActive { active.play(model.all) } else { next.putBack() } }
             switch ending {
             case .another(let id): serving = nil; if active?.isActive != true { next.putBack() }; if let other = model.apps.first(where: { $0.id == id }) { pick(other, engine) }
             case .escaped: stays()
@@ -222,7 +224,14 @@ import SwiftUI
     /// 每个图标见过的最大宽度
     @Published var widths: [String: Double] = [:]
     /// 「始终隐藏」的排在前面，中间隔一条线
-    let extra: [BarApp], fold: [BarApp]
+    var extra: [BarApp] { hidden.filter { !outside.contains($0.id) } }
+    var fold: [BarApp] { folded.filter { !outside.contains($0.id) } }
+    private let hidden: [BarApp], folded: [BarApp]
+    /// 收不走、还在菜单栏上的。这里再画一个，就成了两个
+    @Published private(set) var outside: Set<String> = []
+    private var watch: AnyCancellable?
+    /// 连收不走的也算上，每次打开都重新看一眼
+    var all: [String] { (hidden + folded).map(\.id) }
     let numbers: Bool
     var choose: (BarApp) -> Void = { _ in }
     var chooseRight: (BarApp) -> Void = { _ in }
@@ -237,11 +246,16 @@ import SwiftUI
     init(_ engine: FoldEngine, all: Bool, numbers: Bool) {
         // 没在运行的没有图标可用，不列
         func row(_ ids: [String]) -> [BarApp] { ids.compactMap { id in engine.apps.first { $0.id == id && $0.isRunning } } }
-        extra = all ? row(engine.settings.arrangement.never) : []; fold = row(engine.settings.arrangement.fold)
+        hidden = all ? row(engine.settings.arrangement.never) : []; folded = row(engine.settings.arrangement.fold)
         self.numbers = numbers
         // 建好那一条之前就填上最近 5 次见过的最大宽度，一出来就是最终大小，不再二次撑宽
         let book = LookBook.shared
-        widths = Dictionary((extra + fold).compactMap { app in book.room(for: app.id).map { (app.id, $0) } }, uniquingKeysWith: max)
+        widths = Dictionary((hidden + folded).compactMap { app in book.room(for: app.id).map { (app.id, $0) } }, uniquingKeysWith: max)
+        // 修好了的马上就能列出来
+        watch = engine.$outside.combineLatest(engine.$apps) { seen, apps in seen.intersection(apps.filter { $0.health == .stale }.map(\.id)) }.removeDuplicates().sink { [weak self] now in
+            for id in now { self?.frames[id] = nil }
+            if self?.outside != now { self?.outside = now; self?.selected = nil }
+        }
     }
 
     func cellWidth(_ id: String) -> CGFloat { CGFloat(widths[id] ?? 28) + 8 }

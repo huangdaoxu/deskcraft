@@ -89,9 +89,6 @@ struct MenuEntry: Sendable, Equatable {
     }
 }
 
-/// 问别的 App 的事都放到后台线程，它弹着菜单时不回话。
-func inBackground<T: Sendable>(_ job: @escaping @Sendable () -> T) async -> T { await Task.detached(priority: .userInitiated) { job() }.value }
-
 /// 点这个图标会弹出来的系统菜单。没标 @MainActor 的都在后台线程调用。
 struct RealMenu: Sendable {
     let icon: IconPresser.Icon, right: Bool, pids: Set<pid_t>

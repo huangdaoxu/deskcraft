@@ -145,7 +145,7 @@ private func status(_ home: URL) -> Int32 {
         LookBook.shared.load(engine.home)
         engine.start()
         // 启动以后，和每次有 App 打开、退出以后，等一会儿再准备
-        if !quiet { idle = engine.$apps.debounce(for: .seconds(1.2), scheduler: DispatchQueue.main).sink { [engine] _ in Shelf.prepare(engine) } }
+        if !quiet { idle = engine.$apps.debounce(for: .seconds(1.2), scheduler: DispatchQueue.main).sink { [engine] _ in Backstage.forgetRoom(); Shelf.prepare(engine) } }
         note("就绪") // 日志
         if !engine.settings.welcomed || engine.phase == .needsFile { reopen() }
         if !quiet { warnAboutRivals() }

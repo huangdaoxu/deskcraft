@@ -394,7 +394,7 @@ import Combine
                 guard let picture = image?.cgImage(forProposedRect: nil, context: nil, hints: nil), let whole = Runs(picture, scale: 2).whole else { return nil }
                 return (!Runs.isDark(picture, whole, scale: 2), stride(from: 0, to: whole.print.count, by: 2).reduce(0) { $0 + Int(whole.print[$1]) })
             }
-            book.load(dir); book.ink(dark: true); book.set(chat, iconImage(specs[chat]!), scale: 2, save: true); _ = await soon { book.faces[chat] != nil }
+            book.load(dir); book.ink(dark: true); book.set(chat, iconImage(specs[chat]!), scale: 2, save: true); _ = await soon(1000) { book.faces[chat] != nil }
             let before = ink(book.looks[chat])
             book.ink(dark: false)
             let borrowed = ink(book.looks[chat])
@@ -408,6 +408,23 @@ import Combine
             NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: colour); NSColor.red.set(); NSRect(x: 0, y: 0, width: 4, height: 4).fill(); NSGraphicsContext.restoreGraphicsState()
             let after = LookBook.flipped(colour.cgImage!).map { NSBitmapImageRep(cgImage: $0) }?.colorAt(x: 1, y: 1)
             check("彩色的不反", (after?.redComponent ?? 0) > 0.8 && (after?.greenComponent ?? 1) < 0.35)
+            /// 画一张图，反过来以后这一点有多亮（0 黑，1 白，nil 透明）
+            func flip(_ wide: Int, _ paint: (CGContext) -> Void, at spots: [(Int, Int)]) -> [Double?] {
+                let space = CGColorSpace(name: CGColorSpace.sRGB)!, info = CGImageAlphaInfo.premultipliedLast.rawValue
+                let c = CGContext(data: nil, width: wide, height: 40, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: info)!; paint(c)
+                let out = CGContext(data: nil, width: wide, height: 40, bitsPerComponent: 8, bytesPerRow: wide * 4, space: space, bitmapInfo: info)!
+                out.draw(LookBook.flipped(c.makeImage()!)!, in: CGRect(x: 0, y: 0, width: wide, height: 40)); let p = out.data!.bindMemory(to: UInt8.self, capacity: wide * 160)
+                return spots.map { x, y in let i = ((39 - y) * wide + x) * 4; return p[i + 3] < 30 ? nil : Double(p[i]) / Double(p[i + 3]) }
+            }
+            func fill(_ c: CGContext, _ gray: CGFloat, _ r: CGRect) { c.setFillColor(gray: gray, alpha: 1); c.fill(r) }
+            let cat = flip(60, { c in fill(c, 1, CGRect(x: 4, y: 4, width: 32, height: 32)); fill(c, 0, CGRect(x: 12, y: 8, width: 16, height: 20)) }, at: [(6, 6), (20, 18)])
+            let chart = flip(160, { c in
+                fill(c, 0.1, CGRect(x: 4, y: 4, width: 70, height: 32)); c.setFillColor(red: 0.2, green: 0.5, blue: 1, alpha: 1); c.fill(CGRect(x: 8, y: 6, width: 30, height: 12))
+                fill(c, 0, CGRect(x: 90, y: 8, width: 4, height: 24)); fill(c, 0, CGRect(x: 90, y: 28, width: 20, height: 4)) // 旁边的黑字
+            }, at: [(60, 30), (92, 20)])
+            let disc = flip(40, { c in c.setFillColor(gray: 0, alpha: 1); c.fillEllipse(in: CGRect(x: 4, y: 4, width: 32, height: 32)); c.setBlendMode(.clear); c.fill(CGRect(x: 14, y: 16, width: 12, height: 6)) }, at: [(20, 8), (20, 18)])
+            check("自带底板的彩色图标不反成底片（白底黑猫、黑框柱状图），旁边的黑字照样变白", cat[0] ?? 0 > 0.9 && cat[1] ?? 1 < 0.1 && chart[0] ?? 1 < 0.2 && chart[1] ?? 0 > 0.9)
+            check("镂空的单色圆照样变白，镂空的地方还是透明", disc[0] ?? 0 > 0.9 && disc[1] == nil)
         }
 
         // 打开之前先问折栏自己的图标，菜单栏上的字是深是浅
@@ -518,7 +535,7 @@ import Combine
         }
 
         curtainPickTests()
-        curtainFollowTests()
+        curtainFollowTests(); pageGroundTests()
 
         // 13-15. macOS 27 过渡动画（55–70ms 开始淡出、200ms 消失；100ms 淡入、250ms 站稳）下换人拍照与点开
         await transitionTests(list: list, procs: procs, handleSpec: handleSpec, keptSpec: keptSpec)
@@ -1314,5 +1331,6 @@ import Combine
         }
 
         await CrowdTests.run({ check($0, $1) }, { await soon($0, $1) })
+        await NotchTests.run({ check($0, $1) }, { await soon($0, $1) })
     }
 }

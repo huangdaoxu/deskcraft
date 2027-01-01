@@ -24,11 +24,17 @@ import os
     var systemIcons: @MainActor () async -> [CGRect] = {
         BarReader.allowed ? await inBackground { BarReader.system() } : []
     }
+    /// 系统放不下，摆出了「«」没有。给了 press 就顺手替用户按一下，藏着的就露出来；它已经设上了就不按
+    var spill: @MainActor (_ press: Flag?) async -> Bool = { _ in false }
+    /// 收尾时「«」要是还翻开着，合上
+    var unspill: @MainActor () async -> Void = {}
     /// 菜单栏自己收走了没有（全屏时鼠标一离开就收）
     var isAway: @MainActor () async -> Bool = { false }
     /// 菜单栏好好地待在原位。正在滑的时候，眼前的和幕布画的对不上是当然的
     var isResting: @MainActor () async -> Bool = { true }
     var letThrough: @MainActor (Bool) -> Void = { _ in }
+    /// 系统的窗口列表说，幕布就在菜单栏上面，位置也对
+    var isOnTop: @MainActor () async -> Bool = { false }
     /// 把幕布重新放到最上面
     var raise: @MainActor () -> Void = {}
     var dropCurtains: @MainActor () -> Void = {}
@@ -47,6 +53,9 @@ import os
 
     /// 拍下当前各块屏幕的菜单栏、备好幕布，但还不亮出来。拍不到或认不出折栏自己就返回 nil。
     static func prepare(on screen: NSScreen, clicked: @escaping (NSPoint, Bool) -> Void) async -> Prepared? {
+        let bounds = CGDisplayBounds(screen.displayID)
+        // 菜单栏收着，没有东西可拍，也不用盖
+        if await inBackground({ SystemBar.isAway(on: bounds) }) { return nil }
         guard let camera = await Camera.acquire(screen),
               let (bar, found) = await Backstage.still({ await camera.bar() }, scale: camera.scale),
               let clock = found.icons.last else { return nil }
@@ -76,22 +85,26 @@ import os
         for curtain in curtains {
             guard await curtain.refresh() else { return nil }
         }
+        // 拍的时候是露着的。盖好时它要是已经收走了，幕布也得跟着收，不能孤零零留着
+        curtains[0].sawBar = true; curtains[0].isFull = await inBackground { SystemBar.hides(in: SystemBar.windows().tags, on: bounds) }
         let scale = camera.scale
         let dark = await inBackground { Runs.isDark(bar, clock, scale: scale) }
-        let active = curtains, front = runs, bounds = CGDisplayBounds(screen.displayID)
+        let active = curtains, front = runs, id = screen.displayID
         let rig = StageRig(
             scale: camera.scale, displayID: screen.displayID,
-            notch: screen.auxiliaryTopRightArea.map { $0.minX - screen.frame.minX },
+            notch: screen.notchEdge,
             corner: bounds.origin, barHeight: screen.menuBarHeight,
             bar: { await camera.bar() },
             view: { await camera.view() },
             covering: { active[0].picture }, ownCell: active[0].ownCell,
             patch: { await camera.patch($0) },
             window: { await camera.window($0) },
+            spill: { press in await inBackground { press.map { Overflow.open(on: id, unless: $0) } ?? (Overflow.arrow(on: id) != nil) } },
+            unspill: { await inBackground { Overflow.close(on: id) } },
             isAway: { await inBackground { SystemBar.isAway(on: bounds) } },
             isResting: { await inBackground { SystemBar.isResting(in: SystemBar.windows().tags, on: bounds) } },
             letThrough: { on in active.forEach { $0.letsThrough = on } },
-            raise: { active.forEach { $0.raise() } },
+            isOnTop: { await active[0].isOnTop() }, raise: { active.forEach { $0.raise() } },
             dropCurtains: { active.forEach { $0.drop() } }
         )
         return Prepared(rig: rig, runs: front, dark: dark) {
@@ -110,35 +123,6 @@ import os
         return !Backstage.isCovered(place, by: others.map { $0.offsetBy(dx: -corner.x, dy: -corner.y) })
     }
 
-    /// 菜单栏上这几段刚变过。眼前看到的和幕布上画的不一样，就是没盖住。nil：菜单栏正在滑或者收走了，看不准。
-    /// 各种菜单栏长什么样没法全料到，所以每次都亲眼核对一遍，不靠推断
-    func isLeaking(_ places: [ClosedRange<Double>]) async -> Bool? {
-        guard !places.isEmpty, covering() != nil else { return false }
-        // 隔一会儿再看一次，两次都对不上才算：菜单栏刚滑回来的一两帧里，幕布还没跟上。
-        // 真没盖住，先把幕布重新放到最上面，再看两次。放回去就好了的，不用停手
-        for look in 0..<4 {
-            if look == 2 { raise() }
-            guard await isResting() else { return nil }
-            guard await differs(places) else { return false }
-            guard await isResting() else { return nil }
-            // 被取消了就等不满这一会儿，第二次看到的还是刚才那一帧，不作数
-            do { try await Task.sleep(for: .milliseconds(Int(max(5, 60 * pace)))) } catch { return nil }
-        }
-        Trace.add("放回最上面也没盖住")
-        return true
-    }
-    private func differs(_ places: [ClosedRange<Double>]) async -> Bool {
-        guard let (image, area) = covering(), let now = await view() else { return false }
-        let scale = scale, height = barHeight, places = places.flatMap { Curtain.cut(ownCell, from: $0) }
-        return await inBackground {
-            guard let live = now.cropping(to: area) else { return false }
-            return places.contains { place in
-                let left = place.lowerBound - area.minX / scale, right = place.upperBound - area.minX / scale
-                return left < -4 || right > area.width / scale + 4 || Curtain.changed(from: image, to: live, at: max(left, 0)...max(right, 0), scale: scale, height: height)
-            }
-        }
-    }
-
     /// 把屏幕上这一块现在的样子盖在上面，底下怎么弹都看不见。area 以主屏左上角为原点
     func cover(_ area: CGRect) async -> Cover? {
         let local = area.offsetBy(dx: -corner.x, dy: -corner.y)
@@ -155,12 +139,6 @@ import os
 }
 
 extension Backstage {
-    /// 哪块屏幕上刚发现盖不住。换桌面、换屏幕以前不再试，最多记一分钟：万一是看错了，不能一直不好用
-    private static var leaky: [CGDirectDisplayID: (generation: Int, until: Double)] = [:]
-    static func isLeaky(_ id: CGDirectDisplayID) -> Bool { leaky[id].map { $0.generation == Camera.generation && awakeTime() < $0.until } ?? false }
-    /// 要在 Camera 忘掉旧相机以后调用
-    static func blame(_ id: CGDirectDisplayID) { leaky[id] = (Camera.generation, awakeTime() + 60) }
-
     /// 正在收、还没揭开的幕布，和怎么催它
     private static var closing: [Int: () -> Void] = [:]
     private static var closings = 0
@@ -283,7 +261,8 @@ extension Backstage {
     }
 
     /// 等菜单栏恢复原样再揭开幕布，不早于 soonest，也不会晚过两秒。只揭一次
-    static func whenRestored(_ rig: StageRig, _ front: Runs, notBefore soonest: Double, lift: @escaping (String) -> Void) {
+    /// tidy：图标都淡完以后、揭开以前，还要收拾一下的
+    static func whenRestored(_ rig: StageRig, _ front: Runs, notBefore soonest: Double, tidy: (@MainActor () async -> Void)? = nil, lift: @escaping (String) -> Void) {
         closings += 1
         let number = closings
         var isRushed = false
@@ -297,6 +276,7 @@ extension Backstage {
         Task {
             // 先等它该淡完，再看恢复没有。刚拨完开关时，截图里它会先没了，几十毫秒后又冒出来慢慢淡，早看的不作数
             try? await Task.sleep(for: .seconds(max(0, soonest - awakeTime())))
+            await tidy?()
             await restored(rig.bar, scale: rig.scale, front, isRushed: { isRushed })
             once(isRushed ? "用户点了菜单栏" : "菜单栏恢复了") // 日志
             latest.cancel()
@@ -335,6 +315,9 @@ extension Backstage {
               !prior.contains(where: run.looksLike) else { return nil }
         return Sighting(seen: seen, run: run, place: now.span(of: icons) ?? seen)
     }
+
+    /// 菜单栏右边有哪几段，记进日志排查用
+    static func note(_ scale: CGFloat, _ runs: Runs) -> String { runs.icons.map { "\(Int($0.start))–\(Int($0.end))\($0.isChevron ? "«" : "")" }.joined(separator: " ") }
 
     /// 画面上多出来的这一段，和 App 自己报的位置对不对得上；对不上的等画面站稳再靠重叠兜底
     static func matchesReport(

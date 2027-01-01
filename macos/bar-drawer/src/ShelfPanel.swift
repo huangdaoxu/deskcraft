@@ -140,7 +140,7 @@ final class ShelfPanel: NSPanel {
             guard let self, self.generation == gen, !self.dismissed else { return }
             self.fit()
         }.store(in: &watches)
-        LookBook.shared.$blank.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in
+        LookBook.shared.$blank.map { _ in }.merge(with: model.$outside.map { _ in }).dropFirst(2).receive(on: DispatchQueue.main).sink { [weak self] _ in
             guard let self, self.generation == gen, !self.dismissed else { return }
             self.fit()
         }.store(in: &watches)

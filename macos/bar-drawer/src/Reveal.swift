@@ -10,10 +10,21 @@ final class Flag: Sendable {
     func set() { flag.store(true, ordering: .relaxed) }
 }
 
+/// 问别的 App 的事都放到后台线程，它弹着菜单时不回话。
+func inBackground<T: Sendable>(_ job: @escaping @Sendable () -> T) async -> T { await Task.detached(priority: .userInitiated) { job() }.value }
+
 extension NSScreen {
     /// 鼠标所在的那块屏幕。接了几块屏时，以点击的那块为准。
     static var underMouse: NSScreen? { screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? main }
-    var hasNotch: Bool { auxiliaryTopRightArea != nil }
+    /// 刘海右边离这块屏幕左边多远，没有刘海就是 nil。只在模拟刘海编译时返回固定值。
+    var notchEdge: Double? {
+        #if FAKE_NOTCH
+        560
+        #else
+        auxiliaryTopRightArea.map { $0.minX - frame.minX }
+        #endif
+    }
+    var hasNotch: Bool { notchEdge != nil }
     var displayID: CGDirectDisplayID { deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? CGMainDisplayID() }
     /// 菜单栏多高。设了自动隐藏时，系统说它不占地方，就去问它那个窗口有多高，刘海高度兜底，下边那条线再加一点
     var menuBarHeight: CGFloat {
@@ -109,12 +120,14 @@ enum IconPresser {
     }
     /// 等它真的露出来、不动了，最多等 seconds 秒，返回从左到右的图标。菜单栏上不能盖着东西。
     /// unseen：菜单栏自己收着（全屏），看不出露没露，等一小会儿、它报的位置不变就算
-    static func find(_ pids: [pid_t], within seconds: Double, unseen: Bool = false) -> [Icon]? {
+    /// unless：等了 0.35 秒还没露出来时问一声，true 就是不用等了
+    static func find(_ pids: [pid_t], within seconds: Double, unseen: Bool = false, unless isHopeless: () -> Bool = { false }) -> [Icon]? {
         let start = awakeTime()
         var last: [Icon] = []
         repeat {
             let now = icons(pids)
             if !now.isEmpty, now == last, unseen ? awakeTime() - start > 0.1 : now.allSatisfy({ isShowing($0, pids) }) { return now }
+            if awakeTime() - start > 0.35, isHopeless() { return nil }
             last = now; usleep(40_000)
         } while awakeTime() - start < seconds
         return nil

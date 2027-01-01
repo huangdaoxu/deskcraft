@@ -208,19 +208,24 @@ enum PanelOpener {
         case another(String)
     }
     let id: String
-    private let engine: FoldEngine
-    private var pids: Set<pid_t>
+    let engine: FoldEngine
+    private(set) var pids: Set<pid_t>
     /// 每个 App 的图标替用户点过几次。晚来的气泡归最后一次管
     private static var presses: [String: Int] = [:]
     /// 点开之前就在的窗口
     private var before: Set<Int> = []
     private var icon: IconPresser.Icon?, panel: PanelOpener.Panel?, popup: MenuPopup?
-    private let mind = Flag()
+    let mind = Flag()
+    private let mover = PanelWatch() // 它的窗口一动就知道
     /// 挡着面板露面的那张截图。用户一改主意就撤，不能等 App 回话：它卡住的话要等两秒多
     private weak var cover: Cover?
     /// 没有幕布，图标是自己放回菜单栏的
-    private var isOut = false
-    private var isOver: Bool { mind.isSet }
+    var isOut = false
+    /// 没有幕布、又放不下，只好请别人都让了位。收的时候要请回来
+    var madeRoom = false
+    /// 在这块屏幕上替用户翻开过「«」
+    var opened: CGDirectDisplayID?
+    var isOver: Bool { mind.isSet }
     private weak var stage: Backstage?
     /// 它开着的面板，连旁边再弹出来的小面板
     private(set) var open: [BarWindow] = []
@@ -236,12 +241,13 @@ enum PanelOpener {
     /// ratio：点在那一格从左到右的几分之几。一个 App 放了好几个图标时，靠它知道点的是哪个。
     func run(_ stage: Backstage?, right: Bool, ratio: Double, _ row: ShelfPanel) async -> Ending {
         self.stage = stage
+        mover.follow(pids); defer { mover.stop() }
         before = Set(await inBackground { BarWindow.onScreen().map(\.id) })
         guard !isOver else { return .done }
         guard let icons = await expose(stage, row), !icons.isEmpty else { return isOver ? .done : .crowded }
         let active = stage?.isActive == true ? stage : nil
         self.stage = active
-        pids.formUnion((engine.processes[id] ?? []).map(\.pid)) // 它可能刚重启过
+        pids.formUnion((engine.processes[id] ?? []).map(\.pid)); mover.follow(pids) // 它可能刚重启过
         let icon = IconPresser.choose(icons, ratio), pids = pids, mind = mind; self.icon = icon
         guard !isOver, let layout = row.layout(id, icon.frame) else { return .done }
         var real = RealMenu(icon: icon, right: right, pids: pids)
@@ -277,16 +283,18 @@ enum PanelOpener {
         }
     }
     private func expose(_ stage: Backstage?, _ row: ShelfPanel) async -> [IconPresser.Icon]? {
+        var isTight = false
         if let stage, stage.isActive {
-            if let icons = await stage.serve(id) { return icons }
-            if !stage.isBlind { return nil }
+            if let icons = await stage.serve(id), !icons.isEmpty { return icons }
+            guard !isOver else { return nil }
+            // 幕布好好的，画面上却没认出它来：不看画面，按它自己报的位置点
+            if stage.isActive, !stage.wentUnseen, let icons = await stage.exposeUnseen(id), !icons.isEmpty { return icons }
+            guard !isOver else { return nil }
+            // 还是不行，揭开幕布，直接放回菜单栏再找。看得见变化，总比点了没反应好
+            if stage.isActive { Trace.add("\(id) 在幕布后面没找到，揭开直接找"); stage.close(immediately: true) } // 日志
+            isTight = !stage.isBlind // 让了位都没露出来，就别再试不让位的了
         }
-        // 没有「录屏」权限、或拍不到当前菜单栏：盖不住菜单栏，就直接只放回这一个
-        engine.reveal(id); isOut = true; let list = Array(pids), display = row.screen.map { CGDisplayBounds($0.displayID) }
-        return await inBackground {
-            // 问不出是不是真露着时，它报了图标就试着按
-            IconPresser.find(list, within: 1, unseen: display.map { SystemBar.isAway(on: $0) } ?? false) ?? { $0.isEmpty ? nil : $0 }(IconPresser.icons(list))
-        }
+        return await exposeBare(on: row.screen?.displayID, isTight: isTight) // 没有「录屏」权限、或拍不到当前菜单栏：盖不住
     }
 
     /// 照着弹一个菜单。isRead：刚在遮挡后面看过了，小图标是最新的。
@@ -313,7 +321,7 @@ enum PanelOpener {
         while !isOver, missing < 3 {
             // 面板太高、或者挪不了，要占用那一条的地方时，那一条先隐去，不压在它上面
             row.isCovered = panel.body.intersects(layout.row)
-            try? await Task.sleep(for: .milliseconds(awakeTime() - start < 0.8 ? 16 : 100)) // 刚打开时盯紧一点
+            await mover.wait(awakeTime() - start < 0.8 ? 16 : 100) // 刚打开时盯紧一点。它一动就马上看
             let pids = pids, before = before, panelID = panel.id
             open = await inBackground { BarWindow.onScreen().filter { pids.contains($0.pid) && $0.isVisible && !before.contains($0.id) && ($0.layer > 0 || $0.id == panelID) } }
             guard let item = open.first(where: { $0.id == panel.id }) else { missing += 1; continue }
@@ -331,7 +339,8 @@ enum PanelOpener {
                 continue
             }
             guard let window = panel.window else { continue }
-            let isBack = hypot(now.minX - panel.natural.minX, now.minY - panel.natural.minY) < 3, isResized = abs(now.width - panel.placed.width) > 1 || abs(now.height - panel.placed.height) > 1
+            // 图标挪了几点，它摆回去的地方也跟着差几点：高低一样、左右不远，就是 App 摆的，不是用户拖的
+            let isBack = abs(now.minY - panel.natural.minY) < 3 && abs(now.minX - panel.natural.minX) < 60 && abs(now.minY - panel.placed.minY) > 3, isResized = abs(now.width - panel.placed.width) > 1 || abs(now.height - panel.placed.height) > 1
             guard isBack || isResized else { continue }
             panel.natural.size = now.size
             let to = layout.spot(panel.natural, popover: panel.isPopover)
@@ -343,10 +352,6 @@ enum PanelOpener {
         return isOver ? .done : .closed
     }
 
-    /// 没有幕布时是自己放出来的，自己收回去。别人放的不动，所以随时可以叫
-    func putBack() { if isOut, engine.mode == .one(id) { engine.fold() }; isOut = false }
-    /// 没有幕布、但面板没关（用户钉住了）：交给引擎守着，关掉后马上收回
-    func leaveOpen() { engine.baseline.subtract(Set(open.map(\.id))); engine.used = !open.isEmpty }
     /// 用户改主意了：还没点下去的就不点了，已经点下去的等它弹出来就关掉。要当场调用，晚几毫秒就点下去了。
     /// 停下来以后要等 run 返回，才能动图标：图标先没了，弹出来的东西就没人管，会留在屏幕上
     func stop() { mind.set(); popup?.cancel(); stage?.interrupt(); cover?.drop() }

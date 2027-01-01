@@ -11,12 +11,10 @@ extension Snapshots {
             image.draw(in: NSRect(x: rect.midX - image.size.width / 2, y: rect.midY - image.size.height / 2, width: image.size.width, height: image.size.height)); return true
         }
     }
-    private static func ground(_ colors: [NSColor]) -> NSImage { NSImage(size: NSSize(width: 16, height: 2), flipped: false) { NSGradient(colors: colors)!.draw(in: $0, angle: 0); return true } }
-
     static func stripShots() {
         func look(dark: Bool) -> BarLook {
             var bar = BarLook(darkInk: dark)
-            bar.ground = ground(dark ? [NSColor(red: 0.62, green: 0.72, blue: 0.88, alpha: 1), NSColor(red: 0.8, green: 0.85, blue: 0.93, alpha: 1)] : [NSColor(red: 0.1, green: 0.12, blue: 0.3, alpha: 1), NSColor(red: 0.25, green: 0.14, blue: 0.35, alpha: 1)])
+            bar.ground = (dark ? [NSColor(red: 0.62, green: 0.72, blue: 0.88, alpha: 1), NSColor(red: 0.8, green: 0.85, blue: 0.93, alpha: 1)] : [NSColor(red: 0.1, green: 0.12, blue: 0.3, alpha: 1), NSColor(red: 0.25, green: 0.14, blue: 0.35, alpha: 1)])
             for (id, symbol) in [("chat", "message.fill"), ("vpn", "network"), ("mouse", "computermouse.fill"), ("cloud", "cloud.fill"), ("clip", "doc.on.clipboard"), ("shot", "camera.viewfinder"), ("music", "music.note"), ("timer", "timer")] { bar.faces[id] = face(symbol, dark: dark) }
             bar.faces["monitor"] = face("", 214, dark: dark, text: "FPS 79   MEM 39%   16 KB/s ↓27")
             // 菜单栏上的先后和排列里的不一样，中间还夹着系统图标

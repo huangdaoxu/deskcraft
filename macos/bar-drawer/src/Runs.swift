@@ -154,13 +154,15 @@ struct Runs: Sendable {
 }
 
 extension Runs.Run {
-    /// 系统放不下时显示的「«」：十二三点宽，左右各有一个尖角，中间一行最靠左，上下两行靠右
-    var isChevron: Bool {
+    /// 系统放不下时显示的「«」：十二三点宽，左右各有一个尖角，中间一行最靠左，上下两行靠右。
+    /// 按一下，藏着的露出来，它就掉个头变成「»」，也算
+    var isChevron: Bool { isChevron(1) || isChevron(-1) }
+    private func isChevron(_ way: Double) -> Bool {
         guard (10...16).contains(width) else { return false }
         let side = Runs.side
         func center(_ row: Int) -> Double? {
             let cells = (0..<side).map { Double(print[(row * side + $0) * 2]) }, sum = cells.reduce(0, +)
-            return sum > 100 ? zip(cells, 0...).reduce(0) { $0 + $1.0 * Double($1.1) } / sum : nil
+            return sum > 100 ? way * zip(cells, 0...).reduce(0) { $0 + $1.0 * Double($1.1) } / sum : nil
         }
         let rows = (0..<side).compactMap(center)
         guard (3...8).contains(rows.count), let least = rows.min(), let middle = rows.firstIndex(of: least) else { return false }

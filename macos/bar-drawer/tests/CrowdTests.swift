@@ -12,12 +12,12 @@ import AppKit
     static let space = CGColorSpace(name: CGColorSpace.sRGB)!, info = CGImageAlphaInfo.premultipliedLast.rawValue
 
     /// 从右往左画：时钟、一个系统图标、折栏自己、再是 shown（按从左到右给）。返回画面和每个图标报的位置
-    /// menus：左边 App 菜单画到哪，画宽了空地就窄
-    static func bar(_ shown: [String], handle: Bool = true, looks: [String: Look] = looks, menus: Double = 194) -> (image: CGImage, frames: [String: CGRect]) {
+    /// menus：左边 App 菜单画到哪，画宽了空地就窄。shift：紫点亮了，时钟和它左边的全往左挪这么多
+    static func bar(_ shown: [String], handle: Bool = true, looks: [String: Look] = looks, menus: Double = 194, shift: Double = 0) -> (image: CGImage, frames: [String: CGRect]) {
         let ctx = CGContext(data: nil, width: 1024, height: 33, bitsPerComponent: 8, bytesPerRow: 4096, space: space, bitmapInfo: info)!
         func fill(_ r: CGRect, _ c: (CGFloat, CGFloat, CGFloat)) { ctx.setFillColor(CGColor(colorSpace: space, components: [c.0, c.1, c.2, 1])!); ctx.fill(r) }
         for x in stride(from: 20.0, to: menus, by: 34) { fill(CGRect(x: x, y: 10, width: 24, height: 13), (0, 0, 0)) }
-        var x = 1002.0
+        var x = 1002.0 - shift
         func paint(_ l: Look) -> CGRect {
             x -= l.width
             for k in 0..<9 where (l.seed >> k) & 1 == 1 { fill(CGRect(x: x + l.width * Double(k % 3) / 3, y: 8 + Double(k / 3) * 6, width: l.width / 3, height: 6), l.rgb) }
@@ -54,8 +54,12 @@ import AppKit
         /// 这几个进程一直不答话
         var slow: Set<pid_t> = [], raised = 0
         /// 眼前的样子、幕布上画的、菜单栏在不在原位。只有查「盖没盖住」的测试要填
-        var view: @MainActor () -> CGImage? = { nil }, cover: CGImage?, ownCell: ClosedRange<Double>?, isResting: @MainActor () -> Bool = { true }
+        var view: @MainActor () -> CGImage? = { nil }, cover: CGImage?, ownCell: ClosedRange<Double>?, isOnTop = false, isResting: @MainActor () -> Bool = { true }
         var draw: @MainActor (Scene) -> (image: CGImage?, frames: [String: CGRect]) = { s in let b = bar(s.out, handle: !s.stepped); return (b.image, b.frames) }
+        /// 幕布盖着哪一截（点）。不填就是整条
+        var coverSpan: ClosedRange<Double>?
+        /// 系统的「«」：有没有，按一下会怎样
+        var spill: @MainActor (Flag?) -> Bool = { _ in false }, unspilled = 0
         /// 现在放出来的，从左到右
         var out: [String] { [mail, vpn, chat, stats].filter { !world.hidden.contains($0) } }
         var isCrowd: Bool { if case .some = engine.mode { true } else { false } }
@@ -69,9 +73,12 @@ import AppKit
             let rig = StageRig(
                 scale: 1, displayID: display, notch: notch, corner: .zero, barHeight: 33,
                 bar: { [self] in draw(self).image },
-                view: { [self] in view() }, covering: { [self] in cover.map { ($0, CGRect(x: 0, y: 0, width: $0.width, height: $0.height)) } }, ownCell: ownCell,
+                view: { [self] in view() }, covering: { [self] in cover.map { image in
+                    let area = coverSpan.map { CGRect(x: $0.lowerBound, y: 0, width: $0.upperBound - $0.lowerBound, height: 33) } ?? CGRect(x: 0, y: 0, width: image.width, height: image.height)
+                    return (image.cropping(to: area)!, area)
+                } }, ownCell: ownCell,
                 icons: { [self] pids in if !slow.isDisjoint(with: pids) { try? await Task.sleep(for: .milliseconds(200)) }; let f = draw(self).frames; return pids.compactMap { ids[$0] }.compactMap { f[$0] }.map { IconPresser.Icon(item: AXItem(element: AXUIElementCreateSystemWide()), frame: $0) } },
-                systemIcons: { [] }, isAway: { [self] in await away() }, isResting: { [self] in isResting() }, raise: { [self] in raised += 1 }, dropCurtains: {}, stepAside: { [self] in stepped = $0 }, changed: {}, pace: pace
+                systemIcons: { [] }, spill: { [self] press in spill(press) }, unspill: { [self] in unspilled += 1 }, isAway: { [self] in await away() }, isResting: { [self] in isResting() }, isOnTop: { [self] in isOnTop }, raise: { [self] in raised += 1 }, dropCurtains: {}, stepAside: { [self] in stepped = $0 }, changed: {}, pace: pace
             )
             return Backstage.start(engine, rig: rig, book: book, front: Runs(draw(self).image!, scale: 1), old: .folded)
         }

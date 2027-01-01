@@ -124,9 +124,9 @@ extension EngineTests {
     /// 排列页给图标单独拍照：别的全收起来，拍完原样放回
     @MainActor static func portraits() {
         let bar = FakeBar("portraits"), e = bar.engine(fold: [mail])
-        let calm = bar.hidden, all: Set<String> = [chat, mail, vpn, own] // 时钟没在运行，不用收
+        let calm = bar.hidden, all: Set<String> = [chat, mail, vpn, own, clock] // 时钟没在运行也收：名单上写的未必认得准，漏一个就可能差两三点放不下
         e.staged = true; e.solo(nil)
-        check("先把在运行的全收起来，用户自己关掉的不记账", bar.hidden == all && Set(bar.ledger) == all.subtracting([own]))
+        check("先把名单上的全收起来，用户自己关掉的不记账", bar.hidden == all && Set(bar.ledger) == all.subtracting([own]))
         e.solo(chat)
         check("只留这一个，常驻的也收着", bar.hidden == all.subtracting([chat]) && Set(bar.ledger).isSuperset(of: [mail, vpn]))
         e.solo(mail)

@@ -12,7 +12,17 @@ struct Ledger {
 
     /// 把账改成这几个。places 说出新记的各管着哪些程序；本来就在账上的照旧。
     func open(_ ids: [String], places: (String) -> [String] = { _ in [] }) -> Bool {
-        let old = notes, new = Dictionary(ids.map { ($0, old[$0] ?? places($0)) }) { first, _ in first }
+        let old = notes
+        return write(Dictionary(ids.map { ($0, old[$0] ?? places($0)) }) { first, _ in first })
+    }
+    /// 名单里要给它补上一个程序，账上先加。以后系统换了键重新登记，靠这个才找得回来
+    func widen(_ id: String, with program: String) -> Bool {
+        var all = notes
+        guard let places = all[id], !places.contains(program) else { return true }
+        all[id] = places + [program]
+        return write(all)
+    }
+    private func write(_ new: [String: [String]]) -> Bool {
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try JSONEncoder().encode(new).write(to: url, options: .atomic)

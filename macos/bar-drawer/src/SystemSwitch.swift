@@ -53,6 +53,12 @@ struct SwitchList {
     mutating func set(_ e: Entry, on: Bool) {
         var value = raw[e.index + 1] as! [String: Any]; value["isAllowed"] = on; raw[e.index + 1] = value
     }
+    /// 让这条记录也管着这个程序。格式照系统自己写的
+    mutating func add(_ program: String, to e: Entry) {
+        var value = raw[e.index + 1] as! [String: Any]
+        value["menuItemLocations"] = (value["menuItemLocations"] as? [Any] ?? []) + [["bundle": ["_0": program]]]
+        raw[e.index + 1] = value
+    }
     mutating func remove(_ e: Entry) { raw.removeSubrange(e.index...(e.index + 1)) }
     func data() -> Data? { try? PropertyListSerialization.data(fromPropertyList: raw, format: format, options: 0) }
 }
@@ -109,14 +115,27 @@ struct SwitchStore {
         }
         return ok ? verify : nil
     }
-    /// 删掉一条过期记录，等系统重新登记。删之前整份备份。
-    func forget(_ id: String, backup: URL) -> Bool {
-        guard var list = load(), let e = list.entry(id), let old = list.data() else { return false }
+    /// 删掉一条过期记录，等系统重新登记。
+    func forget(_ id: String, backup: URL) -> Bool { edit(backup) { list in list.entry(id).map { list.remove($0) } != nil } == true && load()?.entry(id) == nil }
+    /// 记录里漏了真正画图标的那个程序，补进去。几毫秒内就管用，不用重开它。places：看的时候里面登记的是谁。
+    /// 名单又变过了（系统补好了、有两条同名的、别的记录管着它），就不动，返回 nil。opening：顺便打开开关
+    func mend(_ id: String, with program: String, places: [String], opening: Bool, backup: URL) -> Bool? {
+        edit(backup) { list in
+            let all = list.entries, mine = all.filter { $0.id == id }
+            guard mine.count == 1, mine[0].places == places, !all.contains(where: { $0.places.contains(program) }) else { return false }
+            list.add(program, to: mine[0]); if opening { list.set(mine[0], on: true) }
+            return true
+        }.map { $0 && load()?.entry(id)?.places == places + [program] }
+    }
+    /// 改记录的内容，不只是拨开关。改之前整份备份。change 说不用改就是 nil
+    private func edit(_ backup: URL, _ change: (inout SwitchList) -> Bool) -> Bool? {
+        guard var list = load(), let old = list.data() else { return false }
+        guard change(&list) else { return nil }
         do {
             try FileManager.default.createDirectory(at: backup.deletingLastPathComponent(), withIntermediateDirectories: true)
             try old.write(to: backup, options: .atomic)
         } catch { return false }
-        list.remove(e); return save(list) && load()?.entry(id) == nil
+        return save(list)
     }
     private func save(_ list: SwitchList) -> Bool {
         guard let d = list.data() else { return false }
