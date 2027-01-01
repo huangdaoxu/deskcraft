@@ -1,6 +1,7 @@
 // 后台拍照与底线停手测试：假菜单栏画面 + 假开关，不碰真实屏幕。
 import SwiftUI
 import Combine
+@testable import BarDrawer
 
 @main struct StageTests {
     nonisolated(unsafe) static var failed = 0
@@ -57,7 +58,19 @@ import Combine
     }
 
     @MainActor static func main() async {
-        defer { try? FileManager.default.removeItem(at: FakeBar.folder) }
+        setvbuf(stdout, nil, _IOLBF, 0) // 一行一行写出来，卡住时看得出卡在哪
+        // --part 1、2、3：分三份同时跑，不带就全跑
+        let part = CommandLine.arguments.firstIndex(of: "--part").flatMap { Int(CommandLine.arguments[$0 + 1]) }
+        if part != 1 {
+            if part != 3 { await CrowdTests.run({ check($0, $1) }, { await soon($0, $1) }) }
+            if part != 2 { await NotchTests.run({ check($0, $1) }, { await soon($0, $1) }) }
+        }
+        if part == nil || part == 1 { await basics() }
+        try? FileManager.default.removeItem(at: FakeBar.folder)
+        print(failed == 0 ? "全部通过" : "\(failed) 项失败")
+        exit(failed == 0 ? 0 : 1)
+    }
+    @MainActor static func basics() async {
         let handleSpec = Spec(width: 18, seed: 0b110110110)
         let keptSpec = Spec(width: 20, seed: 0b011101001)
         let specs: [String: Spec] = [
@@ -394,7 +407,7 @@ import Combine
                 guard let picture = image?.cgImage(forProposedRect: nil, context: nil, hints: nil), let whole = Runs(picture, scale: 2).whole else { return nil }
                 return (!Runs.isDark(picture, whole, scale: 2), stride(from: 0, to: whole.print.count, by: 2).reduce(0) { $0 + Int(whole.print[$1]) })
             }
-            book.load(dir); book.ink(dark: true); book.set(chat, iconImage(specs[chat]!), scale: 2, save: true); _ = await soon { book.faces[chat] != nil }
+            book.load(dir); book.ink(dark: true); book.set(chat, iconImage(specs[chat]!), scale: 2, save: true); _ = await soon(1000) { book.faces[chat] != nil }
             let before = ink(book.looks[chat])
             book.ink(dark: false)
             let borrowed = ink(book.looks[chat])
@@ -408,6 +421,23 @@ import Combine
             NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: colour); NSColor.red.set(); NSRect(x: 0, y: 0, width: 4, height: 4).fill(); NSGraphicsContext.restoreGraphicsState()
             let after = LookBook.flipped(colour.cgImage!).map { NSBitmapImageRep(cgImage: $0) }?.colorAt(x: 1, y: 1)
             check("彩色的不反", (after?.redComponent ?? 0) > 0.8 && (after?.greenComponent ?? 1) < 0.35)
+            /// 画一张图，反过来以后这一点有多亮（0 黑，1 白，nil 透明）
+            func flip(_ wide: Int, _ paint: (CGContext) -> Void, at spots: [(Int, Int)]) -> [Double?] {
+                let space = CGColorSpace(name: CGColorSpace.sRGB)!, info = CGImageAlphaInfo.premultipliedLast.rawValue
+                let c = CGContext(data: nil, width: wide, height: 40, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: info)!; paint(c)
+                let out = CGContext(data: nil, width: wide, height: 40, bitsPerComponent: 8, bytesPerRow: wide * 4, space: space, bitmapInfo: info)!
+                out.draw(LookBook.flipped(c.makeImage()!)!, in: CGRect(x: 0, y: 0, width: wide, height: 40)); let p = out.data!.bindMemory(to: UInt8.self, capacity: wide * 160)
+                return spots.map { x, y in let i = ((39 - y) * wide + x) * 4; return p[i + 3] < 30 ? nil : Double(p[i]) / Double(p[i + 3]) }
+            }
+            func fill(_ c: CGContext, _ gray: CGFloat, _ r: CGRect) { c.setFillColor(gray: gray, alpha: 1); c.fill(r) }
+            let cat = flip(60, { c in fill(c, 1, CGRect(x: 4, y: 4, width: 32, height: 32)); fill(c, 0, CGRect(x: 12, y: 8, width: 16, height: 20)) }, at: [(6, 6), (20, 18)])
+            let chart = flip(160, { c in
+                fill(c, 0.1, CGRect(x: 4, y: 4, width: 70, height: 32)); c.setFillColor(red: 0.2, green: 0.5, blue: 1, alpha: 1); c.fill(CGRect(x: 8, y: 6, width: 30, height: 12))
+                fill(c, 0, CGRect(x: 90, y: 8, width: 4, height: 24)); fill(c, 0, CGRect(x: 90, y: 28, width: 20, height: 4)) // 旁边的黑字
+            }, at: [(60, 30), (92, 20)])
+            let disc = flip(40, { c in c.setFillColor(gray: 0, alpha: 1); c.fillEllipse(in: CGRect(x: 4, y: 4, width: 32, height: 32)); c.setBlendMode(.clear); c.fill(CGRect(x: 14, y: 16, width: 12, height: 6)) }, at: [(20, 8), (20, 18)])
+            check("自带底板的彩色图标不反成底片（白底黑猫、黑框柱状图），旁边的黑字照样变白", cat[0] ?? 0 > 0.9 && cat[1] ?? 1 < 0.1 && chart[0] ?? 1 < 0.2 && chart[1] ?? 0 > 0.9)
+            check("镂空的单色圆照样变白，镂空的地方还是透明", disc[0] ?? 0 > 0.9 && disc[1] == nil)
         }
 
         // 打开之前先问折栏自己的图标，菜单栏上的字是深是浅
@@ -518,16 +548,13 @@ import Combine
         }
 
         curtainPickTests()
-        curtainFollowTests()
+        curtainFollowTests(); pageGroundTests()
 
         // 13-15. macOS 27 过渡动画（55–70ms 开始淡出、200ms 消失；100ms 淡入、250ms 站稳）下换人拍照与点开
         await transitionTests(list: list, procs: procs, handleSpec: handleSpec, keptSpec: keptSpec)
 
         // 16-22. 成批放出一次拍完：全放得下且只剩最宽的、放不下退老路、重叠双弃、中途点别的/关掉、权限不够、Mode.some
         await crowdTests(list: list, procs: procs, handleSpec: handleSpec, keptSpec: keptSpec)
-
-        print(failed == 0 ? "全部通过" : "\(failed) 项失败")
-        exit(failed == 0 ? 0 : 1)
     }
 
     /// 模拟 macOS 27 菜单栏图标淡入淡出（按 results-lab/fade/probe.txt 实测曲线，1024×33 @1x 匹配云端测试机，避免 debug 下 Runs.init 拖歪节奏）：
@@ -732,9 +759,10 @@ import Combine
             let watch = e.objectWillChange.sink { _ in DispatchQueue.main.async { sim.sync() } }
             var stepped = false
             let frontImg = drawFading(items: [], withHandle: true, withKept: true)
-            // notch 紧贴着现有图标，迫使两个图标都走 solo 让位路径
+            // 别人不让开就放不下宽的，都让开了正好放得下它一个：两个都走 solo 让位的路，也凑不成一批
+            let notch = Runs(sim.render(false, false), scale: 1).icons.first!.start - 150
             let rig = StageRig(
-                scale: 1, displayID: 23, notch: 717, corner: .zero, barHeight: 33,
+                scale: 1, displayID: 23, notch: notch, corner: .zero, barHeight: 33,
                 bar: { sim.render(!stepped, !bar.hidden.contains(vpn)) },
                 icons: { _ in [] }, systemIcons: { [] },
                 dropCurtains: {}, stepAside: { stepped = $0 }, changed: {}, pace: pace
@@ -1312,7 +1340,5 @@ import Combine
             check("并行问AX且单个卡死超时不拖慢整批（并发差 \(Int(spread * 1000))ms，退老路 \(Int(elapsed * 1000))ms）", fallbackStarted && done && startTimes.count == 4 && spread < 0.015 && elapsed < 1)
             stage.close(immediately: true); e.stop()
         }
-
-        await CrowdTests.run({ check($0, $1) }, { await soon($0, $1) })
     }
 }

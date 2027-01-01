@@ -120,10 +120,7 @@ struct LoginToggle: View {
 struct AppBadge: View {
     let size: CGFloat
     var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.23, style: .continuous)
-            .fill(Color.blue.gradient)
-            .frame(width: size, height: size)
-            .overlay(Image(nsImage: Handle.image(folded: true, problem: false)).resizable().scaledToFit().foregroundStyle(.white).padding(size * 0.18))
+        Image(nsImage: AppIcon.badge(size))
             .accessibilityHidden(true)
     }
 }

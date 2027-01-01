@@ -112,7 +112,7 @@ import Combine
     @objc private func pause() { engine.setEnabled(!engine.settings.enabled) }
     @objc private func quit() { NSApp.terminate(nil) }
 
-    /// 一条栏加一个小三角：收起时三角朝下，展开时朝上。出问题时在空着的那个角加感叹号。
+    /// 叠栏：上面一条是菜单栏，下面半透明的一条是折栏。收起时只露个边，展开时整条滑出来。出问题时两条让出右边，放感叹号。
     /// 模板图，系统按菜单栏深浅上色。
     nonisolated static func image(folded: Bool, problem: Bool) -> NSImage {
         let image = NSImage(size: NSSize(width: 18, height: 16), flipped: true) { _ in
@@ -123,22 +123,18 @@ import Combine
         return image
     }
 
-    /// 供状态栏按钮和幕布共用同一套矢量路径，保证线条粗细和位置一模一样。
+    /// 供状态栏按钮和幕布共用同一套矢量路径，保证线条粗细和位置一模一样。画布 18×16，y 向下。上面那条都落在整点上，1 倍屏上也清楚
     nonisolated static func drawGlyph(folded: Bool, problem: Bool, color: NSColor) {
+        func pill(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat = 6) { NSBezierPath(roundedRect: NSRect(x: x, y: y, width: width, height: height), xRadius: min(width, height) / 2, yRadius: min(width, height) / 2).fill() }
+        let wide: CGFloat = problem ? 10.5 : 16
         color.set()
-        let bar = NSBezierPath(roundedRect: NSRect(x: 2, y: folded ? 2 : 9.5, width: 14, height: 4.5), xRadius: 1.6, yRadius: 1.6)
-        bar.lineWidth = 1.3
-        bar.stroke()
-        let arrow = NSBezierPath()
-        arrow.move(to: NSPoint(x: 9, y: 8))
-        arrow.line(to: NSPoint(x: 16, y: 8))
-        arrow.line(to: NSPoint(x: 12.5, y: folded ? 12.2 : 3.8))
-        arrow.close()
-        arrow.fill()
-        if problem {
-            let top = folded ? 8.0 : 2.4 // 和三角上下对齐
-            NSBezierPath(roundedRect: NSRect(x: 3.8, y: top, width: 1.8, height: 3.4), xRadius: 0.9, yRadius: 0.9).fill()
-            NSBezierPath(ovalIn: NSRect(x: 3.7, y: top + 4, width: 2, height: 2)).fill()
-        }
+        pill(1, folded ? 3 : 1, wide)
+        if problem { pill(13.6, 2, 2.2, 7.4); pill(13.45, 11, 2.5, 2.5) }
+        color.withAlphaComponent(color.alphaComponent * 0.5).set()
+        guard folded else { return pill(1, 8.5, wide) }
+        // 藏在后面的那条，两头各缩进两点，只露下面一截
+        NSGraphicsContext.saveGraphicsState(); defer { NSGraphicsContext.restoreGraphicsState() }
+        NSBezierPath(rect: NSRect(x: 0, y: 10.5, width: 18, height: 5.5)).addClip()
+        pill(3, 7, wide - 4)
     }
 }

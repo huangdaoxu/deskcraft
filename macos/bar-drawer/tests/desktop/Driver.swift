@@ -12,17 +12,24 @@ private let tick: Double = { var t = mach_timebase_info_data_t(); mach_timebase_
 
 final class Film: NSObject, SCStreamOutput, @unchecked Sendable {
     let width: Int, height: Int
-    private var stream: SCStream?, frames: [Frame] = []
+    private var stream: SCStream?, display: SCDisplay?, frames: [Frame] = []
     private let lock = NSLock()
 
     init(width: Int, height: Int) { self.width = width; self.height = height }
     /// 屏幕最上面 height 点。画面没变就没有新的一帧
     func start() async throws {
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+        let target: SCDisplay
+        if let display {
+            target = display
+        } else {
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+            target = content.displays[0]
+            display = target
+        }
         let c = SCStreamConfiguration()
         c.sourceRect = CGRect(x: 0, y: 0, width: width, height: height); c.width = width; c.height = height
         c.minimumFrameInterval = CMTime(value: 1, timescale: 60); c.showsCursor = false; c.pixelFormat = kCVPixelFormatType_32BGRA; c.queueDepth = 8
-        let s = SCStream(filter: SCContentFilter(display: content.displays[0], excludingWindows: []), configuration: c, delegate: nil)
+        let s = SCStream(filter: SCContentFilter(display: target, excludingWindows: []), configuration: c, delegate: nil)
         try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: DispatchQueue(label: "film"))
         try await s.startCapture(); stream = s
     }
@@ -118,6 +125,8 @@ struct Drawer {
     var mode: String { status["mode"] as? String ?? "" }
     /// 它自己记的日志，每行开头是时刻
     var trace: [String] { status["trace"] as? [String] ?? [] }
+    /// 各块屏幕和刘海信息
+    var screens: [String] { status["screens"] as? [String] ?? [] }
     /// 诊断信息，问命令行
     private var status: [String: Any] {
         let p = Process(), out = Pipe(); p.executableURL = URL(fileURLWithPath: "/Applications/BarDrawer.app/Contents/MacOS/BarDrawer"); p.arguments = ["status"]; p.standardOutput = out

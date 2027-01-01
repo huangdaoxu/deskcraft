@@ -19,7 +19,7 @@ enum ZoneStyle: Equatable {
     /// App 图标加名字
     case grid
     /// 和菜单栏一样的一条
-    case strip(ground: NSImage?, darkInk: Bool)
+    case strip(ground: [NSColor]?, darkInk: Bool)
     var isStrip: Bool { self != .grid }
     var rowHeight: CGFloat { isStrip ? 33 : 56 }
     func width(_ item: ZoneItem) -> CGFloat { isStrip ? (item.face.map { $0.size.width } ?? 18) + (item.face == nil ? 16 : item.margin * 2) : 70 }
@@ -102,7 +102,7 @@ final class ZoneView: NSView {
                 tiles.append(tile); view = tile
             } else {
                 let image = spare.popLast() ?? NSImageView()
-                image.image = item.face; image.imageScaling = .scaleNone; image.alphaValue = 0.4
+                image.image = item.face; image.imageScaling = .scaleNone; image.alphaValue = 0.55
                 image.toolTip = String(localized: "系统图标、时钟和折栏自己，收不了"); image.setAccessibilityElement(false)
                 fixed.append(image); view = image
             }
@@ -111,7 +111,7 @@ final class ZoneView: NSView {
         }
         old.values.forEach { $0.removeFromSuperview() }; spare.forEach { $0.removeFromSuperview() }
         empty.isHidden = !items.isEmpty
-        if case .strip(_, let dark) = style { empty.textColor = NSColor(white: dark ? 0 : 1, alpha: 0.5) } else { empty.textColor = .tertiaryLabelColor }
+        if case .strip(_, let dark) = style { empty.textColor = NSColor(white: dark ? 0 : 1, alpha: 0.65) } else { empty.textColor = .tertiaryLabelColor }
         needsLayout = true; needsDisplay = true
         // 键盘用户移走一个图标后，焦点跟着它到新的一栏
         if let tile = tiles.first(where: { $0.app.id == AppTile.refocus }) {
@@ -138,7 +138,7 @@ final class ZoneView: NSView {
             NSGraphicsContext.saveGraphicsState()
             NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).addClip()
             NSColor(white: dark ? 0.88 : 0.22, alpha: 1).setFill(); bounds.fill()
-            ground?.draw(in: bounds, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: [.interpolation: NSImageInterpolation.high.rawValue])
+            if let ground, ground.count > 1 { NSGradient(colors: ground)?.draw(in: bounds, angle: 0) }
             NSGraphicsContext.restoreGraphicsState()
         }
         guard isTargeted else { return }

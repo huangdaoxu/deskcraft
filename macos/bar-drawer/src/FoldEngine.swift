@@ -41,14 +41,13 @@ import Combine
     /// 现在由折栏关着的
     private(set) var closed: Set<String> = []
     /// 账本里已经打开、还没在磁盘上确认的
-    private var released: Set<String> = []
-    /// 关掉并且在磁盘上确认过的
-    private var verified: Set<String> = []
+    private var released: Set<String> = [], verified: Set<String> = [] // verified：关掉并且在磁盘上确认过的
+    /// 上次打开折叠栏时，看见还留在菜单栏上的
+    @Published var outside: Set<String> = []
     /// 拨了没变化的。再移一次、再试一次成功，或者修好了，才去掉。
     var noEffect: Set<String> = [] { didSet { if noEffect != oldValue { settings.noEffect = noEffect.sorted(); save() } } }
-    /// 等着用尺子单独核对的，先别关
-    var pending: Set<String> = []
-    var trying: String?
+    /// pending：等着用尺子单独核对的，先别关。broken：拨了开关还看得见的，和那时登记的是哪些程序。misfiled：登记的全是别的程序。mending：补过的，什么时候可以再试
+    var pending: Set<String> = [], broken: [String: [String]] = [:], misfiled: Set<String> = [], mending: [String: Double] = [:], trying: String?
     var fixing: String?
     /// 修复中途记录会被删掉，先记着它画图标的进程
     var repairing: [String: [RunningApp]] = [:]
@@ -57,7 +56,8 @@ import Combine
     private(set) var processes: [String: [RunningApp]] = [:]
     private(set) var stale: Set<String> = []
     /// 写过几次开关。量到一半又写过，那次量的就不算
-    var writes = 0
+    var writes = 0 { didSet { wroteAt = awakeTime() } }
+    private(set) var wroteAt = -10.0
     /// 现在开着、收得了的
     private var foldable: Set<String> = []
     var canFold: Bool { !foldable.isEmpty }
@@ -195,7 +195,7 @@ import Combine
         return await enqueue { [weak self] in await self?.fix(id, step: step) ?? .failed }.value
     }
     /// 用尺子和修复的事排队做，一次只做一件。
-    @discardableResult private func enqueue<T: Sendable>(_ job: @escaping @MainActor () async -> T) -> Task<T, Never> {
+    @discardableResult func enqueue<T: Sendable>(_ job: @escaping @MainActor () async -> T) -> Task<T, Never> {
         let previous = lastJob
         let task = Task {
             await previous?.value
@@ -227,11 +227,9 @@ import Combine
         if let list { adopt(list, running) }
         change()
         guard let list else { isFolded = false; arm(); return }
-        let before = [closed, released]
-        let a = settings.arrangement
-        let catalog = AppCatalog(list, running, arranged: a.keep + a.fold + a.never, noEffect: noEffect, remembered: repairing, own: world.ownID, lookup: world.lookup)
-        processes = catalog.processes; stale = catalog.stale
-        if apps != catalog.apps { apps = catalog.apps }
+        let before = [closed, released], a = settings.arrangement
+        let catalog = AppCatalog(list, running, arranged: a.keep + a.fold + a.never, noEffect: noEffect, broken: broken, remembered: repairing, own: world.ownID, lookup: world.lookup)
+        processes = catalog.processes; stale = catalog.stale; misfiled = catalog.misfiled; if apps != catalog.apps { apps = catalog.apps }
 
         let old = Set(Ledger(home: home).ids)
         let want = wanted(list, ours: old)
@@ -259,20 +257,22 @@ import Combine
         let need = want.subtracting(pending).filter { $0 != trying }
         show(rejected ? .needsFile : .ready)
         isFolded = !rejected && mode == .folded && settings.enabled && !need.isEmpty && need.isSubset(of: closed)
-        arm()
+        arm(); mend()
         confirm(changed: [closed, released] != before)
     }
     /// 现在该关着哪些开关。
     private func wanted(_ list: [SwitchList.Entry], ours: Set<String>) -> Set<String> {
         var ids: [String] = []; let a = settings.arrangement
+        // 请别人让位时，名单上别家的都让，不管在不在跑、认不认得出来：漏掉一个，最宽的那个可能就差两三点放不下
+        var others: [String] { list.compactMap(\.id).filter { $0 != world.ownID && !$0.hasPrefix("com.apple.") } }
         if settings.enabled {
             switch mode {
             case .folded: ids = a.fold + a.never
             case .open: ids = a.never
             case .all: break
             case .one(let id): ids = (a.fold + a.never).filter { $0 != id }
-            case .some(let set, let solo): ids = ((solo ? apps.filter(\.isRunning).map(\.id) : []) + a.fold + a.never).filter { !set.contains($0) }
-            case .solo(let id): ids = (apps.filter(\.isRunning).map(\.id) + a.fold + a.never).filter { $0 != id }
+            case .some(let set, let solo): ids = ((solo ? others : []) + a.fold + a.never).filter { !set.contains($0) }
+            case .solo(let id): ids = (others + a.fold + a.never).filter { $0 != id }
             }
         }
         var want = Set(ids).subtracting(stale)

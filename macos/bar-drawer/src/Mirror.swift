@@ -13,8 +13,8 @@ struct BarLook {
     var blank: Set<String> = []
     /// 该在菜单栏上，却放不下、被系统藏起来的
     var crowded: Set<String> = []
-    /// 菜单栏的底色
-    var ground: NSImage?
+    /// 菜单栏的底色，从左到右
+    var ground: [NSColor]?
     var darkInk = true
     /// 还要拍几个
     var left = 0
@@ -23,7 +23,9 @@ struct BarLook {
 @MainActor final class Mirror: ObservableObject {
     @Published private(set) var cells: [BarLook.Cell] = []
     @Published private(set) var crowded: Set<String> = []
-    @Published private(set) var ground: NSImage?
+    @Published private(set) var ground: [NSColor]?
+    /// 拍底色时在哪个桌面空间、字是不是深色、什么时候拍的
+    private var groundPlace = -1, groundInk: Bool?, groundAt = -10.0
     @Published private(set) var left = 0
     private let engine: FoldEngine
     private var loop: Task<Void, Never>?, camera: Camera?, screen: NSScreen?, stage: Backstage?
@@ -36,12 +38,12 @@ struct BarLook {
     var look: BarLook? {
         guard !engine.isPreview, Camera.allowed else { return nil }
         let book = LookBook.shared
-        return BarLook(cells: cells, faces: book.looks, blank: Set(book.blank.keys), crowded: crowded, ground: ground, darkInk: book.darkInk, left: left)
+        return BarLook(cells: cells, faces: book.looks, blank: Set(book.blank.keys), crowded: crowded, ground: groundInk == book.darkInk ? ground : nil, darkInk: book.darkInk, left: left)
     }
 
     func start() {
         guard loop == nil, !engine.isPreview else { return }
-        tried = []; last = []; failures = 0
+        tried = []; last = []; failures = 0; groundAt = -10
         loop = Task { [weak self] in
             var waited = 1.0
             while !Task.isCancelled, let self {
@@ -57,7 +59,7 @@ struct BarLook {
     /// 看一眼菜单栏，认出每一格是谁的
     private func watch() async {
         guard let now = NSScreen.main else { return }
-        if camera == nil || screen != now { camera = await Camera.acquire(now); screen = now; ground = nil; last = [] }
+        if camera == nil || screen != now { camera = await Camera.acquire(now); screen = now; (ground, groundInk) = (nil, nil); last = [] }
         guard let camera, let bar = await camera.bar(), isIdle else { return }
         let s = camera.scale
         let (runs, dark) = await inBackground { () -> (Runs, Bool?) in
@@ -67,7 +69,12 @@ struct BarLook {
         let book = LookBook.shared
         guard let dark, isIdle else { return }
         book.ink(dark: dark)
-        if ground == nil, let view = await camera.view() { ground = Self.ground(view, runs) }
+        // 换了桌面空间、字的深浅变了，马上重拍；平时五秒一次，壁纸变了也跟得上
+        if groundPlace != Camera.generation || groundInk != dark || awakeTime() - groundAt > 5, let view = await camera.view() {
+            let high = bar.height, new = await inBackground { Self.ground(view, runs, high: high, darkInk: dark) }
+            if new != nil { (groundAt, groundPlace) = (awakeTime(), Camera.generation) }
+            if new != ground || groundInk != dark { (groundInk, ground) = (dark, new) }
+        }
         let here = Set(engine.apps.filter { $0.isRunning && !engine.closed.contains($0.id) }.map(\.id))
         guard runs.list != last || here != shown else { return }
         let places = await Self.places(engine.processes.filter { here.contains($0.key) }, CGDisplayBounds(now.displayID))
@@ -115,16 +122,22 @@ struct BarLook {
         try? await Task.sleep(for: .milliseconds(600)) // 等图标都回到菜单栏
         if isIdle { await watch() }
     }
-    /// 菜单栏的底：取左右两边内容之间最空的一段，抹匀了用。
-    private static func ground(_ view: CGImage, _ runs: Runs) -> NSImage? {
+    /// 菜单栏的底：取左右两边内容之间最空的一段，抹匀成 16 个颜色。view 比菜单栏高一截，high 是菜单栏的高。
+    /// 只要最上面三分之一：再往下有别的窗口投上来的阴影，菜单栏下面更是别人的窗口。
+    /// 和字配不上就不要：多半拍在进出全屏的半路上。一两格配不上（壁纸上一小块深色），用平均的颜色顶替
+    nonisolated static func ground(_ view: CGImage, _ runs: Runs, high: Int, darkInk: Bool) -> [NSColor]? {
         let i = runs.iconsStart
         guard i > 0, runs.list[i].start - runs.list[i - 1].end > 60 else { return nil }
         let a = runs.list[i - 1].end + 10, b = runs.list[i].start - 10, s = runs.scale
-        // 缩到很小，放大画的时候就匀了
-        guard let part = view.cropping(to: CGRect(x: a * s, y: 0, width: (b - a) * s, height: CGFloat(view.height))),
-              let small = CGContext(data: nil, width: 16, height: 2, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        let space = view.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        guard let part = view.cropping(to: CGRect(x: a * s, y: 0, width: (b - a) * s, height: CGFloat(max(1, min(high, view.height) / 3)))),
+              let small = CGContext(data: nil, width: 16, height: 1, bitsPerComponent: 8, bytesPerRow: 64, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue), let data = small.data else { return nil }
         small.interpolationQuality = .high
-        small.draw(part, in: CGRect(x: 0, y: 0, width: 16, height: 2))
-        return small.makeImage().map { NSImage(cgImage: $0, size: NSSize(width: 16, height: 2)) }
+        small.draw(part, in: CGRect(x: 0, y: 0, width: 16, height: 1))
+        let p = data.bindMemory(to: UInt8.self, capacity: 64)
+        let cells = (0..<16).map { k in (0..<3).map { Double(p[k * 4 + $0]) / 255 } }, mean = (0..<3).map { c in cells.reduce(0) { $0 + $1[c] } / 16 }
+        func fits(_ c: [Double]) -> Bool { let light = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; return darkInk ? light > 0.4 : light < 0.6 }
+        guard fits(mean), let real = NSColorSpace(cgColorSpace: space) else { return nil }
+        return cells.map { c in NSColor(colorSpace: real, components: ((fits(c) ? c : mean) + [1]).map { CGFloat($0) }, count: 4) }
     }
 }

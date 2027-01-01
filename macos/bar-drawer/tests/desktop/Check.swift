@@ -39,10 +39,10 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
         let away = CGPoint(x: 300, y: screen.height - 200)
         // 收着的图标放出来会占的地方：App 菜单和折栏图标之间
         var gap: Range<Int> { 460..<Int(handle.minX) - 3 }
-        /// 折栏留下的东西：那一条、幕布、遮挡、照着弹的菜单
-        func left() -> [Window] { windows().filter { $0.pid == drawer.pid && $0.layer > 24 && $0.frame.width > 60 } }
+        /// 折栏留下的东西：那一条、幕布、遮挡、照着弹的菜单，还有垫在最底下接点击的那张纸
+        func left() -> [Window] { windows().filter { $0.pid == drawer.pid && ($0.layer > 24 || $0.layer < 0) && $0.frame.width > 60 } }
         /// Stats 点开的大面板
-        func panel() -> Window? { windows().first { $0.pid == stats && $0.layer > 24 && $0.frame.height > 200 } }
+        func panel() -> Window? { windows().first { $0.pid == stats && $0.layer >= 24 && $0.frame.height > 200 } }
         /// Clips 点开的气泡
         func bubble() -> Window? { windows().first { $0.pid == process("lab.fake.clips") && $0.layer > 24 && $0.frame.height > 100 } }
 
@@ -76,12 +76,21 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
                 check("\(mode)：\(name)", bad.isEmpty, bad.isEmpty ? "（看了 \(frames.count) 帧）" : "\(bad.count)/\(frames.count) 帧不对：" + bad.prefix(6).joined(separator: "，"))
             }
 
+            /// 折栏图标自己：只在该换样子的时候换，换好就不能再动。盖上、揭开时画偏一点点，看着就是抖一下
+            func steady(_ name: String, since: Double, turns: Int) {
+                let frames = film.since(since), cell = Int(handle.minX)..<Int(handle.maxX)
+                let moved = zip(frames, frames.dropFirst()).filter { !$1.changes(from: $0, film.width, x: cell, y: 0..<30).isEmpty }.map(\.1)
+                if moved.count != turns { for f in moved.prefix(4) { f.save(film.width, to: shots.appendingPathComponent("\(mode)-\(name)-\(Int((f.time - since) * 1000)).png")) } }
+                check("\(mode)：\(name)", moved.count == turns, "看了 \(frames.count) 帧，变了 \(moved.count) 次\(moved.isEmpty ? "" : "，在 \(moved.prefix(8).map { "\(Int(($0.time - since) * 1000))" }.joined(separator: "、")) 毫秒")")
+            }
+
             // 打开
             var start = click(spot); await pause(3)
             let log = eye.close().compactMap { entry in entry.seen.map { (time: entry.time, frame: $0) } }
             check("\(mode)：点一下，那一条弹出来", !log.isEmpty, log.first.map { ms(start, $0.time) } ?? "")
             check("\(mode)：弹出来以后大小和位置没再变", log.count == 1, log.count > 1 ? log.map { "\(ms(start, $0.time)) \($0.frame)" }.joined(separator: " → ") : "")
             calm("打开的时候，菜单栏上别的都没动", since: start, strict: true)
+            steady("打开以后，折栏图标自己也没抖", since: (log.first?.time ?? start) + 0.15, turns: 0)
             guard let row = drawer.row else { return }
             guard let cell = drawer.cell("Stats") else { return check("\(mode)：找得到 Stats 那一格", false) }
             // 不去点它，里面的数字也在变。它每秒变一次；刚打开的一秒要拍别的图标，后面就不能停
@@ -90,7 +99,8 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
                 if let last, !f.changes(from: last, film.width, x: Int(cell.x) - 80..<Int(cell.x) + 80, y: 42..<78).isEmpty, f.time - (changes.last ?? 0) > 0.3 { changes.append(f.time) }
                 last = f
             }
-            check("\(mode)：打开后三秒里，里面的数字一直在变", changes.count >= 2, "在 \(changes.map { ms(start, $0) }.joined(separator: "、")) 变的")
+            let stall = zip(changes, changes.dropFirst()).map { $1 - $0 }.max() ?? 9
+            check("\(mode)：打开后，里面的数字一直在变，没停过 2.5 秒", stall < 2.5, "在 \(changes.map { ms(start, $0) }.joined(separator: "、")) 变的")
             // 点开大面板
             start = click(cell)
             let opened = await wait(2) { panel().map { abs($0.frame.minY - row.frame.maxY - 5) < 3 } == true }
@@ -108,16 +118,19 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
             // 再换一个：气泡。它四周各有 13 点空白，小三角藏在那一条后面
             if let clips = drawer.cell("Clips") {
                 start = click(clips)
-                let shown = await wait(3) { bubble().map { (-14...6).contains($0.frame.minY - row.frame.maxY) && abs($0.frame.midX - clips.x) < 60 } == true }
+                let shown = await wait(5) { bubble().map { (-14...6).contains($0.frame.minY - row.frame.maxY) && abs($0.frame.midX - clips.x) < 60 } == true }
                 check("\(mode)：换到 Clips，气泡贴在那一条下面、对着它", shown != nil && drawer.row != nil, shown.map { ms(start, $0) } ?? bubble().map { "气泡在 \($0.frame)，那一条在 \(row.frame)" } ?? "没有气泡")
                 await pause(0.6); calm("气泡出来的时候，没有图标冒出来", since: start, strict: false)
             }
             // 关掉
             move(spot); await pause(0.8); start = click(spot)
+            let quiet = (await wait(1) { bubble() == nil } ?? now()) + 0.1
             let gone = await wait(2) { left().isEmpty }
             check("\(mode)：再点折栏图标，全收干净", gone != nil, gone.map { ms(start, $0) } ?? "\(left())")
             await pause(0.6); check("\(mode)：4 个都收着", drawer.closed == 4, "\(drawer.closed) 个")
             calm("关掉的时候，没有图标冒出来", since: start, strict: false)
+            calm("关掉以后，幕布一揭，菜单栏上什么都没动", since: quiet, strict: true)
+            steady("关掉的时候，折栏图标只换一次样子", since: start, turns: 1)
             // 连开几次，看快不快
             var times: [Double] = []
             for _ in 0..<5 {
@@ -138,11 +151,76 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
             kept("\(mode)，连点以后")
         }
 
+        /// macOS 默认「点按墙纸以显示桌面」：点一下墙纸，所有窗口都被推到屏幕边上，再点一下才回来
+        func wallpaper() async {
+            func plain() -> CGRect? { windows().first { $0.pid == process("lab.fake.plain") && $0.layer == 0 && $0.frame.height > 100 }?.frame }
+            func s(_ f: CGRect?) -> String { f.map { "\($0)" } ?? "没有" }
+            let home = plain()
+            click(spot); _ = await wait(1.5) { drawer.row?.alpha ?? 0 > 0.99 }; await pause(0.6)
+            guard let row = drawer.row?.frame, home != nil else { return check("那一条和普通窗口都在", false, "\(s(home))") }
+            click(away); let gone = await wait(2) { left().isEmpty }; await pause(1.2)
+            check("点墙纸：那一条收了，别的窗口没被推开", gone != nil && plain() == home, "普通窗口原来在 \(s(home))，现在在 \(s(plain()))")
+            var bad: [String] = []
+            for i in 1...2 {
+                click(away); await pause(1.2) // 那一条没开着，这一下就归系统管
+                if plain() == home { bad.append("第 \(i) 次系统没把窗口推开"); continue }
+                click(spot); let shown = await wait(1.5) { drawer.row.map { $0.alpha > 0.99 && abs($0.frame.minY - row.minY) < 1 && abs($0.frame.midX - row.midX) < 30 } == true }
+                if shown == nil { bad.append("第 \(i) 次那一条在 \(s(drawer.row?.frame))") }
+                await pause(0.8)
+                if let cell = drawer.cell("Stats"), let now = drawer.row?.frame {
+                    click(cell); if await wait(2, { panel().map { abs($0.frame.minY - now.maxY - 5) < 3 && abs($0.frame.midX - cell.x) < 160 } == true }) == nil { bad.append("第 \(i) 次 Stats 面板在 \(s(panel()?.frame))") }
+                }
+                await pause(0.5)
+                if let clips = drawer.cell("Clips") { click(clips); if await wait(3, { bubble() != nil }) == nil { bad.append("第 \(i) 次 Clips 没弹出气泡") }; await pause(0.5) } // 它这时画在哪由系统定，折栏管不了，但要收得掉
+                click(away); if await wait(3, { left().isEmpty && panel() == nil && bubble() == nil }) == nil { bad.append("第 \(i) 次没收干净：剩 \(left().count) 个窗口，气泡在 \(s(bubble()?.frame))") }
+                await pause(0.8); click(away); if await wait(2, { plain() == home }) == nil { bad.append("第 \(i) 次再点墙纸，窗口没回来") }
+                await pause(0.6)
+            }
+            check("窗口被系统推开以后，点折栏：那一条和 Stats 面板 2 次都在原处，也都收得干净", bad.isEmpty, bad.joined(separator: "；"))
+        }
+        /// 面板开着，App 自己又把它摆回图标底下。每次停在错的地方的时间越短越好，长了看着就是跳一下
+        func back() async {
+            click(spot); _ = await wait(1.5) { drawer.row?.alpha ?? 0 > 0.99 }; await pause(0.8)
+            guard let row = drawer.row?.frame, let cell = drawer.cell("Stats") else { return check("找得到 Stats 那一格", false) }
+            click(cell); await pause(2)
+            for i in 0..<8 { DistributedNotificationCenter.default().postNotificationName(.init("lab.fake.back"), object: nil, userInfo: nil, deliverImmediately: true); await pause(0.5 + Double(i) * 0.013) }
+            // 有时挪得太快，从外面看不见它动过，所以由假 App 自己记着每次停了多久
+            CFPreferencesAppSynchronize("lab.fake.stats" as CFString)
+            let stays = CFPreferencesCopyAppValue("Stays" as CFString, "lab.fake.stats" as CFString) as? [Int] ?? [], mean = stays.reduce(0, +) / max(1, stays.count)
+            check("App 把面板摆回去 8 次，都马上挪回那一条下面", stays.count == 8 && mean < 45 && panel().map { abs($0.frame.minY - row.maxY - 5) < 3 } == true, "停在错的地方 \(stays) 毫秒，平均 \(mean)")
+            click(away); _ = await wait(2) { left().isEmpty && panel() == nil }; await pause(1)
+        }
+        /// Clips 点了以后，过几秒才弹出来
+        func delay(_ seconds: Double?) { CFPreferencesSetAppValue("Delay" as CFString, seconds as CFNumber?, "lab.fake.clips" as CFString); CFPreferencesAppSynchronize("lab.fake.clips" as CFString) }
+        /// 菜单和气泡换着开几次
+        func again(_ mode: String) async {
+            var bad: [String] = []
+            for i in 1...3 {
+                click(spot); _ = await wait(1.5) { drawer.row?.alpha ?? 0 > 0.99 }; await pause(1.2)
+                if let boxes = drawer.cell("Boxes") { click(boxes); await pause(0.9); click(boxes); await pause(1) }
+                guard let row = drawer.row, let clips = drawer.cell("Clips") else { bad.append("第 \(i) 次找不到 Clips"); click(away); await pause(2); continue }
+                click(clips)
+                let shown = await wait(4) { bubble().map { (-14...6).contains($0.frame.minY - row.frame.maxY) && abs($0.frame.midX - clips.x) < 60 } == true }
+                if shown == nil { bad.append("第 \(i) 次气泡在 \(bubble().map { "\($0.frame)" } ?? "没有")，那一条在 \(row.frame)") }
+                await pause(0.5); click(away); _ = await wait(2) { left().isEmpty && bubble() == nil }; await pause(0.8)
+                if drawer.row != nil { click(away); await pause(1) }
+            }
+            check("\(mode)：菜单和气泡换着开 3 次，气泡次次都在那一条下面", bad.isEmpty, bad.joined(separator: "；"))
+        }
+        /// 慢的电脑上，App 头一次弹气泡要两秒多。用户还等着，那一条就不能先收，气泡来了照样放到下面
+        func patient(_ mode: String) async {
+            delay(2.3); click(spot); _ = await wait(1) { drawer.row != nil }; await pause(1.5)
+            guard let row = drawer.row, let clips = drawer.cell("Clips") else { return check("\(mode)：找得到 Clips 那一格", false) }
+            let t = click(clips), shown = await wait(4.5) { bubble().map { (-14...6).contains($0.frame.minY - row.frame.maxY) && abs($0.frame.midX - clips.x) < 60 } == true && drawer.row != nil }
+            check("\(mode)：气泡两秒多才弹出来，用户还等着：那一条不收，照样放到下面", shown != nil, shown.map { ms(t, $0) } ?? "气泡 \(bubble().map { "\($0.frame)" } ?? "没有")，那一条 \(drawer.row.map { "\($0.frame)" } ?? "没了")")
+            delay(nil); click(away); _ = await wait(2) { left().isEmpty && bubble() == nil }; await pause(1)
+            check("\(mode)：慢气泡点别处也收干净", left().isEmpty && bubble() == nil && drawer.closed == 4, "剩 \(left().count) 个窗口，收着 \(drawer.closed) 个")
+        }
+
         /// 有的 App 答应得很快，气泡过一秒才弹出来。这时用户早就点了别处，没人管的话它会一直留着，点哪都关不掉。
         /// 放在最后测：碰上这种气泡，系统会让全屏的菜单栏一直露着，后面几项就没法看了
         func late(_ mode: String) async {
             let traceBefore = drawer.trace.last, failedBefore = failed
-            func delay(_ seconds: Double?) { CFPreferencesSetAppValue("Delay" as CFString, seconds as CFNumber?, "lab.fake.clips" as CFString); CFPreferencesAppSynchronize("lab.fake.clips" as CFString) }
             delay(1.2); click(spot); _ = await wait(1) { drawer.row != nil }; await pause(1.5)
             guard let clips = drawer.cell("Clips") else { return check("\(mode)：找得到 Clips 那一格", false) }
             click(clips); await pause(0.5); click(away)
@@ -155,6 +233,10 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
 
         move(away); await pause(1)
         await tour("普通桌面")
+        await wallpaper()
+        await back()
+        await again("普通桌面")
+        await patient("普通桌面")
         let full = Process(); full.executableURL = URL(fileURLWithPath: "/usr/bin/open"); full.arguments = [CommandLine.arguments[1]]; try full.run(); full.waitUntilExit()
         await pause(5)
         // 云主机的假鼠标推不出全屏的菜单栏，就让它一直露着：和系统设置里把「自动隐藏和显示菜单栏」改成「永不」一样
@@ -194,7 +276,7 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
         func leave() async { click(away); let gone = await wait(3) { left().isEmpty && panel() == nil && bubble() == nil }; await pause(1); check("点别处，全收干净", gone != nil && drawer.closed == 4, "收着 \(drawer.closed) 个，\(left())") }
         click(spot); await pause(1.5)
         check("全屏的菜单栏收走了", await showBar(false)); await pause(0.5)
-        check("菜单栏收走以后，上面没有留下盖着的画面", !left().contains { $0.frame.minY < 30 }, "\(left())")
+        check("菜单栏收走以后，上面没有留下盖着的画面", !left().contains { $0.layer > 0 && $0.frame.minY < 30 }, "\(left())")
         await clickHidden("Stats") { isUnder(panel(), $0, 2...8) }
         await clickHidden("Clips") { isUnder(bubble(), $0, -14...6) }
         await clickHidden("Stats") { isUnder(panel(), $0, 2...8) }

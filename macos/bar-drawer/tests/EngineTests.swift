@@ -246,14 +246,77 @@ private func argument(_ name: String) -> String? { CommandLine.arguments.firstIn
         check("关着的时候换了键，账跟过去，照样放得回", followed && fifth.hidden.isEmpty)
         i.stop()
     }
+    /// 拖进折栏，里外却各有一个：开关里登记的是别的程序，拨了没用。用户在 ChatGPT 上遇到的
+    @MainActor static func misfiled() async {
+        let others = entry(vpn, true, [id(helper)]) + entry(own, false) + tool, old = id("com.example.chat.old")
+        func bar(_ name: String, _ draws: Set<String>, on: Bool = true) -> FakeBar {
+            let b = make(name, entry(chat, on, [old]) + others, [usual[0], usual[2]]); b.drawing = draws; b.canPress = true; return b
+        }
+        func places(_ b: FakeBar) -> [String]? { b.store.load()?.entry(chat)?.places }
+        let wrong = ["com.example.chat.old"]
+        func settle() async { try? await Task.sleep(for: .milliseconds(250)) } // 该问的都问过了
+
+        let a = bar("misfiled-drag", [chat]), e = a.engine(); e.move(chat, to: .fold)
+        let fixed = await until(5) { a.hidden == [chat, own] && places(a) == wrong + [chat] }
+        let saved = (try? FileManager.default.contentsOfDirectory(at: a.home.appendingPathComponent("backups"), includingPropertiesForKeys: nil)) ?? []
+        check("拖进折栏：把它自己补进那条记录，真的收走，不用重开它", fixed && e.closed.contains(chat) && health(e, chat) == .ok)
+        check("补之前整份备份；别的记录一个字没动", saved.count == 1 && saved.first.flatMap { try? Data(contentsOf: $0) }.flatMap { SwitchList($0)?.entry(chat)?.places } == wrong
+              && (Array(a.store.load()!.raw.dropFirst(2)) as NSArray).isEqual(others))
+        await e.idle(); e.unfold(); let back = a.hidden == [own]; e.fold(); e.refresh(); await e.idle()
+        check("之后照常收放，不再补第二次", back && a.hidden == [chat, own] && places(a) == wrong + [chat])
+        e.stop(); check("退出时放回", a.hidden == [own])
+
+        let b = bar("misfiled-start", [chat]); b.shy = 2; let f = b.engine(fold: [chat]) // 菜单栏挤，它正被系统藏着，头两次问不到
+        let healed = await until(5) { places(b) == wrong + [chat] && b.hidden == [chat, own] }
+        check("早就排进去了的：启动时自己补上，一时问不到就多问几次", healed)
+        b.rewrite(entry("com.example.chat.new", false, [id(chat)]) + others); f.stop()
+        check("补过以后系统又换了键，只留下真正的程序：照样放得回来", b.hidden == [own])
+
+        let off = bar("misfiled-off", [chat], on: false), u = off.engine(fold: [chat])
+        let taken = await until(5) { places(off) == wrong + [chat] && off.ledger == [chat] && off.hidden == [chat, own] }; u.stop()
+        check("用户在系统设置里关过它，因为登记错了其实一直露着：收得走，退出时也放得回来", taken && off.hidden == [own])
+
+        let c = bar("misfiled-quiet", []), g = c.engine(fold: [chat, vpn]); await settle()
+        check("看不见它自己画图标，就不动记录", places(c) == wrong && c.store.load()?.entry(vpn)?.places == [helper]); g.stop()
+        let k = bar("misfiled-keep", [chat]), h = k.engine(); h.solo(vpn); h.fold(); await settle()
+        check("留在菜单栏上的，不动它的记录", places(k) == wrong); h.stop()
+        let o = bar("misfiled-paused", [chat]), r = o.engine(fold: [chat], enabled: false); await settle()
+        check("暂停着，不动记录", places(o) == wrong); r.stop()
+        let x = bar("misfiled-undo", [chat]); x.shy = 3; let y = x.engine(fold: [chat]); y.move(chat, to: .keep); await settle()
+        check("还没问到，用户又拖回去了：不动记录", places(x) == wrong && x.hidden == [own]); y.stop()
+        let t = bar("misfiled-taken", [chat]); t.shy = 3; let w = t.engine(fold: [chat]); t.add(entry(mail, true, [id(chat)])); await settle()
+        check("还没问到，系统已经让别的记录管着它了：不动", places(t) == wrong); w.stop()
+
+        let d = bar("misfiled-locked", [chat]) // 备份写不了，就不能改
+        try? FileManager.default.createDirectory(at: d.home, withIntermediateDirectories: true); try? Data().write(to: d.home.appendingPathComponent("backups"))
+        let n = d.engine(fold: [chat]), flagged = await until(5) { health(n, chat) == .stale }
+        check("补不上：标成失灵，开关放回，排列还留着", flagged && places(d) == wrong && d.hidden == [own] && n.settings.arrangement.fold == [chat])
+        d.rewrite(entry(chat) + others); n.refresh(); await n.idle()
+        check("系统自己登记对了：不再算失灵，照常收起", health(n, chat) == .ok && d.hidden == [chat, own]); n.stop()
+
+        let p = make("outside", entry(chat) + entry(mail), [usual[0], usual[1]]), q = p.engine(fold: [chat, mail]); q.sawOutside([chat])
+        check("收了还看得见：标成失灵，开关放回，别的照旧收着", health(q, chat) == .stale && health(q, mail) == .ok && p.hidden == [mail] && q.outside == [chat]); q.stop()
+    }
     @MainActor static func catalog() async {
+        // ChatGPT 的真实情况：开关在它名下，里面登记的却是另一个没在运行的程序
+        let moved = make("moved-drawer", entry(chat, true, [id("com.example.chat.old")]) + entry(vpn, true, [id(helper)]), [usual[0], usual[2], usual[3]]), m = moved.engine(fold: [vpn])
+        m.solo(vpn)
+        check("开关里登记的是旧程序名：照样认得出它、让得了位；有小程序在跑的，还是只认小程序",
+              Set(m.apps.map(\.id)) == [chat, vpn] && health(m, chat) == .ok && moved.hidden == [chat] && m.processes[vpn]?.map(\.pid) == [104])
+        m.fold(); check("让完位放回原样", moved.hidden == [vpn])
+        m.stop(); await misfiled()
         let parent = make("parent-stale", entry(stats, true, [gone]), [meterApp]).engine()
         check("过期记录登记在外层 App 名下也认得出", parent.apps.map(\.id) == [stats] && health(parent, stats) == .stale)
         let other = app("com.example.other", 202, at: "/Applications/Other.app")
         let alive = make("alive", entry(stats, true, [binary("/Applications/Other.app/Contents/MacOS/Other")]), [meterApp, other]).engine()
         check("登记的路径属于另一个在运行的 App：不算过期", health(alive, stats) == .ok)
+        // 主程序没开，只开着它里面的小程序。登记的文件好好的在那里，不是搬过家
+        let outer = FakeBar.folder.appendingPathComponent("here/Stats.app"), binaryFile = outer.appendingPathComponent("Contents/MacOS/Stats")
+        try? FileManager.default.createDirectory(at: binaryFile.deletingLastPathComponent(), withIntermediateDirectories: true); try? Data().write(to: binaryFile)
+        let asleep = make("asleep", entry(stats, true, [binary(binaryFile.path)]), [app(meter, 203, in: stats, at: outer.path + "/Contents/Helpers/Agent.app")]).engine(fold: [stats])
+        check("登记的文件还在，只是没开：不算失灵", health(asleep, stats) == .ok && asleep.apps.first?.isRunning == false); asleep.stop()
         let lone = make("vpn", standard, [app(vpn, 103)]), v = lone.engine(fold: [vpn])
-        check("登记的是 helper 标识，不误判成过期", health(v, vpn) == .ok && lone.hidden == [vpn, own] && v.apps.allSatisfy { !$0.isRunning })
+        check("登记的是 helper 标识，不误判成过期；小程序没在跑，先当图标是它自己画的", health(v, vpn) == .ok && lone.hidden == [vpn, own] && v.apps.map(\.pids) == [[103]])
         v.stop()
         let skip = make("skip", entry("com.apple.example") + entry("com.example.bardrawer") + entry(chat) + entry(mail), [app("com.apple.example", 1), app("com.example.bardrawer", 2), app(chat, 3)]).engine()
         check("跳过苹果的和折栏自己；没排过又没运行的不列", skip.apps.map(\.id) == [chat])
@@ -391,7 +454,7 @@ private func argument(_ name: String) -> String? { CommandLine.arguments.firstIn
         if part == nil || part == "2" { await trying(); await stale(); await catalog() }
         if part == nil || part == "3" {
             await moves(); unreadable(); await rejected()
-            rekeyed(); await neighbours(); oddLists(); floatingPanel(); await remembersFailure(); await repairKeepsGoing()
+            whoStarted(); rekeyed(); await neighbours(); oddLists(); floatingPanel(); await remembersFailure(); await repairKeepsGoing()
             await crowded(); borrowing(); clicking(); portraits()
         }
         try? FileManager.default.removeItem(at: FakeBar.folder)

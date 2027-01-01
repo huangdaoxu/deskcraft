@@ -9,7 +9,7 @@ set -euo pipefail
 PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_NAME="BarDrawer"
 BUNDLE_ID="com.local.BarDrawer"
-VERSION="0.1.1"
+VERSION="0.1.2"
 BUILD_DIR="$PROJECT_DIR/build"
 APP_BUNDLE="$BUILD_DIR/$APP_NAME.app"
 CONTENTS_DIR="$APP_BUNDLE/Contents"
@@ -67,65 +67,34 @@ if [[ "${1:-}" == "--uninstall" ]]; then
     exit 0
 fi
 
-rm -rf "$APP_BUNDLE"
+rm -rf "$APP_BUNDLE" "$BUILD_DIR/source.sum"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 cp -R "$PROJECT_DIR"/lang/*.lproj "$RESOURCES_DIR/"
 
 say "==> 1. 使用苹果自带 swiftc 编译源码..." "==> 1. Compiling with Apple's swiftc..."
+# 编译器说了什么也留一份，tests/app_test.sh 要看有没有警告
 swiftc \
     -O \
+    -j "$(sysctl -n hw.ncpu)" \
     -parse-as-library \
     -target arm64-apple-macosx27.0 \
     -o "$MACOS_DIR/$APP_NAME" \
-    "$PROJECT_DIR"/src/*.swift
+    "$PROJECT_DIR"/src/*.swift 2>&1 | tee "$BUILD_DIR/compile.log"
 strip -x "$MACOS_DIR/$APP_NAME"
 
 say "==> 2. 生成应用图标..." "==> 2. Drawing the app icon..."
 ICONSET_DIR="$BUILD_DIR/$APP_NAME.iconset"
 rm -rf "$ICONSET_DIR"
 mkdir -p "$ICONSET_DIR"
-swift -e '
-import Cocoa
-
-let dir = CommandLine.arguments[1]
-for points in [16, 32, 128, 256, 512] {
-    for scale in [1, 2] {
-        let px = points * scale
-        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8, samplesPerPixel: 4,
-                                   hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-        // 都按 1024 的画布画，再缩到要的大小
-        let zoom = NSAffineTransform()
-        zoom.scale(by: CGFloat(px) / 1024)
-        zoom.concat()
-        let tile = NSBezierPath(roundedRect: NSRect(x: 100, y: 100, width: 824, height: 824), xRadius: 186, yRadius: 186)
-        NSGradient(starting: NSColor(srgbRed: 0.38, green: 0.67, blue: 0.98, alpha: 1),
-                   ending: NSColor(srgbRed: 0.15, green: 0.35, blue: 0.78, alpha: 1))!.draw(in: tile, angle: -90)
-        // 白色的折栏图案，和菜单栏上收起时一样（18×16 的坐标，y 向下）
-        let unit: CGFloat = 36
-        let glyph = NSAffineTransform()
-        glyph.translateX(by: 512 - 9 * unit, yBy: 512 + 6.8 * unit)
-        glyph.scaleX(by: unit, yBy: -unit)
-        glyph.concat()
-        NSColor.white.set()
-        let bar = NSBezierPath(roundedRect: NSRect(x: 2, y: 2, width: 14, height: 4.5), xRadius: 1.6, yRadius: 1.6)
-        bar.lineWidth = 1.3
-        bar.stroke()
-        let arrow = NSBezierPath()
-        arrow.move(to: NSPoint(x: 9, y: 8))
-        arrow.line(to: NSPoint(x: 16, y: 8))
-        arrow.line(to: NSPoint(x: 12.5, y: 12.2))
-        arrow.close()
-        arrow.fill()
-        NSGraphicsContext.restoreGraphicsState()
-        let suffix = scale == 2 ? "@2x" : ""
-        try! rep.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "\(dir)/icon_\(points)x\(points)\(suffix).png"))
-    }
-}
-' "$ICONSET_DIR"
+# 画法在 src/AppIcon.swift，App 里的标志也用它。文件要叫 main.swift，最后那句才能直接执行
+ICON_TOOL="$BUILD_DIR/icon"
+rm -rf "$ICON_TOOL"
+mkdir -p "$ICON_TOOL"
+{ cat "$PROJECT_DIR/src/AppIcon.swift"; echo 'try! AppIcon.writeIconset(to: URL(fileURLWithPath: CommandLine.arguments[1]))'; } >"$ICON_TOOL/main.swift"
+swiftc "$ICON_TOOL/main.swift" -o "$ICON_TOOL/draw"
+"$ICON_TOOL/draw" "$ICONSET_DIR"
 iconutil -c icns "$ICONSET_DIR" -o "$RESOURCES_DIR/AppIcon.icns"
-rm -rf "$ICONSET_DIR"
+rm -rf "$ICONSET_DIR" "$ICON_TOOL"
 
 say "==> 3. 写入 Info.plist..." "==> 3. Writing Info.plist..."
 # 两种界面语言，别的语言的系统看到英文。显示名「折栏」写在 lang/zh-Hans.lproj/InfoPlist.strings 里。
@@ -180,6 +149,8 @@ else
     codesign --force --sign - --identifier "$BUNDLE_ID" --requirements "=designated => identifier \"$BUNDLE_ID\"" "$APP_BUNDLE"
 fi
 
+# 是用哪些源码编的，记下来：tests/app_test.sh 看到一个字没动，就不再编一遍
+(cd "$PROJECT_DIR" && shasum build.sh src/*.swift lang/*/*) >"$BUILD_DIR/source.sum"
 say "==> 编译完成: $APP_BUNDLE" "==> Built: $APP_BUNDLE"
 
 if [[ "${1:-}" == "--install" ]]; then

@@ -2,6 +2,15 @@
 import AppKit
 
 extension EngineTests {
+    /// 修复时重开一个程序：后台服务起的，还得让后台服务起，不然下次会多出一份
+    @MainActor static func whoStarted() {
+        let list = "PID\tStatus\tLabel\n8424\t0\tapplication.com.example.stats.568501023.568501028\n-\t0\tcom.example.idle\n80675\t0\tcom.example.stats.sm\n675\t0\tcom.example.other"
+        check("重开：认得出是后台服务起的，还是普通打开的", SystemActions.job(of: 80675, in: list) == "com.example.stats.sm" && SystemActions.job(of: 8424, in: list) == nil && SystemActions.job(of: 675, in: list) == "com.example.other" && SystemActions.job(of: 1, in: list) == nil && SystemActions.job(of: 1, in: "") == nil)
+        check("重开：看得出后台服务起来了没有", SystemActions.isRunning("com.example.stats.sm", in: list) && !SystemActions.isRunning("com.example.idle", in: list) && !SystemActions.isRunning("com.example.none", in: list))
+        let app = "/Applications/Stats.app/Contents/Resources/Bar.app/Contents/MacOS/Bar", family = ["com.example.idle.bar", "com.example.idle"]
+        check("重开：单独开着的，找得到闲着的那个服务", SystemActions.idle(family, in: list) == ["com.example.idle"] && SystemActions.idle(["com.other"], in: list).isEmpty)
+        check("重开：服务起的是不是它，看程序在哪", SystemActions.isRunning(app, by: "x = {\n\tprogram identifier = Contents/Resources/Bar.app/Contents/MacOS/Bar (mode: 2)\n}") && SystemActions.isRunning(app, by: "\tprogram = \(app)\n") && !SystemActions.isRunning(app, by: "\tprogram identifier = Contents/MacOS/Agent (mode: 2)") && !SystemActions.isRunning(app, by: ""))
+    }
     /// 收起以后，系统给同一个程序换了个键，新记录还是关着的
     @MainActor static func rekeyed() {
         let list = entry(chat) + entry(meter), after = entry(chat, false) + entry(stats, false, [id(meter)])
@@ -124,9 +133,9 @@ extension EngineTests {
     /// 排列页给图标单独拍照：别的全收起来，拍完原样放回
     @MainActor static func portraits() {
         let bar = FakeBar("portraits"), e = bar.engine(fold: [mail])
-        let calm = bar.hidden, all: Set<String> = [chat, mail, vpn, own] // 时钟没在运行，不用收
+        let calm = bar.hidden, all: Set<String> = [chat, mail, vpn, own, clock] // 时钟没在运行也收：名单上写的未必认得准，漏一个就可能差两三点放不下
         e.staged = true; e.solo(nil)
-        check("先把在运行的全收起来，用户自己关掉的不记账", bar.hidden == all && Set(bar.ledger) == all.subtracting([own]))
+        check("先把名单上的全收起来，用户自己关掉的不记账", bar.hidden == all && Set(bar.ledger) == all.subtracting([own]))
         e.solo(chat)
         check("只留这一个，常驻的也收着", bar.hidden == all.subtracting([chat]) && Set(bar.ledger).isSuperset(of: [mail, vpn]))
         e.solo(mail)
@@ -154,6 +163,8 @@ extension EngineTests {
         check("在下方弹出：菜单栏上的不动，⌥ 连始终隐藏的一起", Shelf.log == ["open", "open all keys"] && bar.hidden == away)
         Shelf.isOpen = true; e.primaryAction(); Shelf.isOpen = false; Shelf.justClosed = true; e.primaryAction(); Shelf.justClosed = false
         check("已经弹着、或者刚因为这一下关掉：不再打开", Shelf.log == ["open", "open all keys", "close", "close"])
+        Shelf.isOpen = true; Shelf.log = []; e.primaryAction(byKey: true); Shelf.isOpen = false
+        check("按快捷键收：不算点了别处，开着的面板要替它关", Shelf.log == ["close force"])
         e.reveal(chat); e.primaryAction()
         check("上次借出来的先还回去，再弹出", bar.hidden == away && Shelf.log.last == "open")
 

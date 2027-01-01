@@ -1,5 +1,6 @@
 // 幕布选图核对测试：纯色底走合成图，毛玻璃底改用整屏截图并无缝盖掉折栏那一格，不透明底色免重拍。
 import AppKit
+@testable import BarDrawer
 
 extension StageTests {
     @MainActor static func curtainPickTests() {
@@ -46,6 +47,15 @@ extension StageTests {
             let picked = Curtain.pick(ground: ground, fill: peeled.fill, icons: Curtain.erase(peeled.image, rect: handleGlobal)!, view: liveView, area: area, handleLocal: handleLocal)!
             check("纯色底：合成图和眼前一致，走第一条路（不改用整屏截图）", !picked.usesView)
             check("纯色不透明底（底部留 2px 透明）：isOpaque 为 true，免重复拍桌面", Curtain.isOpaque(peeled.fill))
+            // 全屏的菜单栏刚滑出来时，后面的网页还没让开。要是把它画进幕布，菜单栏底边就多一条细线
+            let px = bytes(picked.image), rows = (0..<h).map { y in (0..<picked.image.width).map { px[(y * picked.image.width + $0) * 4 + 3] } }
+            check("底部留白的两行在幕布上也空着，别的地方都不透明", rows.suffix(2).allSatisfy { $0.allSatisfy { $0 == 0 } } && rows.dropLast(2).allSatisfy { $0.allSatisfy { $0 >= 254 } })
+            viewCtx.setFillColor(.black); viewCtx.fill(CGRect(x: 0, y: 40, width: w, height: 2))
+            let panel = NSPanel.covering(NSRect(x: 300, y: 300, width: 8, height: 8)) // 全透明，看不见
+            panel.isOpaque = false; panel.backgroundColor = .clear; panel.orderFrontRegardless(); RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+            check("幕布上空着的地方也接得住点击", NSWindow.windowNumber(at: NSPoint(x: 304, y: 304), belowWindowWithWindowNumber: 0) == panel.windowNumber)
+            panel.orderOut(nil)
+            check("后面让开以后，不会当成没盖住", !Curtain.changed(from: picked.image, to: viewCtx.makeImage()!.cropping(to: area)!, at: 0...100, scale: 2, height: CGFloat(h) / 2))
         }
 
         // 2. 半透明纯色底：走第一条路，且 isOpaque == false（仍需跟桌面阴影同步）
@@ -97,6 +107,24 @@ extension StageTests {
         }
     }
 
+    /// 排列页每行铺的底色。截图比菜单栏高一截，下面是别人的窗口；贴着菜单栏的窗口还会往上投阴影
+    @MainActor static func pageGroundTests() {
+        func picture(_ high: Int, _ paint: (CGContext) -> Void) -> CGImage {
+            let c = CGContext(data: nil, width: 800, height: high, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            c.translateBy(x: 0, y: CGFloat(high)); c.scaleBy(x: 1, y: -1); paint(c); return c.makeImage()!
+        }
+        let bar = picture(66) { c in c.setFillColor(gray: 0, alpha: 1); c.fill([CGRect(x: 20, y: 10, width: 80, height: 40), CGRect(x: 600, y: 10, width: 60, height: 40)]) }
+        let view = picture(186) { c in
+            c.setFillColor(red: 0.6, green: 0.7, blue: 0.8, alpha: 1); c.fill(CGRect(x: 0, y: 0, width: 800, height: 66))
+            c.setFillColor(gray: 0, alpha: 0.7); c.fill(CGRect(x: 0, y: 36, width: 800, height: 30)) // 阴影
+            c.setFillColor(gray: 0.05, alpha: 1); c.fill(CGRect(x: 0, y: 66, width: 800, height: 120)) // 深色窗口
+        }
+        let runs = Runs(bar, scale: 2), made = Mirror.ground(view, runs, high: bar.height, darkInk: true)
+        check("排列页的底色：只取菜单栏上半截，底下的窗口和它投的阴影都不掺进来", made?.count == 16 && made!.allSatisfy { c in abs(c.redComponent - 0.6) < 0.03 && abs(c.blueComponent - 0.8) < 0.03 })
+        let half = picture(186) { c in c.setFillColor(gray: 0, alpha: 1); c.fill(CGRect(x: 0, y: 0, width: 800, height: 186)) }
+        check("底色和字配不上（拍在进出全屏的半路上）就不要", Mirror.ground(half, runs, high: bar.height, darkInk: true) == nil && Mirror.ground(view, runs, high: bar.height, darkInk: false) == nil && Mirror.ground(half, runs, high: bar.height, darkInk: false)?.count == 16)
+    }
+
     @MainActor static func curtainFollowTests() {
         let main = CGRect(x: 0, y: 0, width: 1024, height: 768)
         let side = CGRect(x: 1024, y: 0, width: 1920, height: 1080)
@@ -118,19 +146,32 @@ extension StageTests {
         check("菜单栏多高：收着的也问得到，别的屏幕的不算", SystemBar.height(in: [backdrop, barOff], on: main) == 30 && SystemBar.height(in: [sideBar], on: main) == nil)
         check("菜单栏在不在原位：全屏时露着才算，正在滑、收走了都不算；平时一直算", SystemBar.isResting(in: [backdrop, barShown], on: main, hidesOnDesktop: false) && !SystemBar.isResting(in: [backdrop, barSliding], on: main, hidesOnDesktop: false)
               && !SystemBar.isResting(in: [backdrop, barOff], on: main, hidesOnDesktop: false) && SystemBar.isResting(in: [], on: main, hidesOnDesktop: false) && !SystemBar.isResting(in: [barOff], on: main, hidesOnDesktop: true))
-        let small = NSPanel(contentRect: NSRect(x: 5, y: 300, width: 20, height: 20), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        small.isReleasedWhenClosed = false; small.orderFrontRegardless()
+        // 刘海屏全屏（在真机上量的）：菜单栏留在原地，系统拿一条一样大的黑窗口压住它
+        let mask = SystemBar.Tag(owner: "MenuBarAgent", name: "", layer: 25, onScreen: true, frame: barShown.frame, id: 7)
+        let agent = SystemBar.Tag(owner: "MenuBarAgent", name: "", layer: 24, onScreen: true, frame: barShown.frame), pill = SystemBar.Tag(owner: "MenuBarAgent", name: "", layer: 25, onScreen: true, frame: CGRect(x: 800, y: 0, width: 60, height: 30))
+        check("刘海屏全屏：菜单栏被系统的黑条压住，算收着；黑条撤了、或者只是同层的、只有一小块，都算露着",
+              SystemBar.isAway(in: [backdrop, mask, barShown], on: main, hidesOnDesktop: false) && !SystemBar.isResting(in: [backdrop, mask, barShown], on: main, hidesOnDesktop: false)
+              && SystemBar.offset(in: [backdrop, SystemBar.Tag(owner: "MenuBarAgent", name: "", layer: 25, onScreen: false, frame: barShown.frame), agent, pill, barShown], on: main) == 0)
+        check("读不到窗口名字，看见黑条也知道是收着", SystemBar.isAway(in: [mask, barShown], on: main, hidesOnDesktop: false) && !SystemBar.isAway(in: [mask, barShown], on: side, hidesOnDesktop: false))
+        let sliding = SystemBar.Tag(owner: "Window Server", name: "Menubar", layer: 24, onScreen: true, frame: CGRect(x: 300, y: 0, width: 1024, height: 30))
+        check("换桌面空间时菜单栏横着滑：看得出来；停好的、别的屏幕的不算", SystemBar.isSliding(in: [backdrop, sliding], on: main) && !SystemBar.isSliding(in: [backdrop, barShown, sideBar], on: main) && !SystemBar.isSliding(in: [sideBar], on: side))
+        check("盯菜单栏收没收走时，连那条黑的一起盯", SystemBar.watched(in: [backdrop, mask, pill, barShown], on: main) == [0, 7])
+        let small = NSPanel.covering(NSRect(x: 5, y: 300, width: 20, height: 20)); small.orderFrontRegardless()
         /// 窗口露面、收起都要过一小会儿才查得到
         func soon(_ ok: () -> Bool) -> Bool { for _ in 0..<100 { if ok() { return true }; RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }; return false }
         let isThere = soon { SystemBar.tags(of: [999_999_999, small.windowNumber]).contains { $0.onScreen && $0.id == small.windowNumber && $0.frame.width == 20 } }; small.orderOut(nil)
         let isGone = soon { !SystemBar.tags(of: [999_999_999, small.windowNumber]).contains(where: \.onScreen) }
+        check("盖在菜单栏上的窗口没有系统的缩放动画：不然一出现、一收起，整条菜单栏跟着抖", small.animationBehavior == .none)
         var lead = Curtain.Lead()
         let way: [CGFloat?] = [0, 0, -9, -9, -30, nil, nil, -42, -42, -37, -22, -22, -10, 0, 0, -6, -6, -4, -4]
         check("幕布跟着菜单栏：往下滑出来时一直领先，问到同一个数也不退回去；往上收、停着时老实跟着",
               way.map { lead.next($0) } == [0, 0, -9, -9, -30, -30, nil, -22, -22, -17, -2, -2, 0, 0, 0, -6, -6, 0, 0])
         lead = Curtain.Lead()
         check("幕布：有一眼看不到菜单栏，不算收走；连着两眼都没有才藏", [0, nil, 0, nil, nil, nil, 0].map { lead.next($0) } == [0, 0, 0, 0, nil, nil, 0])
-        check("只问几个窗口在不在：有一个露着、都收起来、根本没有，都答得对", isThere && isGone && SystemBar.tags(of: []).isEmpty && !SystemBar.tags(of: [0, 999_999_999]).contains(where: \.onScreen))
+        // 屏幕睡着时系统不更新：窗口收起来了，它还说露着
+        if CGDisplayIsAsleep(CGMainDisplayID()) != 0 { print("跳过 只问几个窗口在不在：屏幕睡着，查不了") } else {
+            check("只问几个窗口在不在：有一个露着、都收起来、根本没有，都答得对", isThere && isGone && SystemBar.tags(of: []).isEmpty && !SystemBar.tags(of: [0, 999_999_999]).contains(where: \.onScreen))
+        }
         check("副屏菜单栏不干扰主屏判断", SystemBar.offset(in: [backdrop, sideBar], on: main) == nil && SystemBar.offset(in: [backdrop, sideBar], on: side) == 0)
 
         // 菜单栏是不是自己收走了

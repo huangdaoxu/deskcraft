@@ -223,7 +223,7 @@ private struct DragHint: View {
         .padding(.horizontal, 10).frame(height: 34)
         .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("示意图：把菜单栏上的折栏图标拖到控制中心旁边。折栏图标是一条横栏加一个小三角。")
+        .accessibilityLabel("示意图：把菜单栏上的折栏图标拖到控制中心旁边。折栏图标是上下叠着的两条横栏。")
     }
 }
 

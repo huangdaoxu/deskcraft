@@ -1,5 +1,9 @@
 // 引擎测试用的假名单、假进程、假菜单栏。
 import AppKit
+import Synchronization
+#if canImport(BarDrawer) // 引擎的测试不用编好的那份：它要换掉里面的窗口
+@testable import BarDrawer
+#endif
 
 func id(_ s: String) -> [String: Any] { ["bundle": ["_0": s]] }
 func binary(_ path: String) -> [String: Any] { ["adhocBinary": ["_0": ["relative": URL(fileURLWithPath: path).absoluteString]]] }
@@ -29,6 +33,7 @@ let everything: Set<String> = [chat, mail, vpn, own, clock]
     var pointer = false, offScreen = false, sticky = false, canPress = false
     var crowded = false // 刘海屏放不下，系统自己会藏图标
     var stuck: Set<String> = [] // 开关拨了图标不消失
+    var drawing: Set<String> = [], shy = 0 // 自己画着图标的程序，开引擎时就定了。shy：头几次问它都不答
     var clock: Date?
     var changed: (() -> Void)?
     var rulers = 0, most = 0, placed = 0, restarts = 0, farthest = 0.0
@@ -42,11 +47,12 @@ let everything: Set<String> = [chat, mail, vpn, own, clock]
         try! pack(["trackedApplications": data ?? pack(list), "other": 123]).write(to: file)
     }
     var world: Surroundings {
-        Surroundings(running: { self.running }, watch: { self.changed = $0; return nil },
+        let drawing = drawing, silent = Mutex(shy)
+        return Surroundings(running: { self.running }, watch: { self.changed = $0; return nil },
                      lookup: { (String($0.split(separator: ".").last!), NSImage()) }, ownID: "com.example.bardrawer",
-                     ruler: { FakeRuler(self) }, windows: { self.windows }, pointerOnBar: { self.pointer }, now: { self.clock ?? Date() }, canPress: { _ in self.canPress },
+                     ruler: { FakeRuler(self) }, windows: { self.windows }, pointerOnBar: { self.pointer }, now: { self.clock ?? Date() }, canPress: { _ in self.canPress }, draws: { a in drawing.contains(a.id) && silent.withLock { $0 -= 1; return $0 < 0 } },
                      settled: { $0.settled($1, on: $2, within: $3) }, watchdog: { _, _ in },
-                     relaunch: { _ in self.onRelaunch() }, restartMenuBar: { self.restarts += 1 }, patience: [0.6, 0.6, 0.6])
+                     relaunch: { _ in self.onRelaunch() }, restartMenuBar: { self.restarts += 1 }, patience: [0.6, 0.6, 0.6], waits: [0, 30, 30, 30])
     }
     func engine(fold: [String] = [], never: [String] = [], start: Bool = true, enabled: Bool = true) -> FoldEngine {
         var s = Settings(); s.arrangement.fold = fold; s.arrangement.never = never; s.enabled = enabled; s.save(home)

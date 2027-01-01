@@ -57,6 +57,9 @@ enum BarReader {
         guard let raw = value(element, "AXFrame"), CFGetTypeID(raw) == AXValueGetTypeID(), AXValueGetValue(raw as! AXValue, .cgRect, &frame) else { return nil }
         return frame
     }
+    /// 系统给它起的名字，不会显示出来
+    static func name(_ element: AXUIElement) -> String { value(element, "AXIdentifier") as? String ?? "" }
+    static func role(_ element: AXUIElement) -> String { value(element, kAXRoleAttribute) as? String ?? "" }
     private static func text(_ element: AXUIElement) -> String {
         for name in [kAXTitleAttribute, kAXDescriptionAttribute, "AXIdentifier"] { if let s = value(element, name) as? String, !s.isEmpty { return s } }
         return ""
@@ -78,7 +81,7 @@ struct Report: Codable {
         var r = Report()
         r.mode = "\(engine.mode)"; r.phase = "\(engine.phase)"; r.closed = engine.closed.sorted()
         r.fold = engine.settings.arrangement.fold; r.never = engine.settings.arrangement.never
-        r.screens = NSScreen.screens.map { "\($0.frame) 刘海右边 \($0.auxiliaryTopRightArea.map { "\($0)" } ?? "无")" } // 日志
+        r.screens = NSScreen.screens.map { "\($0.frame) 刘海右边 \($0.notchEdge.map { "\($0)" } ?? "无")" } // 日志
         r.handle = Shelf.anchor().map { "\($0)" } ?? "无"; r.trace = Trace.lines
         let apps = NSWorkspace.shared.runningApplications.compactMap { a in a.bundleIdentifier.map { (id: $0, pid: a.processIdentifier) } }, home = engine.home, draft = r
         DispatchQueue.global().async {

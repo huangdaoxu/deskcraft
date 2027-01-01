@@ -10,10 +10,17 @@ final class Flag: Sendable {
     func set() { flag.store(true, ordering: .relaxed) }
 }
 
+/// 问别的 App 的事都放到后台线程，它弹着菜单时不回话。
+func inBackground<T: Sendable>(_ job: @escaping @Sendable () -> T) async -> T { await Task.detached(priority: .userInitiated) { job() }.value }
+
 extension NSScreen {
     /// 鼠标所在的那块屏幕。接了几块屏时，以点击的那块为准。
     static var underMouse: NSScreen? { screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? main }
-    var hasNotch: Bool { auxiliaryTopRightArea != nil }
+    /// 刘海右边离这块屏幕左边多远，没有刘海就是 nil
+    var notchEdge: Double? { Self.pretendedNotch ?? auxiliaryTopRightArea.map { $0.minX - frame.minX } }
+    /// 测试用：GitHub 的机器都没有刘海，启动时带上 --notch 就当有一个。这样测的正是要发布的那个包
+    private static let pretendedNotch: Double? = CommandLine.arguments.contains("--notch") ? 560 : nil
+    var hasNotch: Bool { notchEdge != nil }
     var displayID: CGDirectDisplayID { deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? CGMainDisplayID() }
     /// 菜单栏多高。设了自动隐藏时，系统说它不占地方，就去问它那个窗口有多高，刘海高度兜底，下边那条线再加一点
     var menuBarHeight: CGFloat {
@@ -43,7 +50,7 @@ extension FoldEngine {
         if !canToggle(all: all) { return Windows.showSettings(self) }
         if !opensBelow { return toggle(all: all) }
         // 点图标时，那一条会先因为「点了别处」而关掉，不能紧接着又打开
-        if Shelf.isOpen || Shelf.justClosed { return Shelf.close() }
+        if Shelf.isOpen || Shelf.justClosed { return Shelf.close(force: byKey) } // 按快捷键不算点了别处，面板不会自己关
         if mode != .folded { fold() }
         Shelf.open(self, all: all, byKey: byKey)
     }
@@ -102,19 +109,22 @@ struct AXItem: @unchecked Sendable, Equatable {
 /// 找到菜单栏上真的图标，替用户点它。要「系统与App保护覆盖」权限（macOS 27.3 以前叫「辅助功能」）。
 /// App 弹着菜单时不回话，所以都要在后台线程调用。
 enum IconPresser {
-    struct Icon: Sendable, Equatable { let item: AXItem, frame: CGRect }
+    /// isResting：它还收着，报的是上次露面的地方，那里现在站着别人。只能按，绝不能真的去点那个位置
+    struct Icon: Sendable, Equatable { let item: AXItem, frame: CGRect; var isResting = false }
     /// 它们报在菜单栏上的图标，从左到右。藏着的也会报一个旧位置，所以不能证明真的露着。
     static func icons(_ pids: [pid_t]) -> [Icon] {
         pids.flatMap(BarReader.elements).compactMap { e in BarReader.frame(e).flatMap { $0.width > 0 && onSomeMenuBar($0) ? Icon(item: AXItem(element: e), frame: $0) : nil } }.sorted { $0.frame.minX < $1.frame.minX }
     }
     /// 等它真的露出来、不动了，最多等 seconds 秒，返回从左到右的图标。菜单栏上不能盖着东西。
     /// unseen：菜单栏自己收着（全屏），看不出露没露，等一小会儿、它报的位置不变就算
-    static func find(_ pids: [pid_t], within seconds: Double, unseen: Bool = false) -> [Icon]? {
+    /// unless：等了 0.35 秒还没露出来时问一声，true 就是不用等了
+    static func find(_ pids: [pid_t], within seconds: Double, unseen: Bool = false, unless isHopeless: () -> Bool = { false }) -> [Icon]? {
         let start = awakeTime()
         var last: [Icon] = []
         repeat {
             let now = icons(pids)
             if !now.isEmpty, now == last, unseen ? awakeTime() - start > 0.1 : now.allSatisfy({ isShowing($0, pids) }) { return now }
+            if awakeTime() - start > 0.35, isHopeless() { return nil }
             last = now; usleep(40_000)
         } while awakeTime() - start < seconds
         return nil
@@ -158,12 +168,16 @@ enum IconPresser {
             // 弹着菜单的 App 顾不上回话，等到超时也算点到了
             if result == .success || result == .cannotComplete { return result == .success }
         }
+        if icon.isResting { return true }
         // 右键没有对应的动作，自己画的图标也可能不认上面那个，就真的点一下那个位置，再把鼠标放回去。
         // 菜单栏自己收着时不能这样：那里现在是全屏的那个 App，会点到它身上
         let point = CGPoint(x: icon.frame.midX, y: icon.frame.midY)
         guard !SystemBar.isAway(at: point) else { return true }
         through(true)
         usleep(60_000) // 刚说好让鼠标穿过，要一小会儿才生效
+        // 它报的可能是老地方，那里现在站着别人：宁可没反应，也不能点开别人的
+        var mine: pid_t = 0
+        if let who = owner(of: point), who != getpid(), AXUIElementGetPid(icon.item.element, &mine) == .success, who != mine { through(false); return true }
         click(at: point, right: right)
         through(false)
         return true

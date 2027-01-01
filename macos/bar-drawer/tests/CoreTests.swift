@@ -1,6 +1,7 @@
 // 地基测试：开关名单、账本、看门狗。只用临时的假名单，不碰真的系统开关。
 // 运行：tests/run.sh
 import Foundation
+@testable import BarDrawer
 
 private func argument(_ name: String) -> String? { CommandLine.arguments.firstIndex(of: name).flatMap { CommandLine.arguments.dropFirst($0 + 1).first } }
 private func id(_ s: String) -> [String: Any] { ["bundle": ["_0": s]] }

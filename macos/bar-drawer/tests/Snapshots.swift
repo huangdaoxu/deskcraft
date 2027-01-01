@@ -5,6 +5,7 @@
 // 看英文版的排版：把它和 lang/en.lproj 放到同一个目录，加上 --shots <存到哪> 运行，只截图、不检查。tests/ui.sh 两样都会做。
 import AppKit
 import SwiftUI
+@testable import BarDrawer
 
 /// 没显示的窗口永远不是「当前窗口」，开关和按钮会画成灰的。截图时装作是。
 final class ActiveLook: FoldWindow {
@@ -33,10 +34,7 @@ private final class RefuseQuit: NSObject, NSApplicationDelegate {
         for (suffix, look) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             window.appearance = NSAppearance(named: look)
             NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: window)
-            for _ in 0..<3 { window.layoutIfNeeded(); window.displayIfNeeded(); pump() }
-            let view = contentOnly ? window.contentView! : window.contentView!.superview! // sheet 没有标题栏
-            let drawn = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
-            view.cacheDisplay(in: view.bounds, to: drawn)
+            let drawn = settled(window, contentOnly ? window.contentView! : window.contentView!.superview!) // sheet 没有标题栏
             // 毛玻璃底离屏画不出来，垫上系统的窗口底色
             let flat = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: drawn.pixelsWide, pixelsHigh: drawn.pixelsHigh, bitsPerSample: 8, samplesPerPixel: 4,
                                         hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
@@ -50,6 +48,18 @@ private final class RefuseQuit: NSObject, NSApplicationDelegate {
             count += 1
         }
         if window.isVisible { check("\(name)：窗口没有显示到屏幕上", false) }
+    }
+    /// 画到不再变为止：连着四次画出来一模一样，才算画好了。一直在转的，最多等一秒
+    static func settled(_ window: NSWindow, _ view: NSView) -> NSBitmapImageRep {
+        var last: NSBitmapImageRep?, same = 0
+        for _ in 0..<30 where same < 3 {
+            window.layoutIfNeeded(); window.displayIfNeeded(); pump(0.02)
+            let next = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+            view.cacheDisplay(in: view.bounds, to: next)
+            let isSame = last.map { $0.pixelsWide == next.pixelsWide && $0.pixelsHigh == next.pixelsHigh && memcmp($0.bitmapData!, next.bitmapData!, next.bytesPerRow * next.pixelsHigh) == 0 } ?? false
+            same = isSame ? same + 1 : 0; last = next
+        }
+        return last!
     }
     static func all<T: NSView>(_ type: T.Type, in view: NSView) -> [T] {
         ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { all(type, in: $0) }

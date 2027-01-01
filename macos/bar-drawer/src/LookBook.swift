@@ -94,7 +94,8 @@ import UniformTypeIdentifiers
             return (file.deletingPathExtension().lastPathComponent, image, picture)
         }
     }
-    /// 黑白的笔画黑变白、白变黑，彩色的不动。菜单栏从浅变深时，系统对图标做的就是这个，所以和真拍的几乎一样
+    /// 黑白的笔画黑变白、白变黑，彩色的不动。菜单栏从浅变深时，系统对图标做的就是这个，所以和真拍的几乎一样。
+    /// 自带底板的彩色图标系统是不碰的（白底上一只黑猫、黑框里几根彩色的柱子），照着反就成了底片，所以整块不动
     nonisolated static func flipped(_ image: CGImage) -> CGImage? {
         let w = image.width, h = image.height
         guard w > 0, h > 0,
@@ -102,12 +103,35 @@ import UniformTypeIdentifiers
               let data = ctx.data else { return nil }
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
         let p = data.bindMemory(to: UInt8.self, capacity: w * h * 4)
-        for i in stride(from: 0, to: w * h * 4, by: 4) {
-            let a = p[i + 3], high = max(p[i], p[i + 1], p[i + 2]), low = min(p[i], p[i + 1], p[i + 2])
-            guard a > 0, high <= a, Int(high - low) * 10 <= Int(a) else { continue }
-            for k in 0..<3 { p[i + k] = a - p[i + k] }
+        /// 一列里有没有东西
+        func isInked(_ x: Int) -> Bool { (0..<h).contains { p[($0 * w + x) * 4 + 3] > 40 } }
+        var x = 0
+        while x < w {
+            guard isInked(x) else { x += 1; continue }
+            let from = x
+            while x < w, isInked(x) { x += 1 } // 一块一块地看，空一列就是另一块
+            if isPlate(p, w, h, from..<x) { continue }
+            for y in 0..<h { for i in stride(from: (y * w + from) * 4, to: (y * w + x) * 4, by: 4) {
+                let a = p[i + 3], high = max(p[i], p[i + 1], p[i + 2]), low = min(p[i], p[i + 1], p[i + 2])
+                guard a > 0, high <= a, Int(high - low) * 10 <= Int(a) else { continue }
+                for k in 0..<3 { p[i + k] = a - p[i + k] }
+            } }
         }
         return ctx.makeImage()
+    }
+
+    /// 是不是自带底板的一整块：占满自己外框的四分之三以上，里面又有彩色，或者有和底板相反的颜色
+    nonisolated private static func isPlate(_ p: UnsafePointer<UInt8>, _ w: Int, _ h: Int, _ xs: Range<Int>) -> Bool {
+        var top = h, bottom = -1, solid = 0, colour = 0, light = 0, dark = 0
+        for y in 0..<h { for x in xs {
+            let i = (y * w + x) * 4, a = Int(p[i + 3])
+            guard a > 128 else { continue }
+            (top, bottom, solid) = (min(top, y), max(bottom, y), solid + 1)
+            let high = Int(max(p[i], p[i + 1], p[i + 2])), low = Int(min(p[i], p[i + 1], p[i + 2]))
+            if (high - low) * 4 > a { colour += 1 } else if low * 4 > a * 3 { light += 1 } else if high * 4 < a { dark += 1 }
+        } }
+        guard bottom - top >= 8, xs.count >= 8, solid * 4 > (bottom - top + 1) * xs.count * 3 else { return false }
+        return colour * 33 > solid || min(light, dark) * 10 > solid
     }
 
     /// 那一条打开了，开始记这次每个图标见过的最大宽度

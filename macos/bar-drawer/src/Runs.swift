@@ -8,6 +8,11 @@ struct Runs: Sendable {
         let start: Double, end: Double
         /// 缩小后的模样，用来认是不是同一个图标
         let print: [UInt8]
+        /// 按透明度加权的水平重心（点），用来识别整像素边界没变、但亚像素还在回弹的微动
+        let center: Double
+        init(start: Double, end: Double, print: [UInt8], center: Double? = nil) {
+            self.start = start; self.end = end; self.print = print; self.center = center ?? (start + end) / 2
+        }
         var width: Double { end - start }
         /// 差多少：0 是一模一样，1 是毫无重合。只跟笔画的多少比，空白的地方再多也不会显得像。
         func difference(_ other: Run) -> Double {
@@ -33,7 +38,21 @@ struct Runs: Sendable {
             if let last = spans.last, Double(x - last.1) <= gap * scale { spans[spans.count - 1].1 = x + 1 } else { spans.append((x, x + 1)) }
         }
         self.scale = scale; self.pixels = pixels; wide = w; high = h
-        list = spans.map { Run(start: Double($0) / scale, end: Double($1) / scale, print: Self.thumb(pixels, w, h, $0, $1)) }
+        list = spans.map { Run(start: Double($0) / scale, end: Double($1) / scale, print: Self.thumb(pixels, w, h, $0, $1), center: Self.centroid(pixels, w, h, $0, $1, scale: Double(scale))) }
+    }
+    /// 这一段有墨像素的水平重心（点）
+    private static func centroid(_ pixels: [UInt8], _ w: Int, _ h: Int, _ a: Int, _ b: Int, scale: Double) -> Double {
+        var wx = 0.0, sum = 0.0
+        pixels.withUnsafeBufferPointer { pixels in
+            for y in 0..<h {
+                let row = y * w * 4
+                for x in a..<b {
+                    let alpha = Double(pixels[row + x * 4 + 3])
+                    wx += alpha * (Double(x) + 0.5); sum += alpha
+                }
+            }
+        }
+        return sum > 0 ? (wx / sum) / scale : Double(a + b) / (2 * scale)
     }
     /// 16×16 的缩略图，每格取平均的透明度和亮度
     static let side = 16
@@ -51,7 +70,8 @@ struct Runs: Sendable {
     }
     /// 从第 i 段到第 j 段当成一个图标
     func joined(_ i: Int, _ j: Int) -> Run {
-        Run(start: list[i].start, end: list[j].end, print: Self.thumb(pixels, wide, high, Int((list[i].start * scale).rounded()), Int((list[j].end * scale).rounded())))
+        let a = Int((list[i].start * scale).rounded()), b = Int((list[j].end * scale).rounded())
+        return Run(start: list[i].start, end: list[j].end, print: Self.thumb(pixels, wide, high, a, b), center: Self.centroid(pixels, wide, high, a, b, scale: scale))
     }
     /// 这一段里的笔画当成一个图标
     func run(in range: ClosedRange<Double>) -> Run? {
@@ -63,6 +83,22 @@ struct Runs: Sendable {
         let mine = list.indices.filter { i in frames.contains { $0.contains((list[i].start + list[i].end) / 2) } }
         guard let a = mine.first, let b = mine.last else { return nil }
         return max(list[a].start - 4, a > 0 ? list[a - 1].end + 1 : 0)...min(list[b].end + 4, b + 1 < list.count ? list[b + 1].start - 1 : width)
+    }
+    /// 翻开后，最大的空隙不再能分出 App 菜单和状态图标。按 AX 框找新笔画，左右都有时
+    /// 保留上次的图，不把两份和中间的刘海剪进一格，也不靠左右猜哪一份在更新。
+    func spillPlace(_ frames: [ClosedRange<Double>], before: Runs, edge: Double) -> ClosedRange<Double>? {
+        guard let place = span(of: frames), let run = run(in: place),
+              run.end <= edge || run.start >= edge else { return nil }
+        for ink in list where place.contains((ink.start + ink.end) / 2) {
+            guard !ink.isChevron, frames.contains(where: { $0.contains((ink.start + ink.end) / 2) }),
+                  !before.list.contains(where: { abs($0.start - ink.start) < 2 && ink.looksLike($0) }) else { return nil }
+        }
+        return place
+    }
+    /// 翻开前后，刘海左边的菜单是否已经回到原位。不能只比 icons，它不一定包含左边。
+    func leftRestored(before: Runs, edge: Double) -> Bool {
+        let old = before.list.prefix { $0.end <= edge }, now = list.prefix { $0.end <= edge }
+        return old.count == now.count && zip(old, now).allSatisfy { $0.start == $1.start && $0.end == $1.end }
     }
     /// 整张图当成一个图标，空的就是 nil
     var whole: Run? { list.isEmpty ? nil : joined(0, list.count - 1) }
@@ -131,11 +167,25 @@ struct Runs: Sendable {
         let new = Array(after.icons.dropLast(after.clockCount)), kept = Set(pairs(Array(before.icons.dropLast(before.clockCount)), new).map(\.1))
         return Set(new.indices.filter { !kept.contains($0) && !new[$0].isChevron }.map { $0 + after.iconsStart })
     }
+    /// 它说的那几段里，站着原来就在的图标（或者「«」、左边的菜单）：它说的是老地方，它自己并没露出来
+    static func isTaken(_ frames: [ClosedRange<Double>], before: Runs, after: Runs) -> Bool {
+        let fresh = fresh(before: before, after: after), start = after.iconsStart
+        return after.list.indices.contains { i in
+            let run = after.list[i]
+            guard !fresh.contains(i), frames.contains(where: { $0.contains((run.start + run.end) / 2) }) else { return false }
+            // 左边是菜单。菜单离得近时会分错，把新来的图标切走一截，所以要真的原来就在那儿
+            return i >= start || before.list.contains { abs($0.start - run.start) < 2.5 && run.looksLike($0) }
+        }
+    }
     /// 按先后给两张图里的图标配对，返回（旧的第几个，新的第几个）
     private static func pairs(_ old: [Run], _ new: [Run]) -> [(Int, Int)] {
         let n = old.count, m = new.count
-        // 配得上的记 2 分，位置也没动的记 3 分：好几个长得像时，不会错开一格去配
-        let like = old.map { a in new.map { b in a.looksLike(b) ? abs(a.start - b.start) < 2.5 ? 3 : 2 : 0 } }
+        // 配得上的记 2 分，位置也没动的记 3 分：好几个长得像时，不会错开一格去配。
+        // 位置没动、样子略有出入的记 1 分，没有更像的才用它：1 倍屏上停在半个像素上，细字就糊了，和自己能差到 0.3
+        let like = old.map { a in new.map { b in
+            let isHere = abs(a.start - b.start) < 2.5
+            return a.looksLike(b) ? isHere ? 3 : 2 : isHere && abs(a.width - b.width) <= 1.5 && a.difference(b) < 0.3 ? 1 : 0
+        } }
         var most = [[Int]](repeating: [Int](repeating: 0, count: m + 1), count: n + 1) // 从这里往后最多能得几分
         for i in stride(from: n - 1, through: 0, by: -1) { for j in stride(from: m - 1, through: 0, by: -1) {
             most[i][j] = max(most[i + 1][j], most[i][j + 1], like[i][j] > 0 ? most[i + 1][j + 1] + like[i][j] : 0)
@@ -146,26 +196,36 @@ struct Runs: Sendable {
         }
         return found
     }
-    /// 两次拍下来位置一样，就是不动了。时钟不算，它自己会跳。
-    func isStill(since last: Runs) -> Bool {
+    /// 两次拍下来位置一样，就是不动了。时钟不算，它自己会跳。within：差多少点以内算一样
+    func isStill(since last: Runs, within slack: Double = 1) -> Bool {
         let a = icons.dropLast(clockCount), b = last.icons.dropLast(last.clockCount)
-        return a.count == b.count && zip(a, b).allSatisfy { abs($0.start - $1.start) < 1 && abs($0.end - $1.end) < 1 }
+        return a.count == b.count && zip(a, b).allSatisfy {
+            abs($0.start - $1.start) < slack && abs($0.end - $1.end) < slack && (slack >= 1 || abs($0.center - $1.center) < slack * 0.2)
+        }
     }
 }
 
 extension Runs.Run {
-    /// 系统放不下时显示的「«」：十二三点宽，左右各有一个尖角，中间一行最靠左，上下两行靠右
+    /// 系统放不下时显示的「«」。按一下，藏着的露出来，它就掉个头变成「»」，也算。
+    /// 每一行都是隔开的两笔，左右两条边一起先往一边走、再一起回来，间距不变。普通图标是一边鼓出去，另一边往回收。
+    /// 只看重心往哪边偏不行：月亮、云朵、日历都会被认错，折栏就一直以为它们没露出来
     var isChevron: Bool {
         guard (10...16).contains(width) else { return false }
         let side = Runs.side
-        func center(_ row: Int) -> Double? {
-            let cells = (0..<side).map { Double(print[(row * side + $0) * 2]) }, sum = cells.reduce(0, +)
-            return sum > 100 ? zip(cells, 0...).reduce(0) { $0 + $1.0 * Double($1.1) } / sum : nil
+        var rows: [(left: Double, right: Double, isSplit: Bool)] = []
+        for row in 0..<side {
+            let cells = (0..<side).map { Double(print[(row * side + $0) * 2]) }, half = cells.max()! / 2
+            guard cells.reduce(0, +) > 100, let first = cells.firstIndex(where: { $0 >= half }), let last = cells.lastIndex(where: { $0 >= half }) else { continue }
+            // 边缘的深浅说明它盖住了那一格的多少，算到格子里面去
+            let left = first > 0 ? Double(first) - (cells[first] - half) / max(cells[first] - cells[first - 1], 1) : 0
+            let right = last < side - 1 ? Double(last) + (cells[last] - half) / max(cells[last] - cells[last + 1], 1) : Double(side - 1)
+            rows.append((left, right, last - first > 3 && cells[first...last].min()! < half * 1.5))
         }
-        let rows = (0..<side).compactMap(center)
-        guard (3...8).contains(rows.count), let least = rows.min(), let middle = rows.firstIndex(of: least) else { return false }
-        // 从上到下先一直往左，再一直往右
-        let up = rows[...middle], down = rows[middle...]
-        return rows.first! - least > 0.8 && rows.last! - least > 0.8 && zip(up, up.dropFirst()).allSatisfy { $0 > $1 - 0.3 } && zip(down, down.dropFirst()).allSatisfy { $0 < $1 + 0.3 }
+        let apart = rows.map { $0.right - $0.left }
+        guard (3...12).contains(rows.count), rows.filter(\.isSplit).count * 3 >= rows.count * 2, apart.max()! - apart.min()! < 3.5 else { return false }
+        return [1.0, -1].contains { way in
+            let tip = rows.indices.min { way * (rows[$0].left + rows[$0].right) < way * (rows[$1].left + rows[$1].right) }!
+            return [rows[0], rows[rows.count - 1]].allSatisfy { way * ($0.left - rows[tip].left) > 2 && way * ($0.right - rows[tip].right) > 2 }
+        }
     }
 }

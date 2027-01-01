@@ -1,5 +1,6 @@
 // 下方那一条的截图和检查。和 Snapshots.swift 一起编译。
 import SwiftUI
+@testable import BarDrawer
 
 extension Snapshots {
     private static func shelf(_ fold: Int, never: Int = 0, all: Bool = false, numbers: Bool = false, selected: Int? = nil) -> ShelfPanel {
@@ -70,16 +71,33 @@ extension Snapshots {
         check("非变宽不可时，鼠标底下的那一格原地不动", abs((pinOrigin.x + 160) - 980) < 0.5)
         let barCtx = CGContext(data: nil, width: 96, height: 66, bitsPerComponent: 8, bytesPerRow: 96 * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         barCtx.setFillColor(red: 0.5, green: 0.5, blue: 0.5, alpha: 0.18); barCtx.fill(CGRect(x: 4, y: 8, width: 68, height: 50))
-        barCtx.setFillColor(red: 0.0, green: 0.0, blue: 0.0, alpha: 0.85); barCtx.fill(CGRect(x: 24, y: 20, width: 28, height: 22))
+        barCtx.saveGState(); barCtx.translateBy(x: 20, y: 66 - 17); barCtx.scaleBy(x: 2, y: -2)
+        NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(cgContext: barCtx, flipped: true)
+        Handle.drawGlyph(folded: false, problem: false, color: NSColor(white: 0, alpha: 0.85)); NSGraphicsContext.restoreGraphicsState(); barCtx.restoreGState()
         barCtx.setFillColor(red: 0.0, green: 0.0, blue: 0.0, alpha: 0.90); barCtx.fill(CGRect(x: 80, y: 20, width: 10, height: 22)) // 旁边的其他图标不应被擦掉
         let sampleBar = barCtx.makeImage()!
-        let cal = Curtain.calibrateHandle(icons: sampleBar, cropPx: CGRect(x: 0, y: 0, width: 76, height: 66), scale: 2, widthPt: 38, heightPt: 33, folded: false)
+        let cal = Curtain.calibrateHandle(icons: sampleBar, cropPx: CGRect(x: 0, y: 0, width: 76, height: 66), scale: 2, widthPt: 38, heightPt: 33)
         let erased = Curtain.erase(sampleBar, rect: CGRect(x: 0, y: 0, width: 76, height: 66))!
         var ePx = [UInt8](repeating: 0, count: 96 * 66 * 4)
         CGContext(data: &ePx, width: 96, height: 66, bitsPerComponent: 8, bytesPerRow: 96 * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.draw(erased, in: CGRect(x: 0, y: 0, width: 96, height: 66))
         var maxIn = 0, maxOut = 0
         for y in 0..<66 { for x in 0..<96 { let a = Int(ePx[(y * 96 + x) * 4 + 3]); if x < 76 { maxIn = max(maxIn, a) } else { maxOut = max(maxOut, a) } } }
         check("幕布擦除折栏高亮胶囊、保留旁边图标并还原真实墨色", maxIn == 0 && maxOut > 200 && cal.ink.alphaComponent > 0.75 && cal.ink.redComponent < 0.1)
+
+        // 换成真的图案：收起、展开，深色、浅色，按着时后面垫着高亮，1 倍和 2 倍屏，都得一点不差：差半个点，幕布盖上时图标就跳一下
+        var off: [String] = []
+        for folded in [true, false] { for white in [false, true] { for isPressed in [false, true] { for scale in [1.0, 2] { for (dx, top) in [(10.0, 8.0), (10.5, 8.5), (9.5, 9)] {
+            let c = CGContext(data: nil, width: Int(38 * scale), height: Int(33 * scale), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            c.translateBy(x: 0, y: 33 * scale); c.scaleBy(x: scale, y: -scale)
+            NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: true)
+            if isPressed { NSColor(white: white ? 1 : 0, alpha: 0.2).setFill(); NSBezierPath(roundedRect: NSRect(x: 2, y: 4, width: 34, height: 25), xRadius: 12, yRadius: 12).fill() }
+            c.translateBy(x: dx, y: top); Handle.drawGlyph(folded: folded, problem: false, color: NSColor(white: white ? 1 : 0, alpha: 0.85))
+            NSGraphicsContext.restoreGraphicsState()
+            let found = Curtain.calibrateHandle(icons: c.makeImage()!, cropPx: CGRect(x: 0, y: 0, width: 38 * scale, height: 33 * scale), scale: scale, widthPt: 38, heightPt: 33)
+            let isInk = abs(found.ink.redComponent - (white ? 1 : 0)) < 0.05 && found.ink.alphaComponent > 0.8
+            if abs(found.dx - dx) > 0.01 || abs(found.topY - top) > 0.01 || !isInk { off.append("\(folded ? "收起" : "展开")\(white ? "白" : "黑")\(isPressed ? "按着" : "") \(Int(scale))x 该在 \(dx),\(top) 量成 \(found.dx),\(found.topY)") }
+        } } } } }
+        check("幕布量得准折栏图标画在哪、什么颜色 \(off.prefix(3))", off.isEmpty)
 
         reuseChecks()
 

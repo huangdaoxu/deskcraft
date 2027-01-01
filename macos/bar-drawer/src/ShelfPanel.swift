@@ -83,7 +83,8 @@ final class ShelfPanel: NSPanel {
         level = NSWindow.Level(rawValue: Cover.level.rawValue + 1)
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
-        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
+        // 少了 .stationary，用户点过墙纸、窗口都被系统推开以后，这一条也会被推到屏幕外面，看着就是点了折栏没反应
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
         glass.frame = NSRect(origin: .zero, size: frame.size)
         host.frame = glass.bounds
         contentView = glass
@@ -140,7 +141,7 @@ final class ShelfPanel: NSPanel {
             guard let self, self.generation == gen, !self.dismissed else { return }
             self.fit()
         }.store(in: &watches)
-        LookBook.shared.$blank.dropFirst().receive(on: DispatchQueue.main).sink { [weak self] _ in
+        LookBook.shared.$blank.map { _ in }.merge(with: model.$outside.map { _ in }).dropFirst(2).receive(on: DispatchQueue.main).sink { [weak self] _ in
             guard let self, self.generation == gen, !self.dismissed else { return }
             self.fit()
         }.store(in: &watches)
@@ -169,6 +170,7 @@ final class ShelfPanel: NSPanel {
         monitors = []
         observers.forEach { $0.removeObserver($1) }
         observers = []
+        WallpaperPad.lift()
     }
 
     /// 首次见到某个宽图标、非变宽不可时调大小；鼠标正停在某格上时稳住那一格不动。
@@ -303,6 +305,7 @@ final class ShelfPanel: NSPanel {
         }) {
             monitors.append(monitor)
         }
+        if model != nil { WallpaperPad.lay { [weak self] in self?.onClick() } }
         // 换了桌面、插拔了显示器，位置都不对了；屏幕要睡了，也别留着
         let system = NSWorkspace.shared.notificationCenter
         let events: [(NotificationCenter, Notification.Name)] = [

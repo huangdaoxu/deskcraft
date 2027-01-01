@@ -65,13 +65,14 @@ struct RunningApp: Equatable {
 }
 
 extension SwitchList.Entry {
-    /// 是不是这个 App 更新或搬家后留下的旧记录：只按文件路径登记，那些路径上现在没有 App 在跑。
+    /// 是不是这个 App 更新或搬家后留下的旧记录：只按文件路径登记，那些路径上现在没有 App 在跑，文件也没了。
+    /// 文件还在的，只是画图标的那个程序这会儿没开，开关好好的。
     /// 登记在别的标识名下时，程序名还要和它或它外层的 App 对得上，免得把没在运行的另一个 App 当成旧记录。
     func isLeftover(of app: RunningApp, among running: [RunningApp]) -> Bool {
         func apps(_ path: String) -> [Substring] { path.split(separator: "/").filter { $0.hasSuffix(".app") } }
         let names = apps(app.path)
         return !places.isEmpty && places.allSatisfy { place in
-            place.hasPrefix("/") && !running.contains { place.hasPrefix($0.path + "/") } && (id == app.id || apps(place).last.map(names.contains) == true)
+            place.hasPrefix("/") && !running.contains { place.hasPrefix($0.path + "/") } && !FileManager.default.fileExists(atPath: place) && (id == app.id || apps(place).last.map(names.contains) == true)
         }
     }
 }
@@ -91,8 +92,10 @@ extension Arrangement {
     /// 每个键是哪些进程在画图标
     private(set) var processes: [String: [RunningApp]] = [:]
     private(set) var stale: Set<String> = []
+    /// 记录在它自己名下，里面登记的却全是别的程序，拨了没用
+    private(set) var misfiled: Set<String> = []
 
-    init(_ list: [SwitchList.Entry], _ running: [RunningApp], arranged: [String], noEffect: Set<String>, remembered: [String: [RunningApp]],
+    init(_ list: [SwitchList.Entry], _ running: [RunningApp], arranged: [String], noEffect: Set<String>, broken: [String: [String]] = [:], remembered: [String: [RunningApp]],
          own: String, lookup: (String) -> (name: String, icon: NSImage)?) {
         func ordinary(_ id: String) -> Bool { id != own && !id.hasPrefix("com.apple.") }
         var claimed: Set<pid_t> = []
@@ -104,6 +107,14 @@ extension Arrangement {
             guard let key, ordinary(key) else { continue }
             processes[key, default: []].append(app); claimed.insert(app.pid)
         }
+        // 记录就在它自己名下，里面登记的却是另一个没在运行的程序：App 换了画图标的程序，系统没跟着改（ChatGPT 就是）
+        let taken = Set(processes.keys)
+        for app in running where ordinary(app.id) && !claimed.contains(app.pid) && !taken.contains(app.id) {
+            guard let mine = list.entry(app.id), !mine.places.isEmpty, mine.places.allSatisfy({ !$0.hasPrefix("/") }) else { continue }
+            processes[app.id, default: []].append(app); claimed.insert(app.pid); misfiled.insert(app.id)
+        }
+        // 拨了开关还看得见的。记录一变就重新算
+        for (id, places) in broken where list.entry(id)?.places == places { stale.insert(id) }
         // 修复到一半记录删掉了，还要接着列出来
         for (key, before) in remembered where processes[key] == nil {
             let ids = Set(before.map(\.id)), now = running.filter { ids.contains($0.id) }

@@ -169,7 +169,7 @@
 "点开以后和平时一样用，面板开着不会收起" = "Use everything as usual. Nothing folds while a panel is open";
 "现在做一步：按住 ⌘，把折栏图标拖到最右边" = "Now hold ⌘ and drag the BarDrawer icon to the right";
 "拖到挨着控制中心的位置，只需要拖这一次。\n以后展开和收起时，它都不会动。" = "Drop it next to Control Center. You only do this once.\nAfter that, it stays put when icons show or fold.";
-"示意图：把菜单栏上的折栏图标拖到控制中心旁边。折栏图标是一条横栏加一个小三角。" = "Illustration: drag the BarDrawer icon in the menu bar next to Control Center. The icon is a bar with a small triangle.";
+"示意图：把菜单栏上的折栏图标拖到控制中心旁边。折栏图标是上下叠着的两条横栏。" = "Illustration: drag the BarDrawer icon in the menu bar next to Control Center. The icon is two stacked bars.";
 "开始排列" = "Arrange Icons";
 
 /* 「点一下就打开」的权限说明 */

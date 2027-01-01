@@ -1,5 +1,6 @@
 // 一批图标一起拍的测试，专测「认错人」和「中途变卦」。每一条都是审查时真的复现过的毛病。
 import AppKit
+@testable import BarDrawer
 
 @MainActor enum CrowdTests {
     /// 假图标：多宽、什么图案、什么颜色。颜色用来认出格子里剪进了谁
@@ -12,12 +13,12 @@ import AppKit
     static let space = CGColorSpace(name: CGColorSpace.sRGB)!, info = CGImageAlphaInfo.premultipliedLast.rawValue
 
     /// 从右往左画：时钟、一个系统图标、折栏自己、再是 shown（按从左到右给）。返回画面和每个图标报的位置
-    /// menus：左边 App 菜单画到哪，画宽了空地就窄
-    static func bar(_ shown: [String], handle: Bool = true, looks: [String: Look] = looks, menus: Double = 194) -> (image: CGImage, frames: [String: CGRect]) {
+    /// menus：左边 App 菜单画到哪，画宽了空地就窄。shift：紫点亮了，时钟和它左边的全往左挪这么多
+    static func bar(_ shown: [String], handle: Bool = true, looks: [String: Look] = looks, menus: Double = 194, shift: Double = 0) -> (image: CGImage, frames: [String: CGRect]) {
         let ctx = CGContext(data: nil, width: 1024, height: 33, bitsPerComponent: 8, bytesPerRow: 4096, space: space, bitmapInfo: info)!
         func fill(_ r: CGRect, _ c: (CGFloat, CGFloat, CGFloat)) { ctx.setFillColor(CGColor(colorSpace: space, components: [c.0, c.1, c.2, 1])!); ctx.fill(r) }
         for x in stride(from: 20.0, to: menus, by: 34) { fill(CGRect(x: x, y: 10, width: 24, height: 13), (0, 0, 0)) }
-        var x = 1002.0
+        var x = 1002.0 - shift
         func paint(_ l: Look) -> CGRect {
             x -= l.width
             for k in 0..<9 where (l.seed >> k) & 1 == 1 { fill(CGRect(x: x + l.width * Double(k % 3) / 3, y: 8 + Double(k / 3) * 6, width: l.width / 3, height: 6), l.rgb) }
@@ -54,8 +55,12 @@ import AppKit
         /// 这几个进程一直不答话
         var slow: Set<pid_t> = [], raised = 0
         /// 眼前的样子、幕布上画的、菜单栏在不在原位。只有查「盖没盖住」的测试要填
-        var view: @MainActor () -> CGImage? = { nil }, cover: CGImage?, ownCell: ClosedRange<Double>?, isResting: @MainActor () -> Bool = { true }
+        var view: @MainActor () -> CGImage? = { nil }, cover: CGImage?, ownCell: ClosedRange<Double>?, isOnTop = false, isResting: @MainActor () -> Bool = { true }
         var draw: @MainActor (Scene) -> (image: CGImage?, frames: [String: CGRect]) = { s in let b = bar(s.out, handle: !s.stepped); return (b.image, b.frames) }
+        /// 幕布盖着哪一截（点）。不填就是整条
+        var coverSpan: ClosedRange<Double>?
+        /// 系统的「«」：有没有，按一下会怎样
+        var spill: @MainActor (Flag?) -> Bool = { _ in false }, unspilled = 0
         /// 现在放出来的，从左到右
         var out: [String] { [mail, vpn, chat, stats].filter { !world.hidden.contains($0) } }
         var isCrowd: Bool { if case .some = engine.mode { true } else { false } }
@@ -69,9 +74,12 @@ import AppKit
             let rig = StageRig(
                 scale: 1, displayID: display, notch: notch, corner: .zero, barHeight: 33,
                 bar: { [self] in draw(self).image },
-                view: { [self] in view() }, covering: { [self] in cover.map { ($0, CGRect(x: 0, y: 0, width: $0.width, height: $0.height)) } }, ownCell: ownCell,
+                view: { [self] in view() }, covering: { [self] in cover.map { image in
+                    let area = coverSpan.map { CGRect(x: $0.lowerBound, y: 0, width: $0.upperBound - $0.lowerBound, height: 33) } ?? CGRect(x: 0, y: 0, width: image.width, height: image.height)
+                    return (image.cropping(to: area)!, area)
+                } }, ownCell: ownCell,
                 icons: { [self] pids in if !slow.isDisjoint(with: pids) { try? await Task.sleep(for: .milliseconds(200)) }; let f = draw(self).frames; return pids.compactMap { ids[$0] }.compactMap { f[$0] }.map { IconPresser.Icon(item: AXItem(element: AXUIElementCreateSystemWide()), frame: $0) } },
-                systemIcons: { [] }, isAway: { [self] in await away() }, isResting: { [self] in isResting() }, raise: { [self] in raised += 1 }, dropCurtains: {}, stepAside: { [self] in stepped = $0 }, changed: {}, pace: pace
+                systemIcons: { [] }, spill: { [self] press in spill(press) }, unspill: { [self] in unspilled += 1 }, isAway: { [self] in await away() }, isResting: { [self] in isResting() }, isOnTop: { [self] in isOnTop }, raise: { [self] in raised += 1 }, dropCurtains: {}, stepAside: { [self] in stepped = $0 }, changed: {}, pace: pace
             )
             return Backstage.start(engine, rig: rig, book: book, front: Runs(draw(self).image!, scale: 1), old: .folded)
         }
@@ -257,6 +265,19 @@ import AppKit
             stage.close(immediately: true); s.engine.stop()
         }
 
+        // 图标收走时，旁边的会弹一下：往左挪开一点多，再回来。差不到一点也是在动，揭早了用户就看见菜单栏抖
+        do {
+            let one = bar([]).image, start = awakeTime()
+            func shifted(_ px: CGFloat) -> CGImage { // 放大成 2 倍屏，再挪几个像素
+                let c = CGContext(data: nil, width: one.width * 2, height: one.height * 2, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: info)!
+                c.interpolationQuality = .none; c.draw(one, in: CGRect(x: px, y: 0, width: CGFloat(c.width), height: CGFloat(c.height))); return c.makeImage()!
+            }
+            let rest = shifted(0), way = [-1, -2, -3, -2, -1].map { shifted($0) }
+            await Backstage.restored({ let t = awakeTime() - start; return (0.1..<0.5).contains(t) ? way[min(4, Int((t - 0.1) / 0.08))] : rest }, scale: 2, Runs(rest, scale: 2))
+            let at = awakeTime() - start
+            check("揭幕布：旁边的图标还在弹，差半个点也不揭，等它停稳（\(Int(at * 1000)) 毫秒，停在 500）", (0.62..<0.95).contains(at))
+        }
+
         // 11. 刚放出来就半路清空，再马上关掉：它还得待满时间，幕布不能先揭
         do {
             let s = Scene("cleared", fold: [chat]), stage = s.stage(88, pace: 0.5)
@@ -323,6 +344,47 @@ import AppKit
             isGone = false; stage.play([chat, mail, vpn])
             let isShot = await soon(400) { s.book.looks[mail] != nil && s.isCrowd }
             check("菜单栏回来、又正常拍过一批：不再当它收着", first?.isEmpty == false && unseen && isShot && !stage.wentUnseen)
+            stage.close(immediately: true); s.engine.stop()
+        }
+
+        // 回弹的尾巴很慢：笔画的边界一个像素都没动，只有边上半透明的在归位。也不能提前揭
+        do {
+            func tail(_ shift: CGFloat) -> CGImage { // 0 到 0.45，边界不变，只有左右两边的深浅在变
+                let c = CGContext(data: nil, width: 2048, height: 66, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                func fill(_ x: CGFloat, _ width: CGFloat, _ alpha: CGFloat) { c.setFillColor(CGColor(gray: 0, alpha: alpha)); c.fill(CGRect(x: x, y: 16, width: width, height: 32)) }
+                fill(1876, 128, 1); fill(1600, 6, 0.35 + shift * 1.2); fill(1606, 28, 1); fill(1634, 6, 0.95 - shift * 1.2)
+                return c.makeImage()!
+            }
+            let start = awakeTime(), rest = tail(0), frames = [0.45, 0.36, 0.27, 0.18, 0.09].map { tail($0) }
+            await Backstage.restored({ let t = awakeTime() - start; return t < 0.4 ? frames[min(4, Int(t / 0.08))] : rest }, scale: 2, Runs(rest, scale: 2))
+            let at = awakeTime() - start
+            check("揭幕布：只剩最后一点回弹，边界看不出来，也等它停（\(Int(at * 1000)) 毫秒，停在 400）", (0.52..<0.9).contains(at))
+        }
+
+        // 刚请别人让位、还没放新的，就关掉：系统至少让它们藏满 0.75 秒，太早揭开，正好看见它们冒出来
+        do {
+            let s = Scene("close-early", fold: [stats, chat]), stage = s.stage(96, notch: 760, pace: 0.5)
+            stage.play([stats, chat])
+            let isClearing = await soon(300) { s.engine.mode == .solo(nil) && stage.isSolo && stage.onStage == nil }
+            let since = stage.soloAt; var lifted: Double?
+            stage.close { lifted = awakeTime() - since }
+            _ = await soon(300) { lifted != nil }
+            check("刚让位就关掉：等满再揭（让位后 \(Int((lifted ?? 9) * 1000)) 毫秒，至少 425）", isClearing && (0.42..<1.3).contains(lifted ?? 9) && s.engine.mode == .folded && !s.stepped)
+            s.engine.stop()
+        }
+
+        // 关掉又马上打开：旧的幕布留到新的盖好再撤
+        do {
+            let s = Scene("reopen", fold: [chat]), stage = s.stage(97), clean = Runs(bar([]).image, scale: 1)
+            var drops = 0, isBack = false
+            func lift(_ isRushed: Bool) { Backstage.whenRestored(stage.rig, clean, notBefore: awakeTime() + 0.1, drop: { drops += 1 }) { _ in isBack = true } }
+            lift(false); Backstage.holds += 1
+            await Backstage.settled(); let isHeld = isBack && drops == 0 && Backstage.held.count == 1
+            Backstage.holds -= 1; let waiting = Backstage.held; Backstage.held = []; waiting.forEach { $0() }
+            check("关掉又马上打开：旧的幕布等新的盖好才撤，中间不露馅", isHeld && drops == 1)
+            drops = 0; isBack = false; lift(true); Backstage.holds += 1
+            await Backstage.settled(atOnce: true); Backstage.holds -= 1
+            check("用户要点菜单栏上别的图标：不留，马上撤", isBack && drops == 1 && Backstage.held.isEmpty)
             stage.close(immediately: true); s.engine.stop()
         }
     }
