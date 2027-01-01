@@ -24,6 +24,7 @@ import AppKit
             button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium); button.target = self; button.action = #selector(togglePanel); tick()
             Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
             DistributedNotificationCenter.default().addObserver(forName: .init("lab.fake.back"), object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.goHome() } }
+            NotificationCenter.default.addObserver(forName: NSWindow.didMoveNotification, object: nil, queue: nil) { [weak self] n in let window = n.object as? NSWindow; MainActor.assumeIsolated { self?.wasMoved(window) } }
         case "popover":
             button.target = self; button.action = #selector(togglePopover)
             pop.behavior = .transient; pop.contentViewController = NSViewController(); pop.contentViewController!.view = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 180))
@@ -50,9 +51,14 @@ import AppKit
         new.orderFrontRegardless(); panel = new; home = new.frame.origin
         monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in MainActor.assumeIsolated { if self?.panel != nil { self?.togglePanel() } } }
     }
-    /// iStat 有时会自己把面板摆回图标底下。测试打个招呼（lab.fake.back），这里就照做
-    private var home = NSPoint.zero
-    private func goHome() { panel?.setFrameOrigin(home) }
+    /// iStat 有时会自己把面板摆回图标底下。测试打个招呼（lab.fake.back），这里就照做，再记下过了多少毫秒才被挪走
+    private var home = NSPoint.zero, wentHome: Double?, stays: [Int] = []
+    private func goHome() { guard let panel else { return }; panel.setFrameOrigin(home); wentHome = ProcessInfo.processInfo.systemUptime }
+    private func wasMoved(_ window: NSWindow?) {
+        guard let window, window === panel, window.frame.origin != home, let since = wentHome else { return }
+        wentHome = nil; stays.append(Int((ProcessInfo.processInfo.systemUptime - since) * 1000))
+        CFPreferencesSetAppValue("Stays" as CFString, stays as CFArray, kCFPreferencesCurrentApplication); CFPreferencesAppSynchronize(kCFPreferencesCurrentApplication)
+    }
     /// 普普通通的一个窗口，用来看别的窗口有没有被推开
     private func makePlain() {
         let new = NSWindow(contentRect: NSRect(x: 560, y: 110, width: 260, height: 120), styleMask: [.titled, .closable], backing: .buffered, defer: false)

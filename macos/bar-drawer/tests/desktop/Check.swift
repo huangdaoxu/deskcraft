@@ -183,10 +183,11 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
             click(spot); _ = await wait(1.5) { drawer.row?.alpha ?? 0 > 0.99 }; await pause(0.8)
             guard let row = drawer.row?.frame, let cell = drawer.cell("Stats") else { return check("找得到 Stats 那一格", false) }
             click(cell); await pause(2)
-            let eye = Eye { windows().first { $0.pid == stats && $0.layer >= 24 && $0.frame.height > 200 }?.frame.minY }
             for i in 0..<8 { DistributedNotificationCenter.default().postNotificationName(.init("lab.fake.back"), object: nil, userInfo: nil, deliverImmediately: true); await pause(0.5 + Double(i) * 0.013) }
-            let log = eye.close(), wrong = zip(log, log.dropFirst()).filter { ($0.0.seen ?? 999) < row.maxY - 3 }.map { Int(($0.1.time - $0.0.time) * 1000) }, mean = wrong.reduce(0, +) / max(1, wrong.count)
-            check("App 把面板摆回去 8 次，都马上挪回那一条下面", wrong.count >= 6 && mean < 45 && panel().map { abs($0.frame.minY - row.maxY - 5) < 3 } == true, "看到 \(wrong.count) 次，停在错的地方 \(wrong) 毫秒，平均 \(mean)")
+            // 有时挪得太快，从外面看不见它动过，所以由假 App 自己记着每次停了多久
+            CFPreferencesAppSynchronize("lab.fake.stats" as CFString)
+            let stays = CFPreferencesCopyAppValue("Stays" as CFString, "lab.fake.stats" as CFString) as? [Int] ?? [], mean = stays.reduce(0, +) / max(1, stays.count)
+            check("App 把面板摆回去 8 次，都马上挪回那一条下面", stays.count == 8 && mean < 45 && panel().map { abs($0.frame.minY - row.maxY - 5) < 3 } == true, "停在错的地方 \(stays) 毫秒，平均 \(mean)")
             click(away); _ = await wait(2) { left().isEmpty && panel() == nil }; await pause(1)
         }
         /// Clips 点了以后，过几秒才弹出来
