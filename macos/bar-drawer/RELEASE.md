@@ -16,6 +16,7 @@ BarDrawer folds the menu bar icons you choose behind a single icon. Click it and
 
 - Fixed: on a MacBook with a notch and a full menu bar, wide icons such as iStat Menus couldn't be opened from the row. 0.1.0 and 0.1.1 both had this.
 - Fixed: the same over a full-screen app, where macOS hides the menu bar behind a black strip on these screens.
+- Fixed: icons couldn't be opened over a full-screen app when you brought up the row with the keyboard shortcut. On notch screens macOS reports no icons at all until the pointer touches the top edge, so BarDrawer now does that for you and puts the pointer back.
 - If an icon still has no room after the others step aside, BarDrawer now uses macOS's own « button to bring it out. You don't see any of this.
 - Fixed: the rows on the Arrange page turned black towards the bottom.
 - Fixed: colorful icons looked like photo negatives in the row over a full-screen app.
@@ -43,6 +44,7 @@ This is an early version, tested mainly on one M1 Pro MacBook. Not there yet: ch
 
 - 修好：刘海屏的 MacBook 上，菜单栏图标一多，iStat Menus 这样的宽图标从那一条里点不开。0.1.0 和 0.1.1 都有这个问题。
 - 修好：在全屏的 App 里也点不开。刘海屏上全屏时，macOS 是拿一条黑的压住菜单栏，以前没认出来。
+- 修好：在全屏的 App 里用快捷键打开那一条，图标点不开。刘海屏上，鼠标没碰到屏幕顶边时，macOS 不报任何图标的位置。现在折栏会替你碰一下，再把鼠标放回原处。
 - 别的图标都让了位还放不下时，折栏会替你按系统自带的「«」，把它请出来。这个过程你看不见。
 - 修好：「排列」页每一行下半截发黑。
 - 修好：在全屏的 App 里，那一条里的彩色图标像照片底片。

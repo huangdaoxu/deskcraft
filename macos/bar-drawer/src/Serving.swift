@@ -214,9 +214,10 @@ enum PanelOpener {
     private static var presses: [String: Int] = [:]
     /// 点开之前就在的窗口
     private var before: Set<Int> = []
-    private var icon: IconPresser.Icon?, panel: PanelOpener.Panel?, popup: MenuPopup?
+    private(set) var icon: IconPresser.Icon?, panel: PanelOpener.Panel?, popup: MenuPopup?
     let mind = Flag()
     private let mover = PanelWatch() // 它的窗口一动就知道
+    var nudge: Nudge? // 替用户碰过屏幕顶边，点开后放回鼠标
     /// 挡着面板露面的那张截图。用户一改主意就撤，不能等 App 回话：它卡住的话要等两秒多
     private weak var cover: Cover?
     /// 没有幕布，图标是自己放回菜单栏的
@@ -262,7 +263,7 @@ enum PanelOpener {
         let through = Backstage.through(active)
         Self.presses[id, default: 0] += 1
         let result = await inBackground { PanelOpener.open(icon, right: right, pids, layout, mind, through: through) }
-        Trace.add("\(id) 点开了：\(result)")
+        nudge?.finish(); Trace.add("\(id) 点开了：\(result)")
         switch result {
         case .window: return .done
         case .nothing:
@@ -306,14 +307,13 @@ enum PanelOpener {
             cover.drop()
         }
         guard !isOver, let cell = row.rect(of: id) else { return .done }
-        let copy = MenuPopup(entries, pictures: MenuBook.pictures(id)); popup = copy
+        let copy = MenuPopup(entries, pictures: MenuBook.pictures(id)); popup = copy; nudge?.finish()
         let end = await copy.pop(at: NSPoint(x: cell.minX, y: row.frame.minY - Layout.gap)); popup = nil
         if end.entry != nil { row.isCovered = true; return await real.press(end.path, stage, area) ? .done : .changed }
         if end.byKey { return .escaped }
         guard let other = row.app(at: end.mouse) else { return row.frame.contains(end.mouse) ? .closed : .done }
         return other == id ? .closed : .another(other)
     }
-
     /// 守着面板：App 自己又把它摆回去了，或者变了大小，就再放一次。用户自己拖走的不管。
     private func watch(_ first: PanelOpener.Panel, _ layout: Layout, _ row: ShelfPanel) async -> Ending {
         var panel = first, missing = 0, isStuck = first.window == nil
@@ -390,11 +390,5 @@ enum PanelOpener {
                 return
             }
         }
-    }
-    /// 再点一下图标，把面板关掉
-    private func shut() async {
-        guard let icon, await !gone(within: 0) else { return }
-        _ = await inBackground { AXUIElementSetMessagingTimeout(icon.item.element, 0.5); return AXUIElementPerformAction(icon.item.element, kAXPressAction as CFString) }
-        _ = await gone(within: 0.4)
     }
 }

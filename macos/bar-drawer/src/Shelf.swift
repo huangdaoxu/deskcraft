@@ -122,7 +122,16 @@ import SwiftUI
                     return
                 }
             }
-            let made = await stage?.value
+            var made = await stage?.value
+            if made?.isActive != true, mine == turn, let nudge = await Nudge.wake(row.screen, x: row.frame.midX, row: row.frame.flipped) {
+                next.nudge = nudge
+                // 刚才菜单栏收着，没拉成幕布。现在露出来了，再拉一次
+                if mine == turn {
+                    let again = Task { await Backstage.open(engine, on: row.screen, clicked: { clickedAbove(engine, $0, right: $1) }) }
+                    stage = again; made = await again.value
+                }
+            }
+            defer { next.nudge?.finish() }
             let active = made?.isActive == true ? made : nil
             // 没有幕布时，前一个是自己放回菜单栏的，先还回去。不然它请别人让的位没人归还，折栏自己也跟着不见
             if active == nil || mine != turn { last?.putBack() }

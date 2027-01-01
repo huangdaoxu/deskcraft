@@ -54,7 +54,7 @@ extension FoldEngine {
         if !canToggle(all: all) { return Windows.showSettings(self) }
         if !opensBelow { return toggle(all: all) }
         // 点图标时，那一条会先因为「点了别处」而关掉，不能紧接着又打开
-        if Shelf.isOpen || Shelf.justClosed { return Shelf.close() }
+        if Shelf.isOpen || Shelf.justClosed { return Shelf.close(force: byKey) } // 按快捷键不算点了别处，面板不会自己关
         if mode != .folded { fold() }
         Shelf.open(self, all: all, byKey: byKey)
     }

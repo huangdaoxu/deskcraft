@@ -50,4 +50,16 @@ extension Serving {
         if madeRoom { madeRoom = false; engine.staged = false; Shelf.stepAside(false); engine.reveal(id) }
         engine.baseline.subtract(Set(open.map(\.id))); engine.used = !open.isEmpty
     }
+    /// 再点一下图标，把开着的关掉
+    func shut() async {
+        guard let icon, await !gone(within: 0) else { return }
+        func press(_ item: AXItem) async { _ = await inBackground { AXUIElementSetMessagingTimeout(item.element, 0.5); return AXUIElementPerformAction(item.element, kAXPressAction as CFString) } }
+        await press(icon.item)
+        if await gone(within: 0.4) { return }
+        // 刘海屏全屏，菜单栏已经收走，手里这个图标叫不动了：叫它出来，重新找到再点
+        let spot = CGPoint(x: icon.frame.midX, y: icon.frame.midY), pids = Array(pids)
+        guard let nudge = await Nudge.wake(NSScreen.screens.first { $0.frame.flipped.contains(spot) }, x: spot.x) else { return }
+        if let now = await inBackground({ IconPresser.find(pids, within: 0.6, unseen: true) }), await !gone(within: 0) { await press(IconPresser.choose(now, 0.5).item); _ = await gone(within: 0.4) }
+        nudge.finish()
+    }
 }

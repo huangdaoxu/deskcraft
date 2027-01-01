@@ -4,7 +4,7 @@ import AppKit
 @MainActor enum Shelf {
     static var isOpen = false, justClosed = false, log: [String] = [], anchor: () -> NSRect? = { nil }
     static func open(_ engine: FoldEngine, all: Bool = false, byKey: Bool = false) { log.append("open" + (all ? " all" : "") + (byKey ? " keys" : "")) }
-    static func close() { log.append("close") }
+    static func close(force: Bool = false) { log.append("close" + (force ? " force" : "")) }
     static func hint(_ text: String, at x: CGFloat? = nil) { log.append("hint") }
 }
 @MainActor enum Windows {

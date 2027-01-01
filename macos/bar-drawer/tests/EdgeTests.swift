@@ -154,6 +154,8 @@ extension EngineTests {
         check("在下方弹出：菜单栏上的不动，⌥ 连始终隐藏的一起", Shelf.log == ["open", "open all keys"] && bar.hidden == away)
         Shelf.isOpen = true; e.primaryAction(); Shelf.isOpen = false; Shelf.justClosed = true; e.primaryAction(); Shelf.justClosed = false
         check("已经弹着、或者刚因为这一下关掉：不再打开", Shelf.log == ["open", "open all keys", "close", "close"])
+        Shelf.isOpen = true; Shelf.log = []; e.primaryAction(byKey: true); Shelf.isOpen = false
+        check("按快捷键收：不算点了别处，开着的面板要替它关", Shelf.log == ["close force"])
         e.reveal(chat); e.primaryAction()
         check("上次借出来的先还回去，再弹出", bar.hidden == away && Shelf.log.last == "open")
 
