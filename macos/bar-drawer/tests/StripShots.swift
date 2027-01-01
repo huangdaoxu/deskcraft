@@ -1,5 +1,6 @@
 // 排列页画成菜单栏的样子时的截图和检查。和 Snapshots.swift 一起编译。
 import SwiftUI
+@testable import BarDrawer
 
 extension Snapshots {
     /// 假的菜单栏图标：一个系统符号，或者一串数字

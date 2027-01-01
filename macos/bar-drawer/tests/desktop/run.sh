@@ -12,20 +12,15 @@ mkdir -p $T/shots
 # 同一台机器上连着跑两遍：上一遍留下的先退出。折栏收到后会先把图标都放回去
 for pid in $(pgrep -x BarDrawer; pgrep -f "tests/desktop/.*\.app/Contents/MacOS/"); do kill "$pid" 2>/dev/null || true; done
 for _ in $(seq 50); do pgrep -x BarDrawer >/dev/null || break; sleep 0.2; done
-swiftc -parse-as-library $D/FakeApp.swift -o $T/fake & a=$!
-if [[ "${MONKEY:-0}" == 1 ]]; then
-    swiftc -parse-as-library $D/{Driver,Monkey}.swift -o $T/monkey & b=$!
-elif [[ "${NOTCH:-0}" == 1 ]]; then
-    swiftc -parse-as-library $D/{Driver,Notch}.swift -o $T/notch & b=$!
-else
-    swiftc -parse-as-library $D/{Driver,Check}.swift -o $T/check & b=$!
-fi
-swiftc -parse-as-library $D/{Driver,Allow}.swift -o $T/allow & c=$!
-if [[ "${NOTCH:-0}" == 1 ]]; then
-    SWIFTC_FLAGS="-D FAKE_NOTCH" ./build.sh
-else
-    [[ -d build/BarDrawer.app ]] || ./build.sh
-fi
+# 编过的、源码又没动的，接着用：tool 程序名 源码...
+tool() { local f; for f in "${@:2}"; do [[ $T/$1 -nt $f ]] || { swiftc -parse-as-library "${@:2}" -o "$T/$1"; return; }; done; }
+WHAT=Check HOW=()
+[[ "${NOTCH:-0}" == 1 ]] && WHAT=Notch HOW=(--args --notch) # 折栏启动时带上 --notch，就当屏幕有刘海
+[[ "${MONKEY:-0}" == 1 ]] && WHAT=Monkey
+tool fake $D/FakeApp.swift & a=$!
+tool test$WHAT $D/{Driver,$WHAT}.swift & b=$!
+tool allow $D/{Driver,Allow}.swift & c=$!
+[[ -d build/BarDrawer.app ]] || ./build.sh
 wait $a; wait $b; wait $c
 
 fake() { # fake <名字> <类型> <图案>
@@ -53,16 +48,16 @@ for name in Stats Boxes Cloud Clips Chat Music; do open -g "$T/$name.app"; sleep
 if [[ "${NOTCH:-0}" == 1 ]]; then open "$T/Notch.app"; else open -g "$T/Plain.app"; fi; sleep 1
 rm -rf $APP; ditto build/BarDrawer.app $APP; mkdir -p "$HOME_DIR"
 echo '{"arrangement":{"keep":["lab.fake.chat","lab.fake.music"],"fold":["lab.fake.boxes","lab.fake.cloud","lab.fake.clips","lab.fake.stats"],"never":[]},"enabled":true,"welcomed":true,"autoFold":0,"style":"below"}' > "$HOME_DIR/settings.json"
-open -g $APP; sleep 4
+open -g $APP ${HOW[@]+"${HOW[@]}"}; sleep 4
 # 先打开一次，把第一次截屏的弹框点掉
 $APP/Contents/MacOS/BarDrawer unfold; $T/allow; $APP/Contents/MacOS/BarDrawer fold; sleep 3
 code=0
 if [[ "${MONKEY:-0}" == 1 ]]; then
-    $T/monkey "$T" $T/shots "${SEED:-}" "${DURATION:-360}" || code=$?
+    $T/testMonkey "$T" $T/shots "${SEED:-}" "${DURATION:-360}" || code=$?
 elif [[ "${NOTCH:-0}" == 1 ]]; then
-    $T/notch $T/shots $T/fake || code=$?
+    $T/testNotch $T/shots $T/fake || code=$?
 else
-    $T/check "$T/Full.app" $T/shots || code=$?
+    $T/testCheck "$T/Full.app" $T/shots || code=$?
 fi
 /usr/sbin/screencapture -x $T/shots/end.png || true
 exit $code

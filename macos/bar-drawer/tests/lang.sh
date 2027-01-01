@@ -1,21 +1,18 @@
 #!/usr/bin/env bash
-# 查两种语言有没有对齐，约半分钟。界面上的中文原文就是键，英文在 lang/en.lproj。
+# 查两种语言有没有对齐。界面上的中文原文就是键，英文在 lang/en.lproj。
 set -euo pipefail
 cd "$(dirname "$0")/.."
-T=build/tests/lang
-rm -rf $T; mkdir -p $T
-# 编译器会列出代码里所有能翻译的字符串
-swiftc -parse-as-library -target arm64-apple-macosx27.0 -emit-localized-strings -emit-localized-strings-path $T src/*.swift -o $T/app
+source tests/app.sh
 plutil -convert json -o $T/en.json lang/en.lproj/Localizable.strings
 plutil -convert json -o $T/zh.json lang/zh-Hans.lproj/Localizable.strings
-python3 -I - $T <<'PY'
+python3 -I - $T "$CODE/strings" <<'PY'
 import glob, json, re, sys
-T = sys.argv[1]
+T, found = sys.argv[1:] # found：编译器列出来的字符串在哪
 load = lambda p: json.load(open(p, encoding="utf-8"))
 chinese = re.compile(r"[\u4e00-\u9fff]")
 holes = lambda s: sorted(re.findall(r"%(?:\d+\$)?(?:@|lld|lf)", s))
 keys, places = set(), set() # places：哪个文件哪一行有哪句
-for f in glob.glob(T + "/*.stringsdata"):
+for f in glob.glob(found + "/*.stringsdata"):
     d = load(f)
     for e in (e for t in d["tables"].values() for e in t):
         keys.add(e["key"]); places.add((d["source"].split("/")[-1], e["location"]["startingLine"], re.sub(r"%(lld|lf|@)", "%@", e["key"])))

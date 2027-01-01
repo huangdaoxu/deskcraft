@@ -1,5 +1,6 @@
 // 比对菜单栏截图的测试：自己画假的菜单栏，不截屏。和 src/Runs.swift 一起编译。
 import AppKit
+@testable import BarDrawer
 
 @main struct RunsTests {
     nonisolated(unsafe) static var failed = 0

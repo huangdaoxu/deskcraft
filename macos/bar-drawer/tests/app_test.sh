@@ -24,7 +24,8 @@ ENGINE=1
 grep -q '【骨架】' src/FoldEngine.swift && ENGINE=0
 engine() { if ((ENGINE)); then expect "[引擎] $1" "${@:2}"; else LATER+=("$1"); fi; }
 
-./build.sh >"$WORK/build.log" 2>&1 & BUILDING=$!
+# 刚编好的就直接用：build.sh 记下了它是用哪些源码编的，一个字没动就不再编
+if [[ -s build/source.sum && "$(cat build/source.sum)" == "$(shasum build.sh src/*.swift lang/*/*)" ]]; then BUILDING=""; else ./build.sh >"$WORK/build.log" 2>&1 & BUILDING=$!; fi
 
 # 和编译同时跑，结果最后再看
 mkdir -p build/shots
@@ -145,8 +146,8 @@ EOF
 { swiftc -parse-as-library src/Handle.swift src/Triggers.swift src/Model.swift "$WORK/Check.swift" -o "$WORK/check" &&
     "$WORK/check" "$ROOT/build/shots"; } >"$WORK/check.log" 2>&1 & CHECKING=$!
 
-wait "$BUILDING" || { cat "$WORK/build.log"; exit 1; }
-expect "编译没有警告" bash -c "! grep -q 'warning:' '$WORK/build.log'"
+[[ -z "$BUILDING" ]] || wait "$BUILDING" || { cat "$WORK/build.log"; exit 1; }
+expect "编译没有警告" bash -c "test -e build/compile.log && ! grep -q 'warning:' build/compile.log"
 expect "产物不超过 2 MB" test "$(du -sk build/BarDrawer.app | cut -f1)" -le 2048
 cp -R build/BarDrawer.app "$APP"
 

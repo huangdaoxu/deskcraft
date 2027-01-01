@@ -1,5 +1,6 @@
 // 幕布选图核对测试：纯色底走合成图，毛玻璃底改用整屏截图并无缝盖掉折栏那一格，不透明底色免重拍。
 import AppKit
+@testable import BarDrawer
 
 extension StageTests {
     @MainActor static func curtainPickTests() {
@@ -46,6 +47,15 @@ extension StageTests {
             let picked = Curtain.pick(ground: ground, fill: peeled.fill, icons: Curtain.erase(peeled.image, rect: handleGlobal)!, view: liveView, area: area, handleLocal: handleLocal)!
             check("纯色底：合成图和眼前一致，走第一条路（不改用整屏截图）", !picked.usesView)
             check("纯色不透明底（底部留 2px 透明）：isOpaque 为 true，免重复拍桌面", Curtain.isOpaque(peeled.fill))
+            // 全屏的菜单栏刚滑出来时，后面的网页还没让开。要是把它画进幕布，菜单栏底边就多一条细线
+            let px = bytes(picked.image), rows = (0..<h).map { y in (0..<picked.image.width).map { px[(y * picked.image.width + $0) * 4 + 3] } }
+            check("底部留白的两行在幕布上也空着，别的地方都不透明", rows.suffix(2).allSatisfy { $0.allSatisfy { $0 == 0 } } && rows.dropLast(2).allSatisfy { $0.allSatisfy { $0 >= 254 } })
+            viewCtx.setFillColor(.black); viewCtx.fill(CGRect(x: 0, y: 40, width: w, height: 2))
+            let panel = NSPanel.covering(NSRect(x: 300, y: 300, width: 8, height: 8)) // 全透明，看不见
+            panel.isOpaque = false; panel.backgroundColor = .clear; panel.orderFrontRegardless(); RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+            check("幕布上空着的地方也接得住点击", NSWindow.windowNumber(at: NSPoint(x: 304, y: 304), belowWindowWithWindowNumber: 0) == panel.windowNumber)
+            panel.orderOut(nil)
+            check("后面让开以后，不会当成没盖住", !Curtain.changed(from: picked.image, to: viewCtx.makeImage()!.cropping(to: area)!, at: 0...100, scale: 2, height: CGFloat(h) / 2))
         }
 
         // 2. 半透明纯色底：走第一条路，且 isOpaque == false（仍需跟桌面阴影同步）

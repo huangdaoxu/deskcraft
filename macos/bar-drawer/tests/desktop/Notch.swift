@@ -258,8 +258,8 @@ private enum Room { case fits, unsure, none }
             await pause(3); check("重开了 Stats", stats != 0, "进程 \(stats)")
         }
 
-        // 场景一：让位后放得下 Stats（5 轮）、Clips（2 轮）、Boxes（2 轮）
-        let plan: [Target] = [.stats, .stats, .stats, .stats, .stats, .clips, .clips, .boxes, .boxes]
+        // 场景一：让位后放得下。每轮都要先等紫点灭掉，很慢，所以不多跑：要找偶尔才出的毛病，用 MONKEY=1
+        let plan: [Target] = [.stats, .stats, .stats, .clips, .boxes]
         for (i, target) in plan.enumerated() {
             await runRound("第\(i + 1)轮-\(target.rawValue)", target: target, openLimit: 3.0, checkCalm: true, room: .fits) // 云主机有时很慢，快慢要在真机上看
         }
