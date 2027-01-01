@@ -158,7 +158,10 @@ extension StageTests {
               way.map { lead.next($0) } == [0, 0, -9, -9, -30, -30, nil, -22, -22, -17, -2, -2, 0, 0, 0, -6, -6, 0, 0])
         lead = Curtain.Lead()
         check("幕布：有一眼看不到菜单栏，不算收走；连着两眼都没有才藏", [0, nil, 0, nil, nil, nil, 0].map { lead.next($0) } == [0, 0, 0, 0, nil, nil, 0])
-        check("只问几个窗口在不在：有一个露着、都收起来、根本没有，都答得对", isThere && isGone && SystemBar.tags(of: []).isEmpty && !SystemBar.tags(of: [0, 999_999_999]).contains(where: \.onScreen))
+        // 屏幕睡着时系统不更新：窗口收起来了，它还说露着
+        if CGDisplayIsAsleep(CGMainDisplayID()) != 0 { print("跳过 只问几个窗口在不在：屏幕睡着，查不了") } else {
+            check("只问几个窗口在不在：有一个露着、都收起来、根本没有，都答得对", isThere && isGone && SystemBar.tags(of: []).isEmpty && !SystemBar.tags(of: [0, 999_999_999]).contains(where: \.onScreen))
+        }
         check("副屏菜单栏不干扰主屏判断", SystemBar.offset(in: [backdrop, sideBar], on: main) == nil && SystemBar.offset(in: [backdrop, sideBar], on: side) == 0)
 
         // 菜单栏是不是自己收走了
