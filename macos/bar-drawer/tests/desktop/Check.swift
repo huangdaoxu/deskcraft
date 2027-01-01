@@ -90,7 +90,8 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
                 if let last, !f.changes(from: last, film.width, x: Int(cell.x) - 80..<Int(cell.x) + 80, y: 42..<78).isEmpty, f.time - (changes.last ?? 0) > 0.3 { changes.append(f.time) }
                 last = f
             }
-            check("\(mode)：打开后三秒里，里面的数字一直在变", changes.count >= 2, "在 \(changes.map { ms(start, $0) }.joined(separator: "、")) 变的")
+            let stall = zip(changes, changes.dropFirst()).map { $1 - $0 }.max() ?? 9
+            check("\(mode)：打开后，里面的数字一直在变，没停过 2.5 秒", stall < 2.5, "在 \(changes.map { ms(start, $0) }.joined(separator: "、")) 变的")
             // 点开大面板
             start = click(cell)
             let opened = await wait(2) { panel().map { abs($0.frame.minY - row.frame.maxY - 5) < 3 } == true }

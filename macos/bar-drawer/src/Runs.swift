@@ -154,20 +154,26 @@ struct Runs: Sendable {
 }
 
 extension Runs.Run {
-    /// 系统放不下时显示的「«」：十二三点宽，左右各有一个尖角，中间一行最靠左，上下两行靠右。
-    /// 按一下，藏着的露出来，它就掉个头变成「»」，也算
-    var isChevron: Bool { isChevron(1) || isChevron(-1) }
-    private func isChevron(_ way: Double) -> Bool {
+    /// 系统放不下时显示的「«」。按一下，藏着的露出来，它就掉个头变成「»」，也算。
+    /// 每一行都是隔开的两笔，左右两条边一起先往一边走、再一起回来，间距不变。普通图标是一边鼓出去，另一边往回收。
+    /// 只看重心往哪边偏不行：月亮、云朵、日历都会被认错，折栏就一直以为它们没露出来
+    var isChevron: Bool {
         guard (10...16).contains(width) else { return false }
         let side = Runs.side
-        func center(_ row: Int) -> Double? {
-            let cells = (0..<side).map { Double(print[(row * side + $0) * 2]) }, sum = cells.reduce(0, +)
-            return sum > 100 ? way * zip(cells, 0...).reduce(0) { $0 + $1.0 * Double($1.1) } / sum : nil
+        var rows: [(left: Double, right: Double, isSplit: Bool)] = []
+        for row in 0..<side {
+            let cells = (0..<side).map { Double(print[(row * side + $0) * 2]) }, half = cells.max()! / 2
+            guard cells.reduce(0, +) > 100, let first = cells.firstIndex(where: { $0 >= half }), let last = cells.lastIndex(where: { $0 >= half }) else { continue }
+            // 边缘的深浅说明它盖住了那一格的多少，算到格子里面去
+            let left = first > 0 ? Double(first) - (cells[first] - half) / max(cells[first] - cells[first - 1], 1) : 0
+            let right = last < side - 1 ? Double(last) + (cells[last] - half) / max(cells[last] - cells[last + 1], 1) : Double(side - 1)
+            rows.append((left, right, last - first > 3 && cells[first...last].min()! < half * 1.5))
         }
-        let rows = (0..<side).compactMap(center)
-        guard (3...8).contains(rows.count), let least = rows.min(), let middle = rows.firstIndex(of: least) else { return false }
-        // 从上到下先一直往左，再一直往右
-        let up = rows[...middle], down = rows[middle...]
-        return rows.first! - least > 0.8 && rows.last! - least > 0.8 && zip(up, up.dropFirst()).allSatisfy { $0 > $1 - 0.3 } && zip(down, down.dropFirst()).allSatisfy { $0 < $1 + 0.3 }
+        let apart = rows.map { $0.right - $0.left }
+        guard (3...12).contains(rows.count), rows.filter(\.isSplit).count * 3 >= rows.count * 2, apart.max()! - apart.min()! < 3.5 else { return false }
+        return [1.0, -1].contains { way in
+            let tip = rows.indices.min { way * (rows[$0].left + rows[$0].right) < way * (rows[$1].left + rows[$1].right) }!
+            return [rows[0], rows[rows.count - 1]].allSatisfy { way * ($0.left - rows[tip].left) > 2 && way * ($0.right - rows[tip].right) > 2 }
+        }
     }
 }

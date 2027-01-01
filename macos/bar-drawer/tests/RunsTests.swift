@@ -5,9 +5,19 @@ import AppKit
     nonisolated(unsafe) static var failed = 0
     static func check(_ name: String, _ ok: Bool) { print(ok ? "通过" : "失败", name); if !ok { failed += 1 } }
 
-    /// 一个假图标：宽度，和一个决定花纹的数字。chevron 是系统的「«」，opened 是按过以后的「»」
-    enum Icon { case plain(Double, Int), text(Double, Int), chevron, opened }
-    static func width(_ i: Icon) -> Double { switch i { case .plain(let w, _), .text(let w, _): w; case .chevron, .opened: 12.5 } }
+    /// 一个假图标：宽度，和一个决定花纹的数字。chevron 是系统的「«」，opened 是按过以后的「»」。symbol 是系统自带的图标，很多 App 直接拿来用
+    enum Icon { case plain(Double, Int), text(Double, Int), chevron, opened, symbol(String) }
+    static func width(_ i: Icon) -> Double { switch i { case .plain(let w, _), .text(let w, _): w; case .chevron, .opened: 12.5; case .symbol(let name): Double(symbol(name)?.size.width ?? 0) } }
+    static func symbol(_ name: String, _ size: Double = 13, _ weight: NSFont.Weight = .regular) -> NSImage? { NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: size, weight: weight)) }
+    /// 单独画一个系统自带的图标，看会不会被当成「«」。画不出来是 nil
+    static func isArrow(_ name: String, _ size: Double, _ weight: NSFont.Weight, scale: Int, high: Int) -> Bool? {
+        guard let image = symbol(name, size, weight), let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 60 * scale, pixelsHigh: high * scale, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        rep.size = NSSize(width: 60, height: high)
+        NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        image.draw(in: NSRect(x: 30 - image.size.width / 2, y: (Double(high) - image.size.height) / 2, width: image.size.width, height: image.size.height))
+        NSGraphicsContext.restoreGraphicsState()
+        return Runs(rep.cgImage!, scale: CGFloat(scale)).whole?.isChevron
+    }
     /// 从右往左排，每个之间隔 20 点；左边画几个 App 菜单
     /// over：在这个位置再叠一个系统的提示标志，49 点宽
     static func bar(_ icons: [Icon], ink: NSColor = .black, nudge: Double = 0, over: Double? = nil, menus: [Double] = [20, 54, 125, 170]) -> CGImage {
@@ -30,6 +40,7 @@ import AppKit
                     for n in 0..<9 where (look >> n) & 1 == 1 { NSRect(x: left + Double(n % 3) * 6, y: 8 + Double(n / 3) * 6, width: 6, height: 6).fill() }
                     NSRect(x: left, y: 7, width: 18, height: 1).fill()
                 }
+            case .symbol(let name): symbol(name).map { $0.draw(in: NSRect(x: at, y: 16.5 - $0.size.height / 2, width: $0.size.width, height: $0.size.height)) }
             case .chevron:
                 for d in [0.0, 6.0] {
                     let p = NSBezierPath(); p.move(to: NSPoint(x: at + d + 6, y: 11)); p.line(to: NSPoint(x: at + d + 0.8, y: 16.5)); p.line(to: NSPoint(x: at + d + 6, y: 22)); p.lineWidth = 1.5; p.stroke()
@@ -78,6 +89,19 @@ import AppKit
         check("常驻的那个数字变了，不算多出来的", added([pill, a, .text(198, 1), wifi, center, clock], [pill, a, .text(198, 2), wifi, center, clock]) == nil)
         check("常驻的数字在变，同时多出一个，找对那一个", fits(added([pill, a, .text(108, 1), c, wifi, center, clock], [pill, a, .text(108, 2), c, .plain(18, 0b100111100), wifi, center, clock]), 18, right: slot))
         check("被系统收走了几个、什么都没多：没有", added(base, [pill, .chevron, wifi, center, clock]) == nil)
+        // 普通图标不能当成「«」：当成了，折栏就一直以为它没露出来，反复等，别的图标也跟着停住
+        let common = ["cloud", "cloud.fill", "moon", "moon.fill", "calendar", "bell", "bell.fill", "clock", "bolt.fill", "drop", "drop.fill", "flame", "heart", "star", "mic", "speaker.wave.2", "headphones", "airpods", "battery.75", "keyboard", "lock", "key", "eye", "paperplane", "tray", "folder", "doc.on.clipboard", "link", "globe", "network", "wifi", "play.fill", "forward.fill", "backward.fill", "arrow.clockwise", "arrow.right", "arrow.up.right", "at", "bubble.left", "message.fill", "cup.and.saucer", "display", "cpu", "gauge", "sun.max", "scissors", "camera", "phone", "map", "location.fill", "person", "cart", "tag", "pin", "1.square", "2.square", "1.calendar", "31.calendar", "ear", "chevron.left", "chevron.right"]
+        var mistaken: [String] = [], missed: [String] = [], drawn = 0
+        for (scale, high) in [(2, 33), (2, 24), (1, 24)] {
+            for size in [13.0, 15] { for name in common { if let arrow = isArrow(name, size, .medium, scale: scale, high: high) { drawn += 1; if arrow { mistaken.append(name) } } } }
+            for name in ["chevron.left.2", "chevron.right.2"] { for size in [12.0, 13, 14, 15] { for weight in [NSFont.Weight.medium, .semibold, .bold] where isArrow(name, size, weight, scale: scale, high: high) != true { missed.append("\(name) \(size) \(scale)x") } } }
+        }
+        check("月亮、云朵、日历这些普通图标，不会被当成「«」 画了 \(drawn) 个 \(Set(mistaken).sorted())", drawn > 300 && mistaken.isEmpty)
+        check("系统画的「«」和「»」，粗细大小不同都认得出 \(missed)", missed.isEmpty)
+        check("多出来的是云朵、月亮：找得到，位置也对", ["cloud.fill", "moon.fill"].allSatisfy { name in
+            let found = added([a, wifi, center, clock], [.symbol(name), a, wifi, center, clock]), middle = 1490 - 108 - 20 - 14 - 20 - 17 - 20 - 17 - 20 - width(.symbol(name)) / 2
+            return found.map { abs(($0.lowerBound + $0.upperBound) / 2 - middle) < 2 && $0.upperBound - $0.lowerBound > 16 } ?? false
+        })
         // 认图标：拿单独拍的样子去对整条菜单栏
         func face(_ i: Icon) -> Runs.Run { Runs(bar([i, clock]), scale: 2).icons.first! }
         let whole = Runs(bar([pill, a, meter, b, wifi, center, clock]), scale: 2)
