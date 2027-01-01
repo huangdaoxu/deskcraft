@@ -252,9 +252,10 @@ private enum Room { case fits, unsure, none }
         func reopenStats() async {
             let url = NSRunningApplication(processIdentifier: stats)?.bundleURL, quietly = NSWorkspace.OpenConfiguration(); quietly.activates = false
             kill(stats, SIGTERM); _ = await wait(3) { process("lab.fake.stats") == 0 }
-            if let url { _ = try? await NSWorkspace.shared.openApplication(at: url, configuration: quietly) }
-            _ = await wait(5) { process("lab.fake.stats") != 0 }; stats = process("lab.fake.stats"); await pause(3)
-            print("== 重开了 Stats，进程 \(stats)")
+            let new: NSRunningApplication? = if let url { try? await NSWorkspace.shared.openApplication(at: url, configuration: quietly) } else { nil }
+            // 优先用系统交回来的进程号。正在运行的名单有时好几秒都不更新，问它会得到 0，后面就全找不到面板
+            if let pid = new?.processIdentifier, pid > 0 { stats = pid } else { _ = await wait(5) { process("lab.fake.stats") != 0 }; stats = process("lab.fake.stats") }
+            await pause(3); check("重开了 Stats", stats != 0, "进程 \(stats)")
         }
 
         // 场景一：让位后放得下 Stats（5 轮）、Clips（2 轮）、Boxes（2 轮）
