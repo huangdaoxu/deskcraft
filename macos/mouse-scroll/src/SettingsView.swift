@@ -28,6 +28,7 @@ struct SettingsView: View {
                     Text(statusSubtitle)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
                 Toggle("", isOn: $engine.isEnabled)
@@ -72,7 +73,7 @@ struct SettingsView: View {
                 .fontWeight(.semibold)
                 .foregroundStyle(.secondary)
 
-            VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
                 Toggle(isOn: $engine.reverseVertical) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("反转垂直滚动（上下）")
@@ -92,11 +93,13 @@ struct SettingsView: View {
                         Text("适用于支持滚轮左右倾斜或侧滚轮的鼠标（如罗技 MX / M 系列）")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color(nsColor: .controlBackgroundColor))
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .overlay(
@@ -115,7 +118,7 @@ struct SettingsView: View {
                 .fontWeight(.semibold)
                 .foregroundStyle(.secondary)
 
-            VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
                 Toggle(isOn: Binding(
                     get: { launchManager.isEnabled },
                     set: { launchManager.setEnabled($0) }
@@ -142,6 +145,7 @@ struct SettingsView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color(nsColor: .controlBackgroundColor))
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .overlay(

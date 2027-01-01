@@ -132,5 +132,10 @@ jobs:
           if ! grep -q "MouseScroll-$version.zip" RELEASE.md || ! grep -q "mouse-scroll-v$version/" RELEASE.md; then
             echo "RELEASE.md still describes another version" >&2; exit 1
           fi
+          for page in README.md README.zh-CN.md ../../README.md ../../README.zh-CN.md; do
+            if ! grep -q "mouse-scroll-v$version/MouseScroll-$version.zip" "$page"; then
+              echo "The download link in $page points to another version" >&2; exit 1
+            fi
+          done
           gh release create "$GITHUB_REF_NAME" "$GITHUB_WORKSPACE/package/MouseScroll-$version.zip" \
             --verify-tag --title "MouseScroll $version" --notes-file RELEASE.md

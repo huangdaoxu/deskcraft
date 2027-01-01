@@ -1,115 +1,115 @@
-# MouseScroll
+<p align="center"><img src="./images/icon.png" width="112" alt=""></p>
+<h1 align="center">MouseScroll</h1>
+<p align="center"><b>鼠标滚轮和触控板，各走各的方向。</b></p>
+<p align="center">
+  <a href="https://github.com/huangdaoxu/deskcraft/releases/download/mouse-scroll-v1.0.0/MouseScroll-1.0.0.zip"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-MouseScroll-0A84FF?style=for-the-badge&logo=apple&logoColor=white" alt="下载 MouseScroll"></a>
+</p>
+<p align="center">macOS 13 及以上 · Apple 芯片和 Intel 都行 · 不到 1 MB · 免费开源</p>
+<p align="center"><a href="./README.md">English</a> · 简体中文 · <a href="../../README.zh-CN.md">DeskCraft 的其他工具</a></p>
 
-[English](./README.md) | 简体中文 | [← 返回 DeskCraft 总目录](../../README.zh-CN.md)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./images/window-dark.zh-CN.webp">
+    <img src="./images/window.zh-CN.webp" width="520" alt="MouseScroll 的窗口：鼠标滚轮已经反转，触控板不受影响">
+  </picture>
+</p>
 
-**一个仅 ~500 KB、零联网、可本地自编译的 macOS 小工具：只反转外接鼠标滚轮方向，完全不影响 MacBook 触控板。**
+macOS 只有一个「自然滚动」开关，鼠标和触控板共用。触控板调顺了，鼠标滚轮就是反的；鼠标调顺了，触控板又反了。
 
-## 解决什么问题？
+MouseScroll 只把鼠标滚轮反过来，触控板一点不动。
 
-在 macOS 中，系统自带的 **「自然滚动」** 开关（`com.apple.swipescrolldirection`）是触控板与外接鼠标全局共用的——把鼠标滚轮调顺手了，触控板方向就反了；调回触控板，鼠标又反了。
+## 能做什么
 
-相比安装体积庞大且带后台遥测的厂商驱动（如 Logi Options+），或把最高级输入权限交给闭源/第三方预编译软件，**MouseScroll** 全部源码仅约 400 行纯 Swift 代码：你几分钟就能逐行读完，并用苹果自带编译器在本机几秒内亲自编译出来。
+- **只改鼠标。** 触控板的滚动原样放过去。
+- **上下、左右分开管。** 各有各的开关，能左右拨的滚轮、拇指滚轮也能用，比如罗技 MX 系列。
+- **看得见有没有生效。** 滚一下，窗口底下就告诉你这一下是鼠标还是触控板，反没反过来。
+- **设一次就不用管。** 可以登录时自动启动，安静待在菜单栏。睡眠唤醒之类的时候，macOS 偶尔会让它停下，它会自己恢复。
+- **没有藏着的东西。** 不联网，只用苹果自带的框架，全部代码 800 行左右。
 
-## 功能特点
+## 安装
 
-- **只反转外接鼠标，绝不碰触控板**：基于系统事件字段 `scrollWheelEventIsContinuous` 精准区分——触控板连续滚动（`!= 0`）原样放行，外接鼠标离散滚轮（`== 0`）独立取反。
-- **垂直 / 水平独立开关**：默认开启垂直（上下）反转；支持按需开启水平（左右）反转，适配带滚轮左右倾斜或侧滚轮的鼠标（如罗技 MX / M 系列）。
-- **原生 SwiftUI 设置页面 + 菜单栏小图标**：清爽的原生设置窗口、单实例防重复拦截、菜单栏快速开关，以及底部的**实时识别栏**（滚鼠标或滑触控板时实时提示是否已反转或放行）。
-- **同时支持命令行控制**：可在终端直接查询状态、启停或切换开关，并与图形界面实时同步。
-- **透明开机自启**：通过标准的 `~/Library/LaunchAgents/com.local.MouseScroll.plist` 实现，登录后静默驻留菜单栏（`--background`）。
-- **异常自恢复**：系统偶发超时停用事件拦截或休眠唤醒后自动重新激活，不静默失效。
+1. [下载 MouseScroll](https://github.com/huangdaoxu/deskcraft/releases/download/mouse-scroll-v1.0.0/MouseScroll-1.0.0.zip)，解压后拖进「应用程序」。
+2. 打开它。macOS 会说无法验证开发者，因为 MouseScroll 没有买苹果的开发者证书。点「完成」，再到「系统设置 → 隐私与安全性」，往下找到 MouseScroll，点「仍要打开」。只需要这一次。
+3. 在 MouseScroll 的窗口里点「**打开系统设置授权**」，允许它：
+   - **macOS 27.3 及以上：** 在「系统与App保护覆盖」里点 **+**，选 MouseScroll。系统弹框时点「**覆盖系统保护**」，别点蓝色的「选取App」，不然在有的软件里不起作用。再按提示确认。
+   - **更早的系统：** 在「辅助功能」里打开 MouseScroll 的开关。
+4. 窗口里的灯变绿就好了。系统设置里的「自然滚动」保持打开，鼠标和触控板就都顺手了。
 
-## 安全与透明（随时可自行核验）
+更新到新版本后，macOS 可能会再要一次权限。要是一直显示「等待系统授权」，就在那个列表里用 **–** 删掉 MouseScroll，再加一次。
 
-由于 macOS 系统机制要求，任何全局修改滚轮方向的工具都必须申请高权限输入授权。因此 MouseScroll 从设计之初就坚持最小化与完全透明：
+## 为什么要这个权限
 
-- **零联网**：无任何 `URLSession`、Socket、统计上报或自动更新代码。
-- **零第三方依赖**：仅链接苹果官方系统框架（`Cocoa`、`SwiftUI`、`CoreGraphics`）。
-- **最小事件订阅**：`CGEventTap` 仅订阅 `CGEventType.scrollWheel`（滚轮事件），完全不监听键盘按键、鼠标点击或屏幕内容。
-- **编译后自行核验命令**：
-  ```bash
-  # 检查链接库（全部为苹果系统库 /System/Library 与 /usr/lib）
-  otool -L /Applications/MouseScroll.app/Contents/MacOS/MouseScroll
+macOS 没有「只管滚动」的权限。凡是要改滚动方向的软件，都得要这个大的；有了它，一个软件本来还能做很多别的事，比如操作其他 App。所以别只听我们说，可以自己核对：
 
-  # 检查运行时的网络连接数（应无任何输出）
-  lsof -nP -i -a -p "$(pgrep -x MouseScroll)"
-  ```
+- 它只向 macOS 要滚动事件，不看键盘，不看点击，不看屏幕。就在 [`ScrollEngine.swift`](./src/ScrollEngine.swift) 里，一行写明，旁边就是反转的代码。
+- 下载的包是 GitHub 用这里的源码编译的，每一步都公开在 [Actions](https://github.com/huangdaoxu/deskcraft/actions/workflows/mouse-scroll.yml) 里。
+- 装好以后，在自己电脑上也能查：
 
-## 环境要求
+```bash
+# 只用了苹果自带的框架
+otool -L /Applications/MouseScroll.app/Contents/MacOS/MouseScroll
+# 没有任何网络连接：什么都不会打印
+lsof -nP -i -a -p "$(pgrep -x MouseScroll)"
+```
 
-- macOS 13.0 及以上（已在 Apple Silicon / macOS 27.3 实测通过）
-- 已安装 Xcode 或 Xcode Command Line Tools（如未安装，运行 `xcode-select --install`）
+还是不放心，就[自己编译](#自己编译)，几秒钟的事。
 
-## 快速开始（一键本地编译与安装）
+## 目前的限制
+
+- 有的鼠标不是一格一格滚，而是连续地滚，比如苹果的妙控鼠标。macOS 把它当成触控板，所以不会反转。鼠标驱动里的「平滑滚动」也可能造成这种情况。
+- 每个新版本都在 macOS 15、26、27 上试过。13 和 14 应该能用，但还没人试，欢迎[告诉我们](https://github.com/huangdaoxu/deskcraft/issues)结果。
+
+## 命令行
+
+改了马上生效，窗口里也会跟着变。
+
+```bash
+alias mousescroll=/Applications/MouseScroll.app/Contents/MacOS/MouseScroll
+mousescroll status            # 有没有在运行，现在的设置
+mousescroll on                # 反转鼠标滚轮；off 是暂停
+mousescroll vertical off      # 上下方向：on 或 off
+mousescroll horizontal on     # 左右方向：on 或 off
+mousescroll show              # 打开窗口
+mousescroll quit              # 退出
+```
+
+## 卸载
+
+先在窗口里关掉「登录时自动启动」，再从菜单栏图标退出 MouseScroll，把它拖进废纸篓。设置也不要的话，运行 `defaults delete com.local.MouseScroll`。
+
+## 自己编译
+
+需要 Xcode 或它的命令行工具（`xcode-select --install`）。
 
 ```bash
 git clone https://github.com/huangdaoxu/deskcraft.git
 cd deskcraft/macos/mouse-scroll
-
-# 本机编译并安装到 /Applications/MouseScroll.app
 ./build.sh --install
-
-# 启动并打开设置窗口
 open -a MouseScroll
 ```
 
-> 如果只想先编译到本地目录查看产物而不安装到 `/Applications`，直接执行 `./build.sh`，产物位于 `build/MouseScroll.app`。
+自己编译的不会被 macOS 拦，重新编译后权限也不用再给。
 
-## 首次使用授权步骤
-
-请先保持 macOS **系统设置 → 触控板 → 自然滚动** 为 **开启** 状态（触控板正常方向），然后按以下步骤授权：
-
-1. 点击 MouseScroll 窗口里的 **「打开系统设置授权」** 按钮（或手动前往 **系统设置 → 隐私与安全性**）。
-2. 按你的 macOS 版本操作：
-   - **macOS 27 及以上**：进入 **「系统与App保护覆盖」**，点列表左下角 **`+`**，在「应用程序」中选中 **MouseScroll**；在系统弹出的对话框中**不要点蓝色的「选取App」**，请点左边的 **「覆盖系统保护」**（否则无法在所有软件中全局生效），随后按提示点「好」→「允许」并通过触控 ID / 密码验证。
-   - **macOS 13 – 26**：进入 **「辅助功能」**，点左下角 **`+`** 添加 **MouseScroll** 并打开开关。
-3. 授权完成后 1～2 秒内，窗口顶部状态灯会自动变绿显示 **「运行中」**，无需重启 App。
-4. 分别滚一下外接鼠标滚轮、滑一下 MacBook 触控板，确认方向顺手且窗口底部实时识别提示正常。
-5. 按需打开 **「登录时自动启动」**，直接关闭窗口即可（程序会在顶部菜单栏静默运行）。
-
-## 命令行用法
-
-在 `MouseScroll.app` 运行期间，也可以直接通过命令行查询或控制（修改会立即生效并同步到设置窗口）：
-
-```bash
-APP=/Applications/MouseScroll.app/Contents/MacOS/MouseScroll
-
-$APP status              # 查看进程状态与当前配置
-$APP on                  # 开启鼠标滚轮反转
-$APP off                 # 暂停鼠标滚轮反转
-$APP vertical on|off     # 开启 / 关闭垂直（上下）反转
-$APP horizontal on|off   # 开启 / 关闭水平（左右）反转
-$APP show                # 唤出图形设置窗口
-$APP quit                # 退出后台进程
-$APP --help              # 查看帮助信息
-```
-
-如果常用命令行，可以在 `~/.zshrc` 里加一行别名：
-
-```bash
-alias mousescroll="/Applications/MouseScroll.app/Contents/MacOS/MouseScroll"
-```
-
-## 源码结构
+<details>
+<summary>给想改它的人</summary>
 
 ```text
-macos/mouse-scroll/
-├── build.sh                 # 一键编译 Swift 源码、生成图标、自签名并安装
-└── src/
-    ├── ScrollEngine.swift   # 核心 CGEventTap 滚轮拦截引擎与配置持久化
-    ├── SettingsView.swift   # 原生 SwiftUI 设置界面与实时识别状态栏
-    └── main.swift           # 程序入口、菜单栏图标、LaunchAgent 开机自启与命令行控制
+mouse-scroll/
+├── src/
+│   ├── ScrollEngine.swift   # 收滚动事件，反过来
+│   ├── SettingsView.swift   # 窗口
+│   └── main.swift           # 菜单栏图标、登录时启动、命令行
+├── lang/                    # 中英文界面文字
+├── tests/                   # run.sh 测反转的规则，lang.sh 查两种语言有没有对齐
+└── build.sh                 # 编译、安装、打包
 ```
 
-## 彻底卸载
+`tests/real.sh` 会打开打好的包，真的滚几下。它会改系统权限，所以只在 GitHub 的 Mac 上跑，每次改动都要过这一关。
 
-如需完全移除 MouseScroll 及其全部本地配置：
+怎么分清鼠标和触控板：鼠标滚轮一格一格地动，macOS 给它的事件标的是 `scrollWheelEventIsContinuous == 0`；触控板的不是 0，原样放过去。
 
-```bash
-pkill -x MouseScroll 2>/dev/null || true
-rm -rf /Applications/MouseScroll.app
-rm -f ~/Library/LaunchAgents/com.local.MouseScroll.plist
-rm -f ~/Library/Preferences/com.local.MouseScroll.plist
-```
+</details>
 
-随后可在 **系统设置 → 隐私与安全性 → 系统与App保护覆盖**（或 **辅助功能**）中选中 **MouseScroll** 点 `-` 移除权限记录。
+## 开源协议
+
+MIT，见 [LICENSE](../../LICENSE)。

@@ -10,7 +10,7 @@ APP=/Applications/MouseScroll.app BIN=/Applications/MouseScroll.app/Contents/Mac
 mkdir -p build/tests
 rm -rf "$APP"; ditto -x -k "$ZIP" /Applications
 codesign --verify --strict "$APP"
-echo "系统 $(sw_vers -productVersion)（$(uname -m)）。包里有 $(lipo -archs "$BIN")，最低系统 $(vtool -show-build "$BIN" | awk '/minos|version 1/ {print $2}' | sort -u | tr '\n' ' ')"
+echo "系统 $(sw_vers -productVersion)（$(uname -m)）。包里有 $(lipo -archs "$BIN")，最低系统 $(vtool -show-build "$BIN" | awk '$1 == "minos" {print $2}' | sort -u | tr '\n' ' ')"
 swiftc -parse-as-library tests/Real.swift -o build/tests/real
 # 用户要亲手给的权限，这里直接写进去
 sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, flags, last_modified) VALUES ('kTCCServiceAccessibility', 'com.local.MouseScroll', 0, 2, 4, 1, 0, strftime('%s','now'));"
