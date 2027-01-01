@@ -13,9 +13,9 @@ extension Serving {
         let icons = IconPresser.icons(pids)
         return icons.isEmpty || isSpilled() ? nil : icons
     }
-    /// 系统把它收进了「«」：替用户按一下再找。测试时换成假的
-    static var unfold: @Sendable ([pid_t], CGDirectDisplayID?, Flag) -> [IconPresser.Icon]? = { pids, display, movedOn in
-        Overflow.open(on: display, unless: movedOn) ? IconPresser.find(pids, within: 1, unseen: true) : nil
+    /// 系统把它收进了「«」：替用户按一下再找。返回按没按到、找没找到。测试时换成假的
+    static var unfold: @Sendable ([pid_t], CGDirectDisplayID?, Flag) -> (isOpened: Bool, icons: [IconPresser.Icon]?) = { pids, display, movedOn in
+        Overflow.open(on: display, unless: movedOn) ? (true, IconPresser.find(pids, within: 1, unseen: true)) : (false, nil)
     }
     /// 直接只放回这一个。还露不出来，就请别人都让位。isTight：知道放不下，直接让位
     func exposeBare(on display: CGDirectDisplayID?, isTight: Bool = false) async -> [IconPresser.Icon]? {
@@ -35,8 +35,12 @@ extension Serving {
         Trace.add("\(id) 没有幕布，又放不下，先请别人让位") // 日志
         var icons = await inBackground { [list] in find(list, display) }
         if icons != nil { Backstage.needsRoom.insert(key); return icons }
-        if !isOver { Self.unspillToken += 1; Trace.add("\(id) 还是放不下，替用户按系统的「«」"); icons = await inBackground { [list, mind] in unfold(list, display, mind) } } // 日志
-        if icons != nil { Backstage.needsRoom.insert(key); opened = display }
+        guard !isOver else { return nil }
+        Trace.add("\(id) 还是放不下，替用户按系统的「«」") // 日志
+        let done = await inBackground { [list, mind] in unfold(list, display, mind) }
+        if done.isOpened { Self.unspillToken += 1; opened = display } // 没找到也要记得合上
+        icons = done.icons
+        if icons != nil { Backstage.needsRoom.insert(key) }
         return icons
     }
     /// 收回去，让了位的也请回来

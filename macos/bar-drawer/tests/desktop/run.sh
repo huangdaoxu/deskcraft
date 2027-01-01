@@ -45,6 +45,10 @@ for service in Accessibility PostEvent ScreenCapture SystemPolicyAllFiles; do
 done
 launchctl kickstart -k "gui/$(id -u)/com.apple.tccd" || true; sleep 1 # 让系统重新读一遍
 
+# 云主机开着「减弱动态效果」，窗口动画就看不出来，幕布有没有跟着缩放也就测不到。改成和平常的 Mac 一样
+defaults write com.apple.universalaccess reduceMotion -bool false || true
+defaults write -g NSAutomaticWindowAnimationsEnabled -bool true
+echo "减弱动态效果：$(defaults read com.apple.universalaccess reduceMotion 2>/dev/null || echo 没设)"
 for name in Stats Boxes Cloud Clips Chat Music; do open -g "$T/$name.app"; sleep 0.5; done; sleep 3
 if [[ "${NOTCH:-0}" == 1 ]]; then open "$T/Notch.app"; sleep 1; fi
 rm -rf $APP; ditto build/BarDrawer.app $APP; mkdir -p "$HOME_DIR"

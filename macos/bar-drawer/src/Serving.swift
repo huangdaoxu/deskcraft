@@ -61,7 +61,7 @@ import ApplicationServices
         if !right, let icons = await resting(stage) {
             stage?.hold()
             if let ending = await open(icons, stage, right: false, ratio, row) { return ending }
-            Trace.add("\(id) 直接按没反应，放出来再按") // 日志
+            Self.deaf.insert(id); Trace.add("\(id) 直接按不行，放出来再按") // 日志
         }
         guard !isOver, let icons = await expose(stage, row), !icons.isEmpty else { return isOver ? .done : .crowded }
         return await open(icons, stage, right: right, ratio, row) ?? .done
@@ -97,22 +97,15 @@ import ApplicationServices
             if let active, cover != nil, let open = await inBackground({ [real] in real.read(window) }), let entries = await real.look(active, id, open) {
                 cover?.drop(); return isOver ? .done : await menu(real, entries, isRead: true, active, layout, row)
             }
-            if !isOver, layout.isCut(window.frame) { return await drawBack(window.id, icon) }
+            if !isOver, layout.isCut(window.frame), await drawBack(window, real) { return isOver ? .done : nil }
             cover?.drop(); return await watch(PanelOpener.Panel(id: window.id, natural: window.frame, placed: window.frame, window: nil), layout, row)
-        case .panel(let panel) where !isOver && panel.window == nil && layout.isCut(panel.placed): return await drawBack(panel.id, icon)
         case .panel(let panel):
             self.panel = panel
             if isOver { await shut(); return .done } // 等它弹出来的工夫，用户已经点了别处
+            if panel.window == nil, layout.isCut(panel.placed), await drawBack(nil, real) { return isOver ? .done : nil }
             try? await Task.sleep(for: .milliseconds(20)) // 新位置画出来要一两帧
             cover?.drop(); return await watch(panel, layout, row)
         }
-    }
-    /// 开在屏幕顶上，露不全，又挪不下来：再按一下关掉它，照老办法放出来再开。返回 nil 就是要照老办法来
-    private func drawBack(_ window: Int, _ icon: IconPresser.Icon) async -> Ending? {
-        Trace.add("\(id) 开在屏幕顶上，挪不下来，关掉重来") // 日志
-        await inBackground { _ = IconPresser.click(icon, right: false) { _ in } }
-        for _ in 0..<20 where await inBackground({ BarWindow.onScreen().contains { $0.id == window } }) { try? await Task.sleep(for: .milliseconds(30)) }
-        return isOver ? .done : nil
     }
     private func expose(_ stage: Backstage?, _ row: ShelfPanel) async -> [IconPresser.Icon]? {
         if let stage, stage.isActive {

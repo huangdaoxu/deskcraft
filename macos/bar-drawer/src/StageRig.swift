@@ -151,7 +151,7 @@ extension Backstage {
     /// 刚关掉又马上打开：旧的幕布等新的盖好了才撤，中间不露出还没站稳的菜单栏
     static func open(_ engine: FoldEngine, on screen: NSScreen?, clicked: @escaping (NSPoint, Bool) -> Void) async -> Backstage? {
         let old = engine.mode
-        holds += 1; defer { holds -= 1; if holds == 0 { let drops = held; held = []; drops.forEach { $0() } } }
+        holds += 1; defer { holds -= 1; if holds == 0 { release() } }
         await settled()
         guard let screen, let prepared = await StageRig.prepare(on: screen, clicked: clicked) else { return nil }
         guard engine.mode == old, !engine.staged else { return nil }

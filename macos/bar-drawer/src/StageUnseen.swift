@@ -3,7 +3,7 @@ import AppKit
 
 extension Backstage {
     /// 有 App 打开或退出了，空地就变了：谁要别人让位、谁要按「«」，重新试过再记
-    static func forgetRoom() { needsRoom = []; needsArrow = [] }
+    static func forgetRoom() { needsRoom = []; needsArrow = []; Serving.deaf = [] }
     /// 拍到一半菜单栏自己收走了，就等它回来接着拍
     func showWhenBack(_ id: String) async -> Bool {
         while await !show(id) {

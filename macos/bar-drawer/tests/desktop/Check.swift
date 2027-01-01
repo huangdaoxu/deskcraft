@@ -76,12 +76,22 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
                 check("\(mode)：\(name)", bad.isEmpty, bad.isEmpty ? "（看了 \(frames.count) 帧）" : "\(bad.count)/\(frames.count) 帧不对：" + bad.prefix(6).joined(separator: "，"))
             }
 
+            /// 折栏图标自己换好样子以后，就不能再动。盖上、揭开时画偏一点点，看着就是抖一下
+            func steady(_ name: String, since: Double) {
+                let frames = film.since(since), cell = Int(handle.minX)..<Int(handle.maxX)
+                guard let end = frames.last else { return check("\(mode)：\(name)", true, "（画面一直没变）") }
+                let bad = frames.filter { !$0.changes(from: end, film.width, x: cell, y: 0..<30).isEmpty }
+                for f in bad.prefix(3) { f.save(film.width, to: shots.appendingPathComponent("\(mode)-\(name)-\(Int((f.time - since) * 1000)).png")) }
+                check("\(mode)：\(name)", bad.isEmpty, bad.isEmpty ? "（看了 \(frames.count) 帧）" : "\(bad.count)/\(frames.count) 帧不一样，在 \(bad.prefix(6).map { "\(Int(($0.time - since) * 1000))" }.joined(separator: "、")) 毫秒")
+            }
+
             // 打开
             var start = click(spot); await pause(3)
             let log = eye.close().compactMap { entry in entry.seen.map { (time: entry.time, frame: $0) } }
             check("\(mode)：点一下，那一条弹出来", !log.isEmpty, log.first.map { ms(start, $0.time) } ?? "")
             check("\(mode)：弹出来以后大小和位置没再变", log.count == 1, log.count > 1 ? log.map { "\(ms(start, $0.time)) \($0.frame)" }.joined(separator: " → ") : "")
             calm("打开的时候，菜单栏上别的都没动", since: start, strict: true)
+            steady("打开以后，折栏图标自己也没抖", since: (log.first?.time ?? start) + 0.15)
             guard let row = drawer.row else { return }
             guard let cell = drawer.cell("Stats") else { return check("\(mode)：找得到 Stats 那一格", false) }
             // 不去点它，里面的数字也在变。它每秒变一次；刚打开的一秒要拍别的图标，后面就不能停
@@ -115,10 +125,13 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
             }
             // 关掉
             move(spot); await pause(0.8); start = click(spot)
+            let quiet = (await wait(1) { bubble() == nil } ?? now()) + 0.1
             let gone = await wait(2) { left().isEmpty }
             check("\(mode)：再点折栏图标，全收干净", gone != nil, gone.map { ms(start, $0) } ?? "\(left())")
             await pause(0.6); check("\(mode)：4 个都收着", drawer.closed == 4, "\(drawer.closed) 个")
             calm("关掉的时候，没有图标冒出来", since: start, strict: false)
+            calm("关掉以后，幕布一揭，菜单栏上什么都没动", since: quiet, strict: true)
+            steady("关掉以后，折栏图标自己也没抖", since: quiet)
             // 连开几次，看快不快
             var times: [Double] = []
             for _ in 0..<5 {

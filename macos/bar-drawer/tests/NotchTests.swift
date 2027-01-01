@@ -122,6 +122,8 @@ import AppKit
             let s = Scene("keep", fold: [chat, mail]); s.cover = CrowdTests.bar(s.out).image; s.view = { CrowdTests.bar(s.out).image }
             let stage = s.stage(108, pace: 0.15), icons = await stage.serve(chat)
             check("用户点的那个没盖住：幕布留着，接着打开，记下别在后台拍", icons?.count == 1 && stage.isActive && !stage.isBlind && Backstage.isLeaky(108))
+            stage.play([chat, mail]); let isBack = await soon(200) { s.engine.mode == .folded }
+            check("关掉内容、那一条还留着：刚放出来的收回去，不再放别的", isBack && s.world.hidden == [chat, mail] && stage.isActive)
             stage.close(immediately: true)
             var shown: Set<String> = []
             s.draw = { s in shown.formUnion([chat, mail].filter { !s.world.hidden.contains($0) }); let b = CrowdTests.bar(s.out, handle: !s.stepped); return (b.image, b.frames) }
@@ -230,7 +232,7 @@ import AppKit
             let (oldFind, oldUnfold, oldStep) = (Serving.find, Serving.unfold, Shelf.stepAside), asked = Flag()
             var aside: [Bool] = []; Shelf.stepAside = { aside.append($0) }
             defer { (Serving.find, Serving.unfold, Shelf.stepAside) = (oldFind, oldUnfold, oldStep) }
-            Serving.unfold = { _, _, _ in nil }
+            Serving.unfold = { _, _, _ in (false, nil) }
             Serving.find = { _, _ in [icon] }
             let easy = Serving(chat, e), got = await easy.exposeBare(on: 97)
             check("没有幕布、放得下：只放回这一个，别人不动", got == [icon] && e.mode == .one(chat) && aside.isEmpty); easy.putBack()
@@ -254,7 +256,10 @@ import AppKit
             Serving.find = { _, _ in nil }
             let lost = Serving(chat, e), none = await lost.exposeBare(on: 97); lost.putBack()
             check("让了位也找不到：原样收好", none == nil && e.mode == .folded && aside.last == false && s.world.hidden == [stats, chat])
-            Serving.unfold = { _, _, _ in [icon] }
+            Serving.unfold = { _, _, _ in (true, nil) }
+            let missed = Serving(chat, e), nowhere = await missed.exposeBare(on: 97)
+            check("翻开了「«」却还是没找到：记着要合上", nowhere == nil && missed.opened == 97); missed.putBack()
+            Serving.unfold = { _, _, _ in (true, [icon]) }
             let hidden = Serving(chat, e), pulled = await hidden.exposeBare(on: 97); hidden.putBack()
             check("没有幕布、让了位也放不下：替用户按系统的「«」，照样打得开", pulled == [icon] && e.mode == .folded && aside.last == false)
             e.stop()

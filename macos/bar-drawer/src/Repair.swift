@@ -131,26 +131,59 @@ extension FoldEngine {
 /// 修复时动别的进程的两个动作。
 enum SystemActions {
     /// 正常退出（不强退）画图标的程序，再打开，不抢焦点。5 秒没退出就算了。
-    /// 原来是谁起的，还由谁起。iStat Menus 的菜单栏小程序归它自己的后台服务管，直接打开的话，它不认得这一份，
+    /// 该由后台服务起的，还让它起。iStat Menus 的菜单栏小程序归它自己的后台服务管，直接打开的话，它不认得这一份，
     /// 下次打开 iStat 又会起一份。两份受同一个开关管，一起放出来要两倍的地方，哪个都放不下，点了就打不开
     @MainActor static func relaunch(_ apps: [RunningApp]) async -> Bool {
         // 进程号可能已经换给别人了，标识对得上才动
-        let targets = apps.compactMap { a in NSRunningApplication(processIdentifier: a.pid).flatMap { $0.bundleIdentifier == a.id ? (app: $0, path: a.path) : nil } }
-        let pids = targets.map(\.app.processIdentifier), list = await inBackground { launchctl(["list"]) }
-        let jobs = Dictionary(grouping: targets.compactMap { t in job(of: t.app.processIdentifier, in: list).map { (path: t.path, name: $0) } }, by: \.path)
-        for t in targets { t.app.terminate() }
-        for _ in 0..<50 where pids.contains(where: { kill($0, 0) == 0 }) { try? await Task.sleep(for: .milliseconds(100)) }
-        if pids.contains(where: { kill($0, 0) == 0 }) { return false }
-        for path in Set(apps.map(\.path)) {
-            if let names = jobs[path] {
-                // 有的服务退出后会自己回来，已经在跑的再叫一次也不会多一份
-                for name in Set(names.map(\.name)) { _ = await inBackground { launchctl(["kickstart", "gui/\(getuid())/\(name)"]) } }
-                continue
-            }
-            let quietly = NSWorkspace.OpenConfiguration(); quietly.activates = false
-            do { _ = try await NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: quietly) } catch { return false }
+        let targets = apps.compactMap { a in NSRunningApplication(processIdentifier: a.pid).flatMap { $0.bundleIdentifier == a.id ? (app: $0, path: a.path, family: a.family) : nil } }
+        func isAlive(_ app: NSRunningApplication) -> Bool { kill(app.processIdentifier, 0) == 0 }
+        // 先查清楚是谁起的，再请它们退出：退出以后就查不到了
+        let list = await inBackground { launchctl(["list"]) }
+        var jobs: [String: Set<String>] = [:]
+        for t in targets {
+            let pid = t.app.processIdentifier, program = t.app.executableURL?.path ?? "", family = t.family
+            if let name = await inBackground({ job(of: pid, in: list) ?? idle(family, in: list).first { isRunning(program, by: launchctl(["print", "gui/\(getuid())/\($0)"])) } }) { jobs[t.path, default: []].insert(name) }
         }
-        return true
+        for t in targets { t.app.terminate() }
+        for _ in 0..<50 where targets.contains(where: { isAlive($0.app) }) { try? await Task.sleep(for: .milliseconds(100)) }
+        let stuck = Set(targets.filter { isAlive($0.app) }.map(\.path))
+        var isDone = stuck.isEmpty
+        for path in Set(apps.map(\.path)).subtracting(stuck) { // 有一个不肯退，别的也要重新打开
+            if let names = jobs[path], await revive(names) { continue }
+            // 自己已经回来了的，别再开一份。后台服务叫不起来的（被停用了）就直接打开，单独开着总比没有强
+            if NSWorkspace.shared.runningApplications.contains(where: { $0.bundleURL?.path == path }) { continue }
+            let quietly = NSWorkspace.OpenConfiguration(); quietly.activates = false
+            do { _ = try await NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: quietly) } catch { isDone = false }
+        }
+        return isDone
+    }
+    /// 同一家的、现在没在跑的后台服务。以前的「修复」会把程序单独打开，管它的服务就闲着，这回还给它
+    nonisolated static func idle(_ family: [String], in list: String) -> [String] {
+        list.split(separator: "\n").compactMap { let p = $0.split(separator: "\t"); return p.count == 3 && p[0] == "-" && family.contains(where: p[2].hasPrefix) ? String(p[2]) : nil }
+    }
+    /// 这个服务起的是不是它。text 是 launchctl print 打印的，写的可能是完整路径，也可能是从外层 App 里算起的
+    nonisolated static func isRunning(_ program: String, by text: String) -> Bool {
+        text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.contains {
+            for start in ["program identifier = ", "program = "] where $0.hasPrefix(start) {
+                let path = $0.dropFirst(start.count).replacingOccurrences(of: #" \(mode: \d+\)$"#, with: "", options: .regularExpression)
+                return !path.isEmpty && (program == path || program.hasSuffix("/" + path))
+            }
+            return false
+        }
+    }
+    /// 让后台服务把它们重新起来，等到都在跑。3 秒还没起来就是 false
+    @MainActor private static func revive(_ jobs: Set<String>) async -> Bool {
+        for name in jobs { _ = await inBackground { launchctl(["kickstart", "gui/\(getuid())/\(name)"]) } }
+        for _ in 0..<20 {
+            let list = await inBackground { launchctl(["list"]) }
+            if jobs.allSatisfy({ isRunning($0, in: list) }) { return true }
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+        Trace.add("后台服务没起来，直接打开") // 日志
+        return false
+    }
+    nonisolated static func isRunning(_ job: String, in list: String) -> Bool {
+        list.split(separator: "\n").contains { let p = $0.split(separator: "\t"); return p.count == 3 && p[2] == job && p[0] != "-" }
     }
     /// 这个进程归哪个后台服务管，普通打开的是 nil。list 是 launchctl list 打印的：每行是进程号、上次的退出码、名字，
     /// 普通打开的 App 名字都以 application. 开头

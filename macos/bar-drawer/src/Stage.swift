@@ -127,7 +127,8 @@ import AppKit
         work = Task { [weak self] in await self?.run(ids) }
     }
     func run(_ ids: [String]) async {
-        guard !Self.isLeaky(rig.displayID) else { return } // 这块屏幕刚才没盖住，先照旧样子画，用户点了再放
+        // 这块屏幕刚才没盖住，先照旧样子画，用户点了再放。刚才点开时放出来的，趁幕布还在收回去
+        if Self.isLeaky(rig.displayID) { if isMine, !Task.isCancelled, engine.mode != old || isSolo { retreat() }; return }
         func width(_ id: String) -> Double { book.width(of: id) ?? 0 }
         let seen = await outsiders(ids)
         if isClosed || Task.isCancelled { return }
@@ -210,7 +211,7 @@ import AppKit
                 if isClear == false { giveUp() }
                 return nil
             }
-            if room, still, isCramped(id) { return nil }
+            if room, still, await isCramped(id) { return nil }
             // 只为拍照换人时先收掉旧图标、等回到 before 再放新的，避免淡出残影叠进新图标；用户点开不等
             if still, !crowd.ids.isEmpty || (onStage != nil && onStage != id) {
                 guard await vacate(mine) else { return nil }

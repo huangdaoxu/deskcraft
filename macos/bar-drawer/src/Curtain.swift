@@ -9,7 +9,6 @@ import AppKit
     private let window = NSPanel.covering()
     // 「«」翻开时，系统也可能占用刘海左边的 App 菜单。只在翻开前补上这一截，
     // 不伸缩正在显示的窗口，也不把左边算进能摆图标的空地。
-    private let hasNotch: Bool
     private var leftImage: CGImage?, leftWindow: NSPanel?
     private var panels: [NSPanel] { [window] + [leftWindow].compactMap { $0 } }
     private var leftArea: CGRect { CGRect(x: 0, y: 0, width: area.minX, height: area.height) }
@@ -49,7 +48,6 @@ import AppKit
     /// icons：拉上那一刻的图标，底是透明的。clicked：点在画面上的哪里（屏幕坐标），是不是右键。
     init(_ camera: Camera, _ icons: CGImage, _ runs: Runs, on screen: NSScreen, clicked: @escaping (NSPoint, Bool) -> Void) {
         self.camera = camera; fill = camera.fill; isFixed = Self.isOpaque(camera.fill)
-        hasNotch = screen.hasNotch
         let span = runs.changing(notch: screen.notchEdge), height = screen.menuBarHeight, s = camera.scale
         // 窗口只能放在整点上，刘海的边却在半点。不先取整，图标会偏半个点，拉上、撤掉时就抖一下
         let left = span.lowerBound.rounded(.down), wide = span.upperBound.rounded(.down) - left
@@ -98,11 +96,8 @@ import AppKit
         if view.image != nil, isFixed { return true }
         guard let ground = await camera.ground() else { return false }
         let fill = fill, icons = icons, area = area, handleArea = handleArea
-        let seen = (hasNotch || fill != nil) && view.image == nil ? await camera.view() : nil
-        if hasNotch, view.image == nil, area.minX > 0 {
-            // 只取开场时的画面。翻开以后再拍，可能把刚冒出来的图标也留在幕布上。
-            leftImage = seen?.cropping(to: leftArea) ?? Self.compose(ground, fill, icons, leftArea)
-        }
+        // 上一场的幕布还没撤时，眼前看到的是它，不能拿来对照
+        let seen = fill != nil && view.image == nil && Self.active.isEmpty ? await camera.view() : nil
         guard let picked = await inBackground({ Self.pick(ground: ground, fill: fill, icons: icons, view: seen, area: area, handleLocal: handleArea) }) else { return false }
         if picked.usesView { isFixed = true; Trace.add("拼出来的画面和眼前的不一样，改用整屏截图") }
         shown = picked.image; view.image = NSImage(cgImage: picked.image, size: window.frame.size); return true
@@ -139,7 +134,12 @@ import AppKit
     }
     /// 等窗口列表也确认两截都在菜单栏前面，再让系统翻开。全屏收着时一起藏着、一起回来。
     func protectOverflow(unless stale: Flag) async -> Bool {
-        guard hasNotch, area.minX > 0 else { return true }
+        guard area.minX > 0 else { return true }
+        // 现拍，不用开场时的：那一条开着的时候，用户可能换了 App，左边的菜单早就不一样了。这时还没翻开，拍不到冒出来的图标
+        if leftWindow == nil {
+            leftImage = nil
+            for _ in 0..<3 where leftImage == nil { leftImage = await camera.view()?.cropping(to: leftArea) }
+        }
         guard let leftImage, leftImage.width == Int(leftArea.width), leftImage.height == Int(leftArea.height),
               !stale.isSet, !isRetired, !isSliding, Self.active.contains(where: { $0 === self }) else { return false }
         if leftWindow == nil {

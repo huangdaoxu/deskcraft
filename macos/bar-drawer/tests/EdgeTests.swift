@@ -6,6 +6,10 @@ extension EngineTests {
     @MainActor static func whoStarted() {
         let list = "PID\tStatus\tLabel\n8424\t0\tapplication.com.example.stats.568501023.568501028\n-\t0\tcom.example.idle\n80675\t0\tcom.example.stats.sm\n675\t0\tcom.example.other"
         check("重开：认得出是后台服务起的，还是普通打开的", SystemActions.job(of: 80675, in: list) == "com.example.stats.sm" && SystemActions.job(of: 8424, in: list) == nil && SystemActions.job(of: 675, in: list) == "com.example.other" && SystemActions.job(of: 1, in: list) == nil && SystemActions.job(of: 1, in: "") == nil)
+        check("重开：看得出后台服务起来了没有", SystemActions.isRunning("com.example.stats.sm", in: list) && !SystemActions.isRunning("com.example.idle", in: list) && !SystemActions.isRunning("com.example.none", in: list))
+        let app = "/Applications/Stats.app/Contents/Resources/Bar.app/Contents/MacOS/Bar", family = ["com.example.idle.bar", "com.example.idle"]
+        check("重开：单独开着的，找得到闲着的那个服务", SystemActions.idle(family, in: list) == ["com.example.idle"] && SystemActions.idle(["com.other"], in: list).isEmpty)
+        check("重开：服务起的是不是它，看程序在哪", SystemActions.isRunning(app, by: "x = {\n\tprogram identifier = Contents/Resources/Bar.app/Contents/MacOS/Bar (mode: 2)\n}") && SystemActions.isRunning(app, by: "\tprogram = \(app)\n") && !SystemActions.isRunning(app, by: "\tprogram identifier = Contents/MacOS/Agent (mode: 2)") && !SystemActions.isRunning(app, by: ""))
     }
     /// 收起以后，系统给同一个程序换了个键，新记录还是关着的
     @MainActor static func rekeyed() {

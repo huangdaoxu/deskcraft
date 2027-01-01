@@ -95,7 +95,8 @@ import SwiftUI
             // 气泡靠 AXPress 点开时 App 往往没被激活，点别处不会自己关；等一会还不关就替它关
             if force || last?.isPopover == true { await last?.dismiss(clicked: !force) }
             // 点了别处，面板多半自己就关了。用户钉住的还开着，就让它留在菜单栏上
-            if let last, await !last.gone(within: 0.6) {
+            // 收着直接按开的，面板不靠菜单栏上的图标，照常收就行
+            if let last, last.icon?.isResting != true, await !last.gone(within: 0.6) {
                 if let made, made.isActive { made.leave(Set(last.open.map(\.id))) } else { last.leaveOpen() }
                 return then()
             }

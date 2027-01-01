@@ -7,10 +7,11 @@ extension Backstage {
     private static var closings = 0
     /// 正在拉新的幕布，旧的先别撤：撤的动作排在 held 里，等新的盖好再做
     static var holds = 0, held: [@MainActor () -> Void] = []
+    static func release() { let drops = held; held = []; drops.forEach { $0() } }
     /// 菜单栏还在动，下一场要等前面几场都揭完，最多两秒。
     /// atOnce：用户要点菜单栏上别的图标，图标一淡完就揭。不能更早：系统放出一个图标至少让它待满 0.75 秒，那时揭开就全看见了
     static func settled(atOnce: Bool = false) async {
-        if atOnce { for rush in Array(closing.values) { rush() } }
+        if atOnce { for rush in Array(closing.values) { rush() }; release() }
         let end = awakeTime() + 2
         while !closing.isEmpty, awakeTime() < end { try? await Task.sleep(for: .milliseconds(30)) }
     }
@@ -53,7 +54,10 @@ extension Backstage {
         var isRushed = false
         func once(_ note: String) {
             guard closing.removeValue(forKey: number) != nil else { return }
-            if holds > 0, !isRushed { held.append(drop) } else { drop() }
+            if holds > 0, !isRushed {
+                held.append(drop)
+                Task { try? await Task.sleep(for: .seconds(1.5)); drop() } // 新的迟迟盖不上（屏幕睡了，截图没有回音），也不能一直留着
+            } else { drop() }
             lift(note)
         }
         closing[number] = { isRushed = true }
@@ -66,7 +70,7 @@ extension Backstage {
             // 先等它该淡完，再看恢复没有。刚拨完开关时，截图里它会先没了，几十毫秒后又冒出来慢慢淡，早看的不作数
             try? await Task.sleep(for: .seconds(max(0, soonest - awakeTime())))
             await tidy?()
-            await restored(rig.bar, scale: rig.scale, front, spillEdge: tidy == nil ? nil : rig.notch, isRushed: { isRushed })
+            await restored(rig.bar, scale: rig.scale, front, spillEdge: tidy == nil ? nil : rig.notch ?? rig.leftCovering().map { $0.area.maxX / rig.scale }, isRushed: { isRushed })
             once(isRushed ? "用户点了菜单栏" : "菜单栏恢复了") // 日志
             latest.cancel()
         }

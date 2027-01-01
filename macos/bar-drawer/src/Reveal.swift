@@ -179,6 +179,9 @@ enum IconPresser {
         guard !SystemBar.isAway(at: point) else { return true }
         through(true)
         usleep(60_000) // 刚说好让鼠标穿过，要一小会儿才生效
+        // 它报的可能是老地方，那里现在站着别人：宁可没反应，也不能点开别人的
+        var mine: pid_t = 0
+        if let who = owner(of: point), who != getpid(), AXUIElementGetPid(icon.item.element, &mine) == .success, who != mine { through(false); return true }
         click(at: point, right: right)
         through(false)
         return true
