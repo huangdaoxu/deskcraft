@@ -1,20 +1,21 @@
-# BarDrawer
+<p align="center"><img src="./images/icon.png" width="112" alt=""></p>
+<h1 align="center">BarDrawer</h1>
+<p align="center"><b>Fuck Bartender. This is the open-source Bartender.</b></p>
+<p align="center">
+  <a href="https://github.com/huangdaoxu/deskcraft/releases/download/bar-drawer-v0.1.2/BarDrawer-0.1.2.zip"><img src="https://img.shields.io/badge/Download-BarDrawer-0A84FF?style=for-the-badge&logo=apple&logoColor=white" alt="Download BarDrawer"></a>
+</p>
+<p align="center">macOS 27 or later · Apple silicon · about 2 MB · free and open source</p>
+<p align="center">English · <a href="./README.zh-CN.md">简体中文</a> · <a href="../../README.md">More tools from DeskCraft</a></p>
 
-English | [简体中文](./README.zh-CN.md) | [← Back to DeskCraft](../../README.md)
-
-**Fuck Bartender. This is the open-source Bartender.**
+<p align="center"><img src="./images/demo.webp" width="640" alt="Clicking the BarDrawer icon: the folded icons drop down in a row, and a system monitor and a cloud drive menu open right below it"><br><sub>Recorded on macOS 27 with sample apps. Pauses are trimmed.</sub></p>
 
 Too many menu bar icons? Fold them into BarDrawer. Click its icon and the folded ones drop down in a row right below, looking exactly as they do in the menu bar. Click one, and its menu or panel opens under that row and works as usual. The menu bar above doesn't move.
 
-![BarDrawer open: folded icons in a row, with an open panel right below](./images/row.png)
-
-**[Download the latest version](https://github.com/huangdaoxu/deskcraft/releases?q=BarDrawer)** · macOS 27 or later · Apple silicon · free and MIT licensed
-
 ## Why
 
-Bartender is paid and closed source. When something breaks, all you can do is wait for an update.
+Bartender costs money and its source is closed. When something breaks, all you can do is wait, and a new macOS can mean a new version to buy: [Bartender 6 doesn't cover macOS 27, Bartender 7 does](https://macbartender.com/Bartender6/support).
 
-BarDrawer works differently. In System Settings → Menu Bar, macOS already has an "Allow in the Menu Bar" switch for every app, and BarDrawer simply flips those switches for you. It uses no private APIs and changes nothing else in the system, so macOS upgrades are less likely to break it. The whole thing is about 7,500 lines of Swift, small enough to read and to change.
+BarDrawer works differently. In System Settings → Menu Bar, macOS already has an "Allow in the Menu Bar" switch for every app, and BarDrawer simply flips those switches for you. It uses no private APIs and changes nothing else in the system, so macOS upgrades are less likely to break it. If one does, the code is all here, about 8,700 lines of Swift, and anyone can fix it.
 
 ## What it does
 
@@ -23,16 +24,21 @@ BarDrawer works differently. In System Settings → Menu Bar, macOS already has 
 - **No more notch trouble.** Icons that don't fit beside the notch are all reachable once they're folded.
 - **Works in full screen.** Move the pointer to the top of the screen and click BarDrawer. The row stays and keeps working after the menu bar has slid away.
 - **Everything comes back.** Quitting puts every icon back in the menu bar. If BarDrawer crashes or is force quit, a small helper process puts them back within a second. And you can always turn the switches on yourself in System Settings.
-- **Light and quiet.** The app is under 2 MB. It never goes online and collects nothing.
+- **Light and quiet.** The app is about 2 MB. It never goes online and collects nothing.
 - **English and Simplified Chinese.** It follows your system language: Simplified Chinese on Simplified Chinese systems, English everywhere else.
 
-![The Arrange page: drag icons to decide which stay and which fold](./images/arrange.png)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./images/arrange-dark.webp">
+    <img src="./images/arrange.webp" width="720" alt="The Arrange page: drag icons to decide which stay and which fold">
+  </picture>
+</p>
 
 ## Install
 
 ### Download
 
-1. Get `BarDrawer-<version>.zip` from [Releases](https://github.com/huangdaoxu/deskcraft/releases?q=BarDrawer), unzip it, and drag BarDrawer into Applications.
+1. [Download BarDrawer](https://github.com/huangdaoxu/deskcraft/releases/download/bar-drawer-v0.1.2/BarDrawer-0.1.2.zip), unzip it, and drag it into Applications.
 2. Open it. macOS will say it can't verify the developer, because BarDrawer isn't signed with a paid Apple certificate. Click Done, open System Settings → Privacy & Security, scroll down to BarDrawer, and click Open Anyway. You only do this once.
 3. Follow the welcome steps, then drag icons into "Fold into BarDrawer".
 
@@ -102,7 +108,8 @@ Right-click the BarDrawer icon and choose "Quit BarDrawer". All icons go back, a
 
 Settings are kept in `~/Library/Application Support/BarDrawer`, which you can delete too. If you built it yourself, `./build.sh --uninstall` cleans up everything in one go.
 
-## For developers
+<details>
+<summary>For developers</summary>
 
 ```text
 bar-drawer/
@@ -110,11 +117,14 @@ bar-drawer/
 ├── lang/                # Interface text in English and Chinese
 ├── tests/               # Tests, which never touch your real menu bar
 ├── build.sh             # Build, install, package, uninstall
+├── prototype.html       # A clickable mock-up of the app as it is now. Just double-click it (Chinese)
 ├── PRD.zh-CN.md         # Requirements, including what isn't done yet (Chinese)
 └── DESIGN.zh-CN.md      # Why it works this way, and pitfalls we hit (Chinese)
 ```
 
 Tests: `tests/run.sh` (folding logic), `tests/ui.sh` (interface), `tests/app_test.sh` (launch, quit, recovery after a crash) and `tests/lang.sh` (both languages in step). `tests/desktop/run.sh` clicks through the real thing with a real pointer and checks every frame of the menu bar. With `MONKEY=1` it clicks around at random for six minutes instead, and prints a seed that replays the same clicks. It changes system permissions, so it only runs on GitHub's machines. GitHub runs all of them on every change, except the random one.
+
+</details>
 
 ## License
 
