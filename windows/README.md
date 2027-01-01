@@ -1,22 +1,7 @@
-# Windows Utilities
+# DeskCraft for Windows
 
-English | [简体中文](./README.zh-CN.md)
+English | [简体中文](./README.zh-CN.md) | [← Back to DeskCraft](../README.md)
 
-This directory hosts lightweight, self-compiled desktop utilities for Windows.
+There's nothing here yet. Windows tools are planned, in the same spirit as the Mac ones: small, free, open source, and never online.
 
-## Tools
-
-*No tools published yet — stay tuned!*
-
-## Directory Convention
-
-Each Windows tool lives in its own subfolder:
-
-```text
-windows/
-└── <tool-name>/
-    ├── README.md          # English documentation
-    ├── README.zh-CN.md    # Simplified Chinese documentation
-    ├── build.ps1          # Local build script
-    └── src/               # Source code
-```
+What annoys you about Windows every day? [Tell me](https://github.com/huangdaoxu/deskcraft/issues/new), and it may become the first tool.

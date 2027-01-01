@@ -1,22 +1,7 @@
-# Windows 工具目录
+# DeskCraft 的 Windows 工具
 
-[English](./README.md) | 简体中文
+[English](./README.md) | 简体中文 | [← 返回 DeskCraft](../README.zh-CN.md)
 
-本目录用于存放轻量、透明、可本地自编译的 Windows 桌面小工具。
+这里还没有东西。打算做，和 Mac 上的几个一样：小、免费、开源、不联网。
 
-## 工具列表
-
-*即将陆续上架，敬请期待。*
-
-## 目录规范
-
-每个 Windows 工具独立放置在一个子目录中：
-
-```text
-windows/
-└── <tool-name>/
-    ├── README.md          # 英文文档
-    ├── README.zh-CN.md    # 简体中文文档
-    ├── build.ps1          # 本地编译脚本
-    └── src/               # 源代码
-```
+用 Windows 时，有什么天天让你心烦的小事？[告诉我](https://github.com/huangdaoxu/deskcraft/issues/new)，说不定它就是第一个。

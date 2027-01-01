@@ -20,7 +20,7 @@ final class LaunchAgentManager: ObservableObject {
         do {
             if enable {
                 guard let executablePath = Bundle.main.executablePath else {
-                    lastError = "无法定位程序路径"
+                    lastError = String(localized: "无法定位程序路径")
                     return
                 }
                 let dir = plistURL.deletingLastPathComponent()
@@ -41,7 +41,7 @@ final class LaunchAgentManager: ObservableObject {
                 isEnabled = false
             }
         } catch {
-            lastError = "操作失败：\(error.localizedDescription)"
+            lastError = String(localized: "操作失败：\(error.localizedDescription)")
             isEnabled = FileManager.default.fileExists(atPath: plistURL.path)
         }
     }
@@ -76,21 +76,13 @@ enum CLIHandler {
                 deliverImmediately: true
             )
             if !isRunning() {
-                print("（提示：MouseScroll 后台进程当前未运行，请执行 open -a MouseScroll 启动）")
+                print(String(localized: "（MouseScroll 没在运行，用 open -a MouseScroll 打开它）"))
             }
         }
 
         switch cmd {
         case "--help", "-h", "help":
-            print("""
-            MouseScroll 命令行用法：
-              status               查看运行状态与当前配置
-              on | off             开启 / 暂停鼠标滚轮反转
-              vertical on | off    开启 / 关闭垂直（上下）滚轮反转
-              horizontal on | off  开启 / 关闭水平（左右）滚轮反转
-              show                 唤出图形设置页面
-              quit                 退出正在运行的 MouseScroll
-            """)
+            print(String(localized: "cli.help"))
             return 0
 
         case "status", "--status":
@@ -98,42 +90,42 @@ enum CLIHandler {
             let enabled = defaults.bool(forKey: ScrollEngine.Keys.enabled)
             let vertical = defaults.bool(forKey: ScrollEngine.Keys.reverseVertical)
             let horizontal = defaults.bool(forKey: ScrollEngine.Keys.reverseHorizontal)
-            print("进程状态: \(running ? "运行中" : "未运行")")
-            print("总开关: \(enabled ? "开启" : "暂停")")
-            print("垂直反转: \(vertical ? "开启" : "关闭")")
-            print("水平反转: \(horizontal ? "开启" : "关闭")")
+            print(running ? String(localized: "正在运行") : String(localized: "没在运行"))
+            print(String(localized: "反转鼠标滚轮：\(word(enabled))"))
+            print(String(localized: "上下方向：\(word(vertical))"))
+            print(String(localized: "左右方向：\(word(horizontal))"))
             return 0
 
         case "on", "--on":
             defaults.set(true, forKey: ScrollEngine.Keys.enabled)
             notifyRunningApp()
-            print("已开启鼠标滚轮反转")
+            print(String(localized: "反转鼠标滚轮：\(word(true))"))
             return 0
 
         case "off", "--off":
             defaults.set(false, forKey: ScrollEngine.Keys.enabled)
             notifyRunningApp()
-            print("已暂停鼠标滚轮反转")
+            print(String(localized: "反转鼠标滚轮：\(word(false))"))
             return 0
 
         case "vertical":
             guard flags.count >= 2, let val = parseBool(flags[flags.index(after: flags.startIndex)]) else {
-                print("用法: vertical on | off")
+                print("MouseScroll vertical on | off")
                 return 1
             }
             defaults.set(val, forKey: ScrollEngine.Keys.reverseVertical)
             notifyRunningApp()
-            print("垂直滚轮反转已设为：\(val ? "开启" : "关闭")")
+            print(String(localized: "上下方向：\(word(val))"))
             return 0
 
         case "horizontal":
             guard flags.count >= 2, let val = parseBool(flags[flags.index(after: flags.startIndex)]) else {
-                print("用法: horizontal on | off")
+                print("MouseScroll horizontal on | off")
                 return 1
             }
             defaults.set(val, forKey: ScrollEngine.Keys.reverseHorizontal)
             notifyRunningApp()
-            print("水平滚轮反转已设为：\(val ? "开启" : "关闭")")
+            print(String(localized: "左右方向：\(word(val))"))
             return 0
 
         case "show", "--show":
@@ -152,15 +144,16 @@ enum CLIHandler {
                 userInfo: nil,
                 deliverImmediately: true
             )
-            print("已发送退出指令")
+            print(String(localized: "已经请 MouseScroll 退出"))
             return 0
 
         default:
-            print("未知命令：\(cmd)。使用 --help 查看帮助。")
+            print(String(localized: "不认识 \(cmd)，用 --help 看用法"))
             return 1
         }
     }
 
+    private static func word(_ on: Bool) -> String { on ? String(localized: "开") : String(localized: "关") }
     private static func parseBool(_ str: String) -> Bool? {
         switch str.lowercased() {
         case "on", "true", "1": return true
@@ -236,18 +229,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     button.image?.isTemplate = true
                 }
                 let menu = NSMenu()
-                let toggleItem = NSMenuItem(title: "启用鼠标滚轮反转", action: #selector(toggleEnabledFromMenu), keyEquivalent: "")
+                let toggleItem = NSMenuItem(title: String(localized: "启用鼠标滚轮反转"), action: #selector(toggleEnabledFromMenu), keyEquivalent: "")
                 toggleItem.target = self
                 menu.addItem(toggleItem)
                 self.toggleMenuItem = toggleItem
 
-                let settingsItem = NSMenuItem(title: "打开设置…", action: #selector(showSettingsWindow), keyEquivalent: ",")
+                let settingsItem = NSMenuItem(title: String(localized: "打开设置…"), action: #selector(showSettingsWindow), keyEquivalent: ",")
                 settingsItem.target = self
                 menu.addItem(settingsItem)
 
                 menu.addItem(.separator())
 
-                let quitItem = NSMenuItem(title: "退出 MouseScroll", action: #selector(handleExternalQuit), keyEquivalent: "q")
+                let quitItem = NSMenuItem(title: String(localized: "退出 MouseScroll"), action: #selector(handleExternalQuit), keyEquivalent: "q")
                 quitItem.target = self
                 menu.addItem(quitItem)
 
@@ -286,7 +279,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 let rootView = SettingsView(engine: self.engine, launchManager: self.launchManager)
                 let hosting = NSHostingController(rootView: rootView)
                 let win = NSWindow(contentViewController: hosting)
-                win.title = "MouseScroll 设置"
+                win.title = String(localized: "MouseScroll 设置")
                 win.styleMask = [.titled, .closable, .miniaturizable]
                 win.isReleasedWhenClosed = false
                 win.delegate = self

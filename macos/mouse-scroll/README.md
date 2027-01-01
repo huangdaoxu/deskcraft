@@ -1,117 +1,115 @@
-# MouseScroll
+<p align="center"><img src="./images/icon.png" width="112" alt=""></p>
+<h1 align="center">MouseScroll</h1>
+<p align="center"><b>The mouse wheel one way, the trackpad the other.</b></p>
+<p align="center">
+  <a href="https://github.com/huangdaoxu/deskcraft/releases/download/mouse-scroll-v1.0.0/MouseScroll-1.0.0.zip"><img src="https://img.shields.io/badge/Download-MouseScroll-0A84FF?style=for-the-badge&logo=apple&logoColor=white" alt="Download MouseScroll"></a>
+</p>
+<p align="center">macOS 13 or later · Apple silicon and Intel · under 1 MB · free and open source</p>
+<p align="center">English · <a href="./README.zh-CN.md">简体中文</a> · <a href="../../README.md">More tools from DeskCraft</a></p>
 
-English | [简体中文](./README.zh-CN.md) | [← Back to DeskCraft](../../README.md)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./images/window-dark.webp">
+    <img src="./images/window.webp" width="520" alt="The MouseScroll window: the mouse wheel is reversed, the trackpad isn't touched">
+  </picture>
+</p>
 
-**A tiny (~500 KB), zero-network, self-compiled macOS utility that reverses external mouse wheel scrolling without touching your MacBook trackpad.**
+macOS has one Natural Scrolling switch, and your mouse and trackpad share it. Set it for the trackpad and the mouse wheel goes the wrong way. Set it for the mouse and the trackpad does.
 
-## Why This Exists
+MouseScroll reverses only the mouse wheel. Your trackpad stays exactly as it is.
 
-On macOS, the built-in **Natural Scrolling** setting is shared globally between the trackpad and external mice (`com.apple.swipescrolldirection`). Changing it for a traditional mouse wheel flips the MacBook trackpad the wrong way.
+## What you get
 
-Instead of installing heavy vendor drivers (like Logi Options+) or trusting opaque prebuilt binaries with high-privilege macOS input permissions, **MouseScroll** gives you ~400 lines of plain, auditable Swift code that you can inspect yourself and compile locally in seconds.
+- **Only the mouse changes.** Trackpad scrolling goes through untouched.
+- **Up and down, left and right.** Each has its own switch, so tilting wheels and thumb wheels work too, such as those on Logitech MX mice.
+- **You can see that it works.** Scroll, and the window tells you whether that was the mouse or the trackpad, and whether it was reversed.
+- **Set it once.** It can open at login and sit quietly in the menu bar. If macOS pauses it, for example after sleep, it starts again by itself.
+- **Nothing hidden.** It never goes online and uses only Apple's own frameworks. The whole thing is about 800 lines of Swift.
 
-## Features
+## Install
 
-- **Independent mouse wheel reversal** — Distinguishes discrete mouse wheels (`scrollWheelEventIsContinuous == 0`) from continuous trackpad gestures (`!= 0`), reversing only the mouse while passing trackpad events through untouched.
-- **Vertical & horizontal toggles** — Reverse vertical scroll (enabled by default) and optionally reverse horizontal tilt-wheel / thumb-wheel scroll.
-- **Native SwiftUI settings UI & menu bar icon** — Clean macOS settings window, optional menu bar quick toggle, single-instance protection, and a live device monitor showing whether your last scroll came from a mouse or the trackpad.
-- **CLI control built in** — Check status or toggle settings directly from the terminal with real-time sync to the running app.
-- **Launch at Login** — Transparent user-level `~/Library/LaunchAgents/com.local.MouseScroll.plist` toggle, starting quietly in the menu bar (`--background`).
-- **Auto-recovery** — Automatically re-enables the event tap if macOS temporarily times it out or after waking from sleep.
+1. [Download MouseScroll](https://github.com/huangdaoxu/deskcraft/releases/download/mouse-scroll-v1.0.0/MouseScroll-1.0.0.zip), unzip it, and drag it into Applications.
+2. Open it. macOS will say it can't verify the developer, because MouseScroll isn't signed with a paid Apple certificate. Click Done, open System Settings → Privacy & Security, scroll down to MouseScroll, and click Open Anyway. You only do this once.
+3. In the MouseScroll window, click **Open System Settings** and allow it:
+   - **macOS 27.3 or later:** in System & App Protection Override, click **+** and choose MouseScroll. When macOS asks, pick **Override System Protections**, not the blue button for choosing apps, or it won't work everywhere. Then confirm.
+   - **Earlier versions:** in Accessibility, turn on MouseScroll.
+4. The light in the window turns green. Leave Natural Scrolling on in System Settings, and both devices now scroll the way you expect.
 
-## Security & Auditability
+After you update to a new version, macOS may ask for that permission again. If MouseScroll keeps waiting for it, remove MouseScroll from the list with **–** and add it again.
 
-Because macOS requires an Accessibility-level permission to modify global scroll events, MouseScroll is intentionally minimal so you can audit the entire codebase in 2 minutes:
+## Why it needs that permission
 
-- **Zero networking** — No `URLSession`, sockets, analytics, crash reporters, or auto-updaters.
-- **Zero third-party dependencies** — Links only Apple system frameworks (`Cocoa`, `SwiftUI`, `CoreGraphics`).
-- **Minimal event mask** — Subscribes strictly to `CGEventType.scrollWheel`. It never subscribes to keyboard input, mouse clicks, or screen content.
-- **Verify it yourself** after building:
-  ```bash
-  # Inspect linked frameworks (only Apple /System/Library and /usr/lib)
-  otool -L /Applications/MouseScroll.app/Contents/MacOS/MouseScroll
+macOS has no permission for scrolling alone. Any app that changes the direction needs this big one, and with it an app could do far more, such as controlling other apps. So don't take our word for what MouseScroll does with it:
 
-  # Verify zero open network sockets while running
-  lsof -nP -i -a -p "$(pgrep -x MouseScroll)"
-  ```
+- It asks macOS for scroll events and nothing else: no keys, no clicks, no screen. That is [one line in `ScrollEngine.swift`](./src/ScrollEngine.swift), next to the code that reverses them.
+- The download is built by GitHub from the source you see here. Every step is public in [Actions](https://github.com/huangdaoxu/deskcraft/actions/workflows/mouse-scroll.yml).
+- You can check the app on your own Mac:
 
-## Requirements
+```bash
+# Uses only Apple's frameworks
+otool -L /Applications/MouseScroll.app/Contents/MacOS/MouseScroll
+# Has no network connections: this prints nothing
+lsof -nP -i -a -p "$(pgrep -x MouseScroll)"
+```
 
-- macOS 13.0 (Ventura) or later (tested on Apple Silicon / macOS 27.3)
-- Xcode Command Line Tools (`xcode-select --install`) or Xcode
+Still not convinced? [Build it yourself](#build-it-yourself). It takes a few seconds.
 
-## Quick Start (Build & Install)
+## Current limits
+
+- Mice that scroll smoothly instead of in steps, such as Apple's Magic Mouse, look like a trackpad to macOS, so they aren't reversed. A mouse driver's smooth scrolling option can have the same effect.
+- Every new version is tested on macOS 15, 26 and 27. It should run on 13 and 14, but nobody has tried yet. [Tell us](https://github.com/huangdaoxu/deskcraft/issues) if you do.
+
+## Command line
+
+Changes apply right away and show up in the window too.
+
+```bash
+alias mousescroll=/Applications/MouseScroll.app/Contents/MacOS/MouseScroll
+mousescroll status            # is it running, and what are the settings
+mousescroll on                # reverse the mouse wheel; off stops it
+mousescroll vertical off      # up and down: on or off
+mousescroll horizontal on     # left and right: on or off
+mousescroll show              # open the window
+mousescroll quit
+```
+
+## Uninstall
+
+Turn off "Open at login" in the window, quit MouseScroll from its menu bar icon, and drag it to the Trash. To remove its settings as well, run `defaults delete com.local.MouseScroll`.
+
+## Build it yourself
+
+You need Xcode or its command line tools (`xcode-select --install`).
 
 ```bash
 git clone https://github.com/huangdaoxu/deskcraft.git
 cd deskcraft/macos/mouse-scroll
-
-# Compile locally and install to /Applications/MouseScroll.app
 ./build.sh --install
-
-# Launch the settings window
 open -a MouseScroll
 ```
 
-> If you only want to build without installing to `/Applications`, run `./build.sh`. The compiled bundle will be at `build/MouseScroll.app`.
+macOS doesn't block an app you built yourself, and its permission survives rebuilding.
 
-## First-Time macOS Permission Setup
-
-Keep macOS **System Settings → Trackpad → Natural Scrolling** **ON** (normal trackpad direction), then grant MouseScroll permission to modify scroll events:
-
-1. In the **MouseScroll** window, click the **Open System Settings** button (or open **System Settings → Privacy & Security** manually).
-2. Depending on your macOS version:
-   - **macOS 27+**: Open **Override System and App Protections** (中文：`系统与App保护覆盖`), click **`+`**, select **MouseScroll** from `/Applications`, choose **Override System Protection** (do *not* select specific apps only, otherwise scrolling won't reverse system-wide), and confirm with Touch ID / password.
-   - **macOS 13 – 26**: Open **Accessibility** (中文：`辅助功能`), click **`+`**, select **MouseScroll** from `/Applications`, and enable its toggle.
-3. Within 1–2 seconds the status dot in MouseScroll will turn green (**Running**) automatically — no restart needed.
-4. Roll your mouse wheel and swipe your trackpad to confirm in the live indicator at the bottom of the window.
-5. Enable **Start at Login** if desired, then close the window (the app stays quietly in the menu bar).
-
-## Command-Line Usage
-
-While `MouseScroll.app` is running, you can also control it from any shell (changes apply immediately and sync with the GUI):
-
-```bash
-APP=/Applications/MouseScroll.app/Contents/MacOS/MouseScroll
-
-$APP status              # Show process state and current settings
-$APP on                  # Enable mouse scroll reversal
-$APP off                 # Pause mouse scroll reversal
-$APP vertical on|off     # Toggle vertical (up/down) scroll reversal
-$APP horizontal on|off   # Toggle horizontal (left/right) scroll reversal
-$APP show                # Bring the GUI settings window to the front
-$APP quit                # Quit the running MouseScroll app
-$APP --help              # Print CLI help
-```
-
-Optional convenience alias in `~/.zshrc`:
-
-```bash
-alias mousescroll="/Applications/MouseScroll.app/Contents/MacOS/MouseScroll"
-```
-
-## Source Structure
+<details>
+<summary>For developers</summary>
 
 ```text
-macos/mouse-scroll/
-├── build.sh                 # Compiles Swift sources, generates AppIcon.icns, signs & installs
-└── src/
-    ├── ScrollEngine.swift   # Core CGEventTap scroll-wheel interceptor & persistence
-    ├── SettingsView.swift   # Native SwiftUI settings UI & live scroll monitor
-    └── main.swift           # App entry point, menu bar icon, LaunchAgent manager, CLI handler
+mouse-scroll/
+├── src/
+│   ├── ScrollEngine.swift   # Listens for scrolling and reverses it
+│   ├── SettingsView.swift   # The window
+│   └── main.swift           # Menu bar icon, open at login, command line
+├── lang/                    # Interface text in English and Chinese
+├── tests/                   # run.sh: the reversing rules. lang.sh: both languages in step
+└── build.sh                 # Build, install, package
 ```
 
-> Note: The in-app UI labels are currently written in Simplified Chinese. PRs or forks adding localized strings are welcome.
+`tests/real.sh` opens the packaged app and scrolls for real. It changes system permissions, so it only runs on GitHub's Macs, where every change goes through it.
 
-## Uninstall
+How it tells them apart: a mouse wheel moves in steps, so macOS marks its events with `scrollWheelEventIsContinuous == 0`. Trackpad events have a different value there and are passed on unchanged.
 
-To completely remove MouseScroll and all of its local files:
+</details>
 
-```bash
-pkill -x MouseScroll 2>/dev/null || true
-rm -rf /Applications/MouseScroll.app
-rm -f ~/Library/LaunchAgents/com.local.MouseScroll.plist
-rm -f ~/Library/Preferences/com.local.MouseScroll.plist
-```
+## License
 
-You can also remove **MouseScroll** from **System Settings → Privacy & Security → Override System and App Protections** (or **Accessibility**).
+MIT, see [LICENSE](../../LICENSE).

@@ -5,24 +5,24 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>折栏 BarDrawer 原型</title>
 <!--
-  单文件原型：不联网，不读写系统设置，双击即可打开。
+  单文件原型：不联网，不读写系统设置，双击即可打开。画面照着真的 App 画，文字从它的源码里抄；「打算做的」三个画面 App 里还没有。
   颜色、字号、圆角、行高、开关和按钮尺寸，取自 macOS 27.3.1 上离屏渲染的原生 SwiftUI / AppKit 控件。
   1rem = macOS 里的 10pt，「放大」时整体按比例变大。
 -->
 <style>
 :root {
   --accent: #007aff; --select: #0064e1; --green: #34c759; --yellow: #ffcc00; --orange: #ff8d28; --red: #ff383c;
-  --window: #fff; --label: rgba(0, 0, 0, .85); --label2: rgba(0, 0, 0, .5); --label3: rgba(0, 0, 0, .26);
+  --window: #fff; --tab: #fff; --label: rgba(0, 0, 0, .85); --label2: rgba(0, 0, 0, .5); --label3: rgba(0, 0, 0, .26);
   --group: rgba(0, 0, 0, .03); --fill: rgba(0, 0, 0, .08); --fill2: rgba(0, 0, 0, .12); --line: rgba(0, 0, 0, .055); --hair: rgba(0, 0, 0, .1);
   --glass: rgba(246, 247, 250, .76); --edge: rgba(0, 0, 0, .16); --shine: rgba(255, 255, 255, .75); --off: rgba(0, 0, 0, .1);
-  --desk: #d9dbe0; --strip: #ececee;
+  --desk: #d9dbe0; --strip: #ececee; --ink: #000;
 }
 :root[data-look=dark] {
   --select: #0059d1; --green: #30d158; --yellow: #ffd600; --orange: #ff9230; --red: #ff4245;
-  --window: #1e1e1e; --label: rgba(255, 255, 255, .85); --label2: rgba(255, 255, 255, .55); --label3: rgba(255, 255, 255, .25);
+  --window: #1e1e1e; --tab: #141414; --label: rgba(255, 255, 255, .85); --label2: rgba(255, 255, 255, .55); --label3: rgba(255, 255, 255, .25);
   --group: rgba(255, 255, 255, .035); --fill: rgba(255, 255, 255, .11); --fill2: rgba(255, 255, 255, .17); --line: rgba(255, 255, 255, .065); --hair: rgba(255, 255, 255, .12);
   --glass: rgba(38, 40, 46, .72); --edge: rgba(0, 0, 0, .55); --shine: rgba(255, 255, 255, .17); --off: rgba(255, 255, 255, .15);
-  --desk: #0c0d0f; --strip: #232326;
+  --desk: #0c0d0f; --strip: #232326; --ink: #fff;
 }
 * { box-sizing: border-box; }
 html { font-size: 10px; }
@@ -61,12 +61,11 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 .ico.on > button { background: rgba(255, 255, 255, .28); }
 .pin { display: flex; align-items: center; justify-content: center; width: 1.7rem; height: 1.4rem; border: 1.4px solid currentColor; border-radius: .38rem; font-size: .95rem; font-weight: 600; line-height: 1; }
 .clock { padding-left: .7rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.dot { position: absolute; right: .2rem; top: .15rem; width: .65rem; height: .65rem; border-radius: 50%; background: var(--orange); }
 
 /* ---------- 玻璃材质：菜单和折叠栏 ---------- */
 .glass { background: var(--glass); -webkit-backdrop-filter: blur(3rem) saturate(1.8); backdrop-filter: blur(3rem) saturate(1.8); color: var(--label);
   box-shadow: 0 0 0 .5px var(--edge), inset 0 0 0 .5px var(--shine), inset 0 1px 1px var(--shine), 0 1.2rem 3.6rem rgba(0, 0, 0, .3); }
-.menu { position: absolute; left: -.6rem; top: 100%; margin-top: .4rem; z-index: 5; min-width: 19rem; padding: .5rem; border-radius: 1.3rem; display: flex; flex-direction: column; font-size: 1.3rem; }
+.menu { position: absolute; z-index: 5; min-width: 19rem; padding: .5rem; border-radius: 1.3rem; display: flex; flex-direction: column; font-size: 1.3rem; }
 .item { display: flex; align-items: center; width: 100%; min-height: 2.4rem; padding: 0 .9rem; border-radius: .8rem; text-align: left; white-space: nowrap; }
 button.item:hover, button.item:focus-visible { background: var(--accent); color: #fff; outline: none; }
 .item.off, .k { color: var(--label2); }
@@ -75,12 +74,12 @@ button.item:hover, button.item:focus-visible { background: var(--accent); color:
 .small { font-size: 1.1rem; line-height: 1.45; color: var(--label2); }
 
 /* 又宽、内容又多的图标：六项数字实时变，点开是一整块面板 */
-.ico.wide > button { width: 24.4rem; justify-content: space-between; padding: 0 .8rem; font-variant-numeric: tabular-nums; font-size: 1.1rem; font-weight: 600; }
+.ico.wide > button { width: 24.4rem; white-space: nowrap; justify-content: space-between; padding: 0 .8rem; font-variant-numeric: tabular-nums; font-size: 1.1rem; font-weight: 600; }
 .duo { display: flex; flex-direction: column; font-size: 1rem; line-height: 1.05rem; text-align: left; }
 .duo small { font-size: .7rem; line-height: .85rem; opacity: .85; }
 .duo.net { width: 5.4rem; font-size: .9rem; font-weight: 500; text-align: right; }
 .tiny { width: 2.6rem; height: 1.5rem; stroke: none; }
-.deck { position: absolute; left: 0; top: 100%; margin-top: .4rem; z-index: 5; }
+.deck { position: absolute; z-index: 5; }
 .panel, .side { border-radius: 1.4rem; font-size: 1.2rem; line-height: 1.6rem; font-variant-numeric: tabular-nums; }
 .panel { width: 30rem; overflow-y: auto; padding: .5rem; }
 .side { position: absolute; right: calc(100% + .5rem); top: 0; width: 27rem; padding: 1.1rem 1.4rem 1.2rem; }
@@ -100,50 +99,85 @@ button.item:hover, button.item:focus-visible { background: var(--accent); color:
 .cores i { flex: 1; border-radius: .2rem; background: var(--accent); min-height: 2px; }
 .spill { position: absolute; right: calc(50% + 10rem); top: 0; height: 100%; }
 
-/* 折叠栏：菜单栏下方弹出的第二条 */
-.shelf { display: flex; align-items: center; gap: var(--gap); padding: .5rem .8rem; border-radius: 2.2rem; color: var(--label); }
-.bar .shelf { position: absolute; right: -.4rem; top: 100%; margin-top: .6rem; }
-.shelf.named { border-radius: 1.6rem; }
-.spot { position: relative; display: flex; flex-direction: column; align-items: center; gap: .4rem; padding: .4rem; border-radius: 1rem; font-size: 1rem; line-height: 1.3rem; white-space: nowrap; }
-.named .spot { min-width: 5rem; }
-.spot:hover { background: var(--fill2); }
-.spot.wait { opacity: .45; }
-.spot i { position: absolute; right: -.1rem; top: -.2rem; min-width: 1.4rem; padding: 0 .3rem; border-radius: .7rem; background: var(--accent); color: #fff; font-style: normal; font-size: .9rem; line-height: 1.4rem; text-align: center; }
-.bend { flex: none; width: 1px; height: 2.2rem; background: var(--hair); }
+/* 折栏图标下面弹出的一条：圆角 14，四边留 6，每格高 34、格子之间空 2 */
+.shelf { position: absolute; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: .2rem; max-width: 74rem; padding: .6rem; border-radius: 1.4rem; }
+.cell { position: relative; display: flex; align-items: center; justify-content: center; min-width: 3.6rem; height: 3.4rem; padding: 0 .4rem; border-radius: .8rem; color: var(--label); }
+.cell:hover, .cell.sel { background: color-mix(in srgb, var(--ink) 12%, transparent); }
+.cell.on { background: color-mix(in srgb, var(--ink) 22%, transparent); }
+.cell > i { position: absolute; right: 0; top: 0; width: 1.4rem; height: 1.4rem; border-radius: 50%; background: var(--accent); color: #fff; font-style: normal; font-size: .9rem; font-weight: 600; line-height: 1.4rem; text-align: center; }
+.bend { flex: none; width: 1px; height: 2.2rem; margin: 0 .3rem; background: color-mix(in srgb, var(--ink) 14%, transparent); }
+.tip { padding: .5rem .8rem; font-size: 1.2rem; line-height: 1.6rem; color: var(--label); }
+.mark { width: 1.8rem; height: 1.6rem; stroke: none; fill: currentColor; }
+.rec { position: absolute; right: .55rem; top: 50%; width: .6rem; height: .6rem; margin-top: -.3rem; border-radius: 50%; background: #6e56cf; box-shadow: 0 0 0 .5px rgba(255, 255, 255, .5); }
+.bar.seen { padding-right: 1.5rem; }
+.ico.dim { opacity: .4; }
 
-/* 排列：三栏拖拽 */
-.zone { display: flex; flex-wrap: wrap; align-items: flex-start; min-height: 7.2rem; padding: .6rem; border-radius: 1.2rem; background: var(--group); }
-.zone.over { box-shadow: inset 0 0 0 .2rem var(--accent); }
-.chip { display: flex; flex-direction: column; align-items: center; gap: .5rem; width: 6.2rem; padding: .7rem 0 .5rem; border-radius: .9rem; font-size: 1rem; line-height: 1.3rem; white-space: nowrap; }
-button.chip:hover { background: var(--fill); }
-.chip.wide { width: 12.4rem; }
-.chip.wide > span { display: flex; align-items: center; gap: .7rem; font-size: 1.1rem; color: var(--label2); }
-.chip.pinned { color: var(--label2); }
-.chip.pinned > span:first-child { display: flex; align-items: center; height: 3rem; gap: .2rem; }
-.end { margin-left: auto; width: 7.6rem; }
-.drop { margin: auto; color: var(--label3); font-size: 1.1rem; }
+/* 排列：三栏。允许「录屏」以后画得和菜单栏一样，没允许就画 App 图标加名字 */
+.pad { padding: 1rem; }
+.zone { position: relative; display: flex; flex-wrap: wrap; align-items: center; min-height: 6.6rem; padding: .5rem; border-radius: .8rem; }
+.zone.strip-like { justify-content: flex-end; min-height: 3.3rem; padding: 0 .5rem; color: #fff; background: linear-gradient(90deg, #1b419c, #204aa8 38%, #3868c1 66%, #3e70c9 84%, #376bc9); }
+.zone.over { background-color: color-mix(in srgb, var(--accent) 15%, transparent); box-shadow: inset 0 0 0 .2rem var(--accent); }
+.bit { position: relative; display: flex; align-items: center; justify-content: center; height: 3.3rem; padding: 0 .9rem; color: inherit; }
+button.bit:hover::before { content: ""; position: absolute; inset: .4rem .1rem; border-radius: .6rem; background: rgba(255, 255, 255, .14); }
+.bit.fixed { padding: 0 .7rem; opacity: .55; }
+.bit.meter, .cell.meter { width: 25.2rem; white-space: nowrap; justify-content: space-between; gap: .9rem; font-variant-numeric: tabular-nums; font-size: 1.1rem; font-weight: 600; }
+.faint > svg, .faint > span { opacity: .35; }
+.chip { position: relative; display: flex; flex-direction: column; align-items: center; gap: .5rem; width: 7rem; height: 5.6rem; padding-top: .3rem; font-size: 1.1rem; line-height: 1.4rem; white-space: nowrap; }
+.bad { position: absolute; width: 1.5rem; height: 1.5rem; border-radius: 50%; background: var(--orange); color: #fff; font-size: 1.1rem; font-weight: 700; line-height: 1.5rem; text-align: center; }
+.chip .bad { left: 4.1rem; top: -.2rem; } .bit .bad { right: .1rem; top: .1rem; width: 1.3rem; height: 1.3rem; line-height: 1.3rem; }
+.drop { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--label3); font-size: 1.3rem; }
+.strip-like .drop { color: rgba(255, 255, 255, .65); }
 .zone:has([data-drag]) .drop { display: none; }
-.lift { opacity: 0; }
-.ghost { position: fixed; z-index: 10; pointer-events: none; filter: drop-shadow(0 .5rem .8rem rgba(0, 0, 0, .3)); }
-.body .head { display: flex; align-items: baseline; justify-content: space-between; margin: 2.2rem 1rem .9rem; }
+.lift { opacity: .25; }
+.ghost { position: fixed; z-index: 10; pointer-events: none; display: flex; align-items: center; color: var(--label); filter: drop-shadow(0 .4rem .7rem rgba(0, 0, 0, .35)); }
+.body .head { display: flex; align-items: baseline; justify-content: space-between; margin: 2.95rem 1rem .9rem; }
 .body .head:first-child { margin-top: 0; }
 .body .head h2 { margin: 0; }
-.foot { display: flex; align-items: flex-start; justify-content: space-between; gap: 2rem; margin-top: 1rem; }
-.foot .note { margin-top: 0; }
+.body .head .small { font-size: 1.2rem; }
+.body .head .named { color: var(--label); }
+.foot { display: flex; align-items: flex-start; justify-content: space-between; gap: 2rem; margin: 1.4rem 1rem 0; }
+.foot .note { margin: .3rem 0 0; }
 .btn:disabled { opacity: .4; }
+.window.wide { width: 74rem; }
+.blank { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 34rem; color: var(--label2); text-align: center; line-height: 1.7rem; }
+.blank > svg { margin-bottom: 1.6rem; color: var(--label3); }
+.blank b { margin-bottom: .4rem; }
 
-/* 展开方式和外观 */
-.thumbs { display: flex; justify-content: space-around; padding: 1.6rem 1rem 1.3rem; }
-.thumb { display: flex; flex-direction: column; align-items: center; gap: .9rem; font-size: 1.1rem; line-height: 1.4rem; border-radius: 1rem; }
-.thumb svg { stroke: none; }
-.thumb > svg { width: 14.4rem; height: 8rem; border-radius: .9rem; box-shadow: 0 0 0 1px var(--hair); }
-.thumb[aria-checked=true] > svg { box-shadow: 0 0 0 .3rem var(--accent); }
-.thumb[aria-checked=true] { font-weight: 600; }
-.picks { display: flex; gap: .5rem; }
-.picks button { display: flex; align-items: center; justify-content: center; width: 3.4rem; height: 2.6rem; border-radius: .7rem; background: var(--fill); }
-.picks button[aria-checked=true] { background: var(--accent); color: #fff; }
-.show { overflow: hidden; display: flex; align-items: center; justify-content: center; min-height: 9rem; border-radius: 1.2rem; background: linear-gradient(115deg, #2c62d0, #63aef7 55%, #c58be0); }
-.window.wide { width: 63.6rem; }
+/* 窗口上盖着的一张：确认和修复 */
+.dim { position: absolute; inset: 0; z-index: 3; background: rgba(0, 0, 0, .12); border-radius: inherit; }
+.sheet { position: absolute; left: 50%; top: 50%; z-index: 4; transform: translate(-50%, -50%); width: 44rem; max-width: calc(100% - 2rem); padding: 2rem; background: var(--window); border-radius: 1.6rem; box-shadow: 0 0 0 .5px var(--edge), 0 1.4rem 5rem rgba(0, 0, 0, .35); }
+[data-look=dark] .sheet { box-shadow: 0 0 0 .5px #000, inset 0 0 0 .5px rgba(255, 255, 255, .2), 0 1.4rem 5rem rgba(0, 0, 0, .6); }
+.sheet .lead { margin-bottom: .6rem; }
+.sheet .group { margin-top: 1.4rem; padding: 0 .6rem; }
+.sheet.ask { width: 26rem; }
+.sheet.ask .actions .btn { flex: 1; min-height: 2.8rem; border-radius: 1.4rem; }
+.spin { width: 1.8rem; height: 1.8rem; color: var(--label2); }
+
+/* 欢迎窗口：大小固定，按钮钉在底下 */
+.window.hi { width: 50rem; height: 53rem; }
+.hi .body { flex: 1; display: flex; flex-direction: column; padding: .4rem 3.2rem 2.2rem; }
+.hi .actions { margin-top: auto; }
+.hello { display: flex; flex-direction: column; align-items: center; gap: 1rem; text-align: center; }
+.hello h1 { font-size: 2.2rem; line-height: 2.8rem; font-weight: 700; }
+.hello .para { margin: 0; line-height: 1.6rem; }
+.hello > svg:not(.logo) { color: var(--accent); }
+.why { display: flex; gap: 1.4rem; margin-top: 1.8rem; }
+.why > span { flex: none; display: flex; justify-content: center; width: 3.4rem; color: var(--accent); }
+.why b { font-weight: 700; }
+.why .para { margin-top: .3rem; line-height: 1.6rem; }
+.tips { display: grid; gap: .9rem; margin: 1.4rem 0 1.4rem .6rem; }
+.tips div { display: flex; align-items: center; gap: 1rem; }
+.tips span { flex: none; display: flex; justify-content: center; width: 2.4rem; color: var(--accent); }
+.demo { display: flex; align-items: center; gap: 1.2rem; height: 3.4rem; margin-top: 1rem; padding: 0 1rem; border-radius: .8rem; background: var(--fill); color: var(--label); font-variant-numeric: tabular-nums; }
+.demo .here { display: flex; padding: .4rem .6rem; border-radius: .5rem; background: var(--accent); color: #fff; }
+.demo .there { width: 3rem; height: 2.2rem; border: 1.5px dashed var(--accent); border-radius: .5rem; }
+.demo .far { flex: 1; display: flex; justify-content: center; color: var(--accent); }
+.field { display: flex; align-items: center; justify-content: center; gap: .9rem; margin-top: 1.6rem; }
+.field select { min-width: 14rem; padding: .4rem 2.6rem .4rem 1rem; border: 0; border-radius: .7rem; background: var(--fill); appearance: none; -webkit-appearance: none; }
+.field label { position: relative; display: flex; align-items: center; } .field label svg { position: absolute; right: .8rem; pointer-events: none; }
+.steps { display: grid; gap: 1rem; margin-top: 1.4rem; padding: 1.4rem; }
+.steps div { display: flex; align-items: baseline; gap: 1rem; }
+.steps b { flex: none; width: 1.7rem; height: 1.7rem; border-radius: 50%; background: var(--accent); color: #fff; font-size: 1.1rem; line-height: 1.7rem; text-align: center; }
 
 /* App 图标：圆角方块，上亮下暗，顶边一道高光 */
 .tile { display: flex; align-items: center; justify-content: center; flex: none; border-radius: 23%; color: #fff; background: linear-gradient(var(--a), var(--b)); box-shadow: inset 0 0 0 .5px rgba(255, 255, 255, .28), inset 0 1px .5px rgba(255, 255, 255, .45), 0 .5px 1.5px rgba(0, 0, 0, .28); }
@@ -163,8 +197,10 @@ button.chip:hover { background: var(--fill); }
 .lights svg { opacity: 0; stroke-width: 3; }
 .lights:hover svg { opacity: 1; }
 .tabbar { position: absolute; left: 0; right: 0; top: 3.2rem; display: flex; justify-content: center; }
-.tabbar button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .3rem; width: 5.6rem; height: 4.8rem; border-radius: 1rem; font-size: 1.1rem; line-height: 1.3rem; color: var(--label2); }
-.tabbar button[aria-selected=true] { background: var(--fill); color: var(--label); }
+.tabbar button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .1rem; width: 5.6rem; height: 4.9rem; border-radius: 1rem; font-size: 1.1rem; line-height: 1.3rem; color: var(--label2); }
+.tabbar button svg { stroke-width: 1.5; }
+.tabbar button[aria-selected=true] { color: var(--accent); background: var(--tab); box-shadow: inset 0 0 0 .5px var(--hair), 0 1px 4px rgba(0, 0, 0, .05); }
+.lights .off { background: var(--fill2); box-shadow: none; }
 .body { padding: 2rem; overflow: auto; overscroll-behavior: contain; }
 
 /* 分组表单，对应 SwiftUI 的 .formStyle(.grouped) */
@@ -198,14 +234,6 @@ button.chip:hover { background: var(--fill); }
 option { color: #000; }
 pre { margin: 0 1rem 1rem; padding: 1rem; border-radius: .8rem; background: var(--group); font-size: 1.1rem; line-height: 1.6rem; white-space: pre-wrap; -webkit-user-select: text; user-select: text; }
 
-/* 欢迎窗口 */
-.hello { display: flex; flex-direction: column; align-items: center; gap: 1.2rem; text-align: center; padding: 0 2rem 2.4rem; }
-.hello h1 { font-size: 2.2rem; line-height: 2.8rem; font-weight: 700; text-wrap: balance; }
-.why { display: flex; gap: 1.5rem; padding: 0 2.4rem 1.6rem; }
-.why > svg { color: var(--accent); margin-top: .1rem; }
-.why b { font-weight: 700; }
-.why .para { margin-top: .2rem; line-height: 1.7rem; }
-
 /* 系统的打开面板 */
 .shade { position: absolute; inset: 0; z-index: 4; display: flex; align-items: flex-start; justify-content: center; background: rgba(0, 0, 0, .18); }
 .open { width: 58rem; max-width: calc(100% - 2rem); margin-top: 11rem; background: var(--window); border-radius: 1.6rem; overflow: hidden; box-shadow: 0 0 0 .5px rgba(0, 0, 0, .3), 0 2.2rem 6rem rgba(0, 0, 0, .42); font-size: 1.3rem; line-height: 1.6rem; }
@@ -224,10 +252,12 @@ pre { margin: 0 1rem 1rem; padding: 1rem; border-radius: .8rem; background: var(
 .seg button { padding: 4px 11px; border-radius: 11px; white-space: nowrap; }
 .seg button[aria-pressed=true] { background: var(--window); box-shadow: 0 .5px 2px rgba(0, 0, 0, .22); font-weight: 600; }
 [data-look=dark] .seg button[aria-pressed=true] { background: #636366; }
+.soon { margin-right: -6px; color: var(--label2); }
 #hint { margin-left: auto; color: var(--label2); font-variant-numeric: tabular-nums; }
 #toast { position: fixed; left: 50%; bottom: 68px; transform: translateX(-50%); padding: 8px 15px; border-radius: 16px; font-size: 13px; line-height: 18px; z-index: 9; }
 #toast:empty { display: none; }
 @media (prefers-reduced-motion: no-preference) {
+  .spin { animation: spin 1s steps(8) infinite; transform-origin: center; } @keyframes spin { to { transform: rotate(360deg); } }
   .pop { animation: pop .2s ease-out; } @keyframes pop { from { opacity: 0; transform: scale(.6); } }
   .moved[aria-checked=true]::after { animation: slide .18s ease-out; } @keyframes slide { from { left: .15rem; } }
   .moved[aria-checked=false]::after { animation: back .18s ease-out; } @keyframes back { from { left: 1.35rem; } }
@@ -272,19 +302,16 @@ const G = {
   stop: '<circle class="f" cx="12" cy="12" r="9.500"/><path d="M12 7v6M12 16.600v.1" style="stroke:#fff;stroke-width:2.200"/>',
   folder: '<path class="f" d="M2.500 7A2.500 2.500 0 0 1 5 4.500h4.300c.6 0 1.200.3 1.600.7l1.300 1.300H19A2.500 2.500 0 0 1 21.500 9v8.500A2.500 2.500 0 0 1 19 20H5a2.500 2.500 0 0 1-2.500-2.500z"/>',
   doc: '<path d="M7.500 3.500H13l5.500 5.500v9a2.500 2.500 0 0 1-2.500 2.500H7.500A2.500 2.500 0 0 1 5 18V6a2.500 2.500 0 0 1 2.500-2.500zM13 3.500V9h5.500"/>',
-  chev: '<path stroke-width="2.4" d="M14.5 5.5L8 12l6.5 6.5"/>', chev2: '<path stroke-width="2.4" d="M9.5 5.5L16 12l-6.5 6.5"/>',
-  dots: '<circle class="f" cx="5" cy="12" r="2"/><circle class="f" cx="12" cy="12" r="2"/><circle class="f" cx="19" cy="12" r="2"/>',
-  dot: '<circle class="f" cx="12" cy="12" r="5"/>', dot2: '<circle cx="12" cy="12" r="5" stroke-width="2.2"/>',
-  bars: '<path stroke-width="2.4" d="M7 6v12M12 6v12M17 6v12"/>', bars2: '<path stroke-width="2.4" d="M5 7h14M5 12h14M5 17h14"/>',
-  brush: '<path class="f" d="M12 3a9 9 0 0 0 0 18c1.300 0 2-.9 2-1.900 0-1.300-1-1.600-1-2.700 0-.9.7-1.500 1.700-1.500H17a4 4 0 0 0 4-4C21 6.500 17 3 12 3z"/><g style="fill:var(--window);stroke:none"><circle cx="7.500" cy="11" r="1.400"/><circle cx="10.500" cy="7" r="1.400"/><circle cx="15" cy="7.200" r="1.400"/></g>',
-  grid: '<rect x="3" y="5" width="18" height="5" rx="2.5"/><rect x="3" y="14" width="12" height="5" rx="2.5"/>',
-  open: '<rect x="3" y="4.500" width="18" height="4.500" rx="2.250"/><rect class="f" x="8" y="12.500" width="13" height="6.500" rx="3.250"/>',
+  grid: '<rect x="3" y="3.800" width="18" height="7" rx="1.800"/><rect x="3" y="13.200" width="18" height="7" rx="1.800"/>',
+  drop2: '<rect x="2.500" y="4" width="19" height="16" rx="3"/><path d="M2.500 8h19M12 10.500v6M9.300 14l2.700 2.700 2.700-2.700"/>',
+  alert: '<path stroke-width="1.300" d="M10.600 4.300a1.600 1.600 0 0 1 2.800 0l7.700 13.300a1.600 1.600 0 0 1-1.400 2.400H4.300a1.600 1.600 0 0 1-1.400-2.400z"/><path stroke-width="1.300" d="M12 9.300v5M12 17v.1"/>',
+  spin: '<g class="spin" stroke-width="2"><path opacity="0.25" d="M12 3.500v4" transform="rotate(0 12 12)"/><path opacity="0.34" d="M12 3.500v4" transform="rotate(45 12 12)"/><path opacity="0.43" d="M12 3.500v4" transform="rotate(90 12 12)"/><path opacity="0.52" d="M12 3.500v4" transform="rotate(135 12 12)"/><path opacity="0.61" d="M12 3.500v4" transform="rotate(180 12 12)"/><path opacity="0.70" d="M12 3.500v4" transform="rotate(225 12 12)"/><path opacity="0.79" d="M12 3.500v4" transform="rotate(270 12 12)"/><path opacity="0.88" d="M12 3.500v4" transform="rotate(315 12 12)"/></g>',
+  tried: '<circle class="f" cx="12" cy="12" r="9.500"/><path d="M8 12h8" style="stroke:var(--window);stroke-width:2"/>',
+  click: '<path d="M9.800 16.800A7.300 7.300 0 1 1 18 10.500"/><path class="f" d="M12 11l9 3.600-3.900 1.500-1.500 3.900z"/>', opt: '<path d="M3.500 6h4.700l7.600 12h4.700M15 6h5.500"/>',
+  ctx: '<path class="f" d="M3 3l6.200 2.500-2.700 1-1 2.700z"/><path d="M10 7h8.500A1.500 1.500 0 0 1 20 8.500v10a1.500 1.500 0 0 1-1.500 1.500h-9A1.500 1.500 0 0 1 8 18.500V11M11 11h6M11 13.800h6M11 16.600h6"/>',
+  win: '<rect x="3" y="4.500" width="18" height="15" rx="3"/><path d="M6.300 8h.1M9 8h.1M11.700 8h.1"/>', right: '<path stroke-width="2.400" d="M4 12h15M13 6l6 6-6 6"/>',
   tick: '<path stroke-width="2.4" d="M5 12.500l4.500 4.500L19 7.500"/>',
-  x: '<path d="M7 7l10 10M17 7L7 17"/>', minus: '<path d="M6 12h12"/>',
-  layers: '<rect class="f" x="3" y="6.400" width="18" height="6.750" rx="3.375"/><path class="f" opacity=".5" d="M5.500 14.800h13a3.400 3.400 0 0 1-2.900 2.800H8.400a3.400 3.400 0 0 1-2.900-2.800z"/>',
-  layers2: '<rect class="f" x="3" y="4.100" width="18" height="6.750" rx="3.375"/><rect class="f" opacity=".5" x="3" y="12.550" width="18" height="6.750" rx="3.375"/>',
-  fold: '<rect x="3" y="5" width="18" height="6" rx="2"/><path class="f" d="M12 12.500h8.600c.7 0 1 .8.500 1.300l-4 4.600c-.4.500-1.200.5-1.600 0l-4-4.600c-.5-.5-.2-1.300.5-1.300z"/>',
-  unfold: '<rect x="3" y="13" width="18" height="6" rx="2"/><path class="f" d="M12 11.500h8.600c.7 0 1-.8.500-1.300l-4-4.600c-.4-.5-1.200-.5-1.600 0l-4 4.600c-.5.5-.2 1.300.5 1.300z"/>'
+  x: '<path d="M7 7l10 10M17 7L7 17"/>', minus: '<path d="M6 12h12"/>'
 };
 const svg = (n, size = 1.7, color = '') => `<svg aria-hidden="true" viewBox="0 0 24 24" style="width:${size}rem;height:${size}rem${color && `;color:${color}`}">${G[n]}</svg>`;
 
@@ -307,7 +334,7 @@ const A = {
 const KEYS = Object.keys(A);
 const START = { never: ['docker', 'color'], fold: ['cloud', 'clip', 'shot', 'stats', 'music', 'notes', 'timer', 'pass'], keep: ['chat', 'vpn', 'mouse'] };
 const NAMES = { keep: '留在菜单栏', fold: '收进折栏', never: '始终隐藏' };
-const HANDLES = { layers: ['layers', 'layers2', '叠栏'], fold: ['fold', 'unfold', '折页'], chev: ['chev', 'chev2', '箭头'], dots: ['dots', 'dots', '三点'], dot: ['dot', 'dot2', '圆点'], bars: ['bars', 'bars2', '竖线'] };
+const TIPS = { keep: '一直看得见', fold: '点一下折栏图标就出现', never: '按住 ⌥ 点折栏图标才出现' };
 const FIX = `折栏在 macOS 28.0 上自检没过，请帮我修 src/SystemSwitch.swift。
 上次正常：macOS 27.4
 停在：第 3 步。开关写成了关闭，读回也是关闭，重启系统菜单栏后图标仍在。
@@ -318,23 +345,29 @@ const FIX = `折栏在 macOS 28.0 上自检没过，请帮我修 src/SystemSwitc
 const copy = (z) => ({ keep: [...z.keep], fold: [...z.fold], never: [...z.never] });
 const S = {
   screen: 'external', big: false, look: 'auto', before: false, win: 'settings', tab: 'layout',
-  zones: copy(START), order: true, pending: null, past: [], yield: true, made: 0, spill: false, sub: null, enabled: true, login: true, delay: 10,
-  mode: 'auto', hover: false, direct: false, handle: 'layers', size: 'mid', names: false, gap: 'mid',
-  open: false, alt: false, nums: false, coming: null, back: null, menu: null, ctx: false, move: null, fresh: null, moved: null,
-  at: 3, again: false, manual: false, panel: null, trial: 'ready', copied: false, peek: false
+  zones: copy(START), past: [], enabled: true, login: true, hotKey: true, hover: false, delay: 10, style: 'below',
+  seeing: true, pressing: true, declined: false, wanted: null, // 录屏、点一下直接打开；说过「以后再说」；刚才想点的
+  row: false, alt: false, nums: false, sel: null, opened: null, spread: false, back: null, tip: '', // 下面那一条；放回菜单栏的
+  menu: null, ctx: false, move: null, spill: false, sub: null, fresh: null, moved: null,
+  step: 0, trial: 'idle', tryApp: 'chat', panel: false, sheet: null, fix: 'intro', stale: null,
+  at: 3, again: false, copied: false, peek: false
 };
-const busy = () => ['first', 'trial', 'check', 'safe', 'stuck'].includes(S.win);
+const PLANNED = ['check', 'safe', 'stuck'];
+const busy = () => ['first', ...PLANNED].includes(S.win), broken = () => S.win === 'unknown';
 const hidden = () => [...S.zones.never, ...S.zones.fold];
-const how = () => S.mode !== 'auto' ? S.mode : S.screen === 'builtin' ? 'shelf' : 'inline';
+const below = () => S.style === 'below' || (S.style === 'onNotch' && S.screen === 'builtin');
 const zoneOf = (k) => Object.keys(S.zones).find((z) => S.zones[z].includes(k));
-// 试验和自检时番茄钟会被单独收起；「最坏情况」里有两个没放回来
-const missing = () => S.win === 'stuck' ? ['timer', 'notes'] : (S.win === 'trial' && S.trial === 'hidden') || (S.win === 'check' && S.at === 3) ? ['timer'] : [];
-// 折栏图标左边此刻该显示哪些 App（右边永远是「留在菜单栏」的那些）
-function leftSide() {
-  if (S.before || !S.enabled || (busy() && !(S.win === 'check' && S.at === 5))) return hidden();
-  if (S.open && how() === 'inline') return S.alt ? hidden() : S.zones.fold;
+const wide = (k) => k === 'stats';
+// 试用时那个 App 会被单独收起；「最坏情况」里有两个没放回来
+const missing = () => S.win === 'stuck' ? ['timer', 'notes'] : S.win === 'first' && S.trial === 'running' ? [S.tryApp] : S.win === 'check' && S.at === 3 ? ['timer'] : [];
+// 收起的里面，此刻又回到菜单栏上的
+function returned() {
+  if (S.before || !S.enabled || broken() || (busy() && !(S.win === 'check' && S.at === 5))) return hidden();
+  if (S.spread) return S.alt ? hidden() : S.zones.fold;
   return S.back ? [S.back] : [];
 }
+// 和 Handle.swift 里的说法一致
+const handleSays = () => broken() ? '系统的名单格式变了，已经停手，图标照常显示' : !S.enabled ? '已暂停，图标照常显示' : S.zones.fold.length ? (S.spread ? '已展开，点一下收起' : '已收起，点一下拿出来') : S.zones.never.length ? '只有始终隐藏的图标，按住 ⌥ 点一下拿出来' : '还没有要收的图标，点一下去排列';
 
 // ---------- 「系统监控」：代表 iStat 这类又宽、内容又多、数字一直在变的图标 ----------
 const log = (n, f) => Array.from({ length: n }, (_, i) => f(i));
@@ -359,7 +392,7 @@ const SIDE = {
   disk: ['磁盘读写', 'netLog', [['读取', '3.4 MB/s'], ['写入', '1.1 MB/s']]], net: ['网速，最近一小时', 'netLog', [['网盘同步', '820 KB/s'], ['浏览器', '310 KB/s'], ['聊天', '24 KB/s']]],
   sens: ['温度，最近一小时', 'cpuLog', [['处理器', '48°'], ['显卡', '44°'], ['固态硬盘', '36°'], ['电池', '31°']]], bat: ['电池', 'netLog', [['健康度', '94%'], ['循环次数', '118'], ['功率', '32 W']]]
 };
-const deck = () => `<div class="deck"><div class="panel glass" role="dialog" aria-label="系统监控面板">${PANEL.map(([id, t, v, body]) => `<div class="sect" data-sub="${id}"><div class="kv"><b>${t}</b><span>${v}</span></div>${body}</div>`).join('')}</div><div class="side glass"></div></div>`;
+const deck = () => `<div class="deck" id="float"><div class="panel glass" role="dialog" aria-label="系统监控面板">${PANEL.map(([id, t, v, body]) => `<div class="sect" data-sub="${id}"><div class="kv"><b>${t}</b><span>${v}</span></div>${body}</div>`).join('')}</div><div class="side glass"></div></div>`;
 const area = (list) => { const top = Math.max(...list) * 1.12; return `M0 32${list.map((v, i) => `L${(i * 100 / (list.length - 1)).toFixed(1)} ${(32 - v / top * 32).toFixed(1)}`).join('')}L100 32z`; };
 function paint() {
   const all = (q, f) => document.querySelectorAll(q).forEach(f);
@@ -383,8 +416,10 @@ function openSide(sect) {
 
 // ---------- 零件 ----------
 const tile = (k, size = 3.8) => `<span class="tile" style="--a:${A[k][2]};--b:${A[k][3]};width:${size}rem;height:${size}rem">${svg(A[k][1], size * .56)}</span>`;
-const logo = (size) => `<span class="tile" style="--a:#2985fa;--b:#124fc7;width:${size}rem;height:${size}rem">${svg('fold', size * .6)}</span>`;
-const btn = (t, act, cls = '') => `<button type="button" class="btn ${cls}" data-do="${act}">${t}</button>`;
+// 叠栏：上面一条是菜单栏，下面半透明的一条是折栏。收起时只露个边，弹出来时整条滑出来，出问题时让出右边放感叹号。和 Handle.swift 画的一样
+const mark = (open, problem) => { const w = problem ? 10.5 : 16; return `<svg class="mark" aria-hidden="true" viewBox="0 0 18 16"><rect x="1" y="${open ? 1 : 3}" width="${w}" height="6" rx="3"/>${open ? `<rect x="1" y="8.500" width="${w}" height="6" rx="3" opacity=".5"/>` : `<path opacity=".5" d="M3.040 10.500h${w - 4.080}a3 3 0 0 1-2.960 2.500H6a3 3 0 0 1-2.960-2.500z"/>`}${problem ? '<rect x="13.600" y="2" width="2.200" height="7.400" rx="1.100"/><circle cx="14.700" cy="12.250" r="1.250"/>' : ''}</svg>`; };
+const logo = (size) => `<svg class="logo" aria-hidden="true" viewBox="0 0 824 824" style="width:${size}rem;height:${size}rem;stroke:none"><rect width="824" height="824" rx="186" fill="url(#l0)"/><rect width="824" height="824" rx="186" fill="url(#l1)"/><rect x="140" y="428" width="544" height="176" rx="88" fill="url(#l2)"/><rect x="140" y="232" width="544" height="176" rx="88" fill="#1f6bf2" opacity=".28"/><rect x="140" y="220" width="544" height="176" rx="88" fill="url(#l3)"/></svg>`;
+const btn = (t, act, cls = '', off = false) => `<button type="button" class="btn ${cls}" data-do="${act}"${off ? ' disabled' : ''}>${t}</button>`;
 const sw = (id, on, label) => `<button type="button" class="switch${S.moved === id ? ' moved' : ''}" role="switch" aria-checked="${on}" aria-label="${label}" data-do="${id}"></button>`;
 const row = (main, right = '', left = '', cls = '') => `<div class="row ${cls}">${left}<div>${main}</div>${right}</div>`;
 const sub = (t) => `<div class="small">${t}</div>`;
@@ -392,74 +427,135 @@ const group = (...rows) => `<div class="group">${rows.join('')}</div>`;
 const pop = (name, label, items) => `<label class="popup"><select aria-label="${label}" data-set="${name}">${items.map(([v, t]) => `<option value="${v}"${String(v) === String(S[name]) ? ' selected' : ''}>${t}</option>`).join('')}</select><span>${svg('updown', 1.2)}</span></label>`;
 const item = (t, act, on) => `<button type="button" class="item" data-do="${act}">${on === undefined ? '' : `<span style="display:flex;width:1.8rem">${on ? svg('tick', 1.2) : ''}</span>`}${t}</button>`;
 const cut = '<span class="cut"></span>';
+/// 菜单栏上的样子：一个单色图标；系统监控是一排会变的数字
+const face = (k) => wide(k) ? METER : svg(A[k][1], 1.8);
 
-const barIcon = (k) => `<div class="ico${k === 'stats' ? ' wide' : ''}${S.menu === k ? ' on' : ''}${S.fresh === k || S.fresh === 'all' ? ' pop' : ''}" data-drag="${k}"><button type="button" aria-label="${A[k][0]}" title="${A[k][0]}" data-do="icon:${k}">${k === 'stats' ? METER : svg(A[k][1])}</button>${
-  S.menu !== k ? '' : k === 'stats' ? deck() : `<div class="menu glass"><span class="item off">${A[k][4][0]}</span>${cut}${A[k][4].slice(1).map((t) => item(t, 'item')).join('')}</div>`}</div>`;
+// ---------- 菜单栏、下面那一条、点开的内容 ----------
+const clock = () => { const t = new Date(), two = (n) => String(n).padStart(2, '0'); return `${t.getMonth() + 1}月${t.getDate()}日 周${'日一二三四五六'[t.getDay()]} ${two(t.getHours())}:${two(t.getMinutes())}`; };
+const barIcon = (k) => `<div class="ico${wide(k) ? ' wide' : ''}${S.menu === k ? ' on' : ''}${S.fresh === k ? ' pop' : ''}" data-k="${k}"><button type="button" aria-label="${A[k][0]}" title="${A[k][0]}" data-do="icon:${k}">${face(k)}</button></div>`;
 
 function bar() {
-  const [shut, wide] = HANDLES[S.handle], expanded = S.open && how() === 'inline', off = missing();
-  const icons = (list, still) => list.filter((k) => !off.includes(k)).map((k) => still && S.fresh === 'all' ? barIcon(k).replace(' pop', '') : barIcon(k)).join('');
-  const left = icons(leftSide()), right = icons(S.zones.keep, true);
-  const ctx = S.ctx ? `<div class="menu glass">${item(S.open ? '收起' : '展开', 'toggle')}${item('排列图标…', 'go:settings')}${item('折栏设置…', 'tab:reveal')}${cut}${item(S.enabled ? '暂停折栏' : '继续使用折栏', 'sw:enabled')}</div>` : '';
-  const handle = S.before ? '' : `<div class="ico${S.open || S.ctx ? ' on' : ''}" id="handle"><button type="button" aria-label="折栏" title="点一下展开，按住 ⌥ 点连同始终隐藏的一起展开，右键打开菜单" aria-expanded="${S.open}" data-do="toggle">${svg(expanded ? wide : shut)}</button>${S.win === 'safe' || S.win === 'stuck' ? '<span class="dot"></span>' : ''}${S.open && how() === 'shelf' ? shelf() : ''}${ctx}</div>`;
-  const t = new Date(), two = (n) => String(n).padStart(2, '0');
-  return `<div class="bar" id="bar"><div class="left" aria-hidden="true"><span class="apple">\uF8FF</span><b>访达</b><span>文件</span><span>编辑</span><span>显示</span><span>前往</span><span>窗口</span><span>帮助</span></div>
-    <div class="right"><div class="right" data-zone="fold">${left}</div>${handle}<div class="right" data-zone="keep">${right}</div><span class="sys"><span class="pin">拼</span></span>${['battery', 'wifi', 'control'].map((g) => `<span class="sys">${svg(g, g === 'battery' ? 2.2 : 1.7)}</span>`).join('')}<span class="clock">${t.getMonth() + 1}月${t.getDate()}日 周${'日一二三四五六'[t.getDay()]} ${two(t.getHours())}:${two(t.getMinutes())}</span></div></div>`;
+  const off = missing(), icons = (list) => list.filter((k) => !off.includes(k)).map(barIcon).join('');
+  const isOut = S.row || S.spread, says = `折栏：${handleSays()}`;
+  const handle = S.before ? '' : `<div class="ico${S.enabled ? '' : ' dim'}" id="handle"><button type="button" aria-label="${says}" title="${says}" aria-expanded="${isOut}" data-do="toggle">${mark(isOut, broken())}</button></div>`;
+  // 首次使用时它还在最左边，要用户自己拖到控制中心旁边
+  const first = S.win === 'first', left = icons(returned()), keep = icons(S.zones.keep);
+  return `<div class="bar${S.row && S.seeing ? ' seen' : ''}" id="bar"><div class="left" aria-hidden="true"><span class="apple">\uF8FF</span><b>访达</b><span>文件</span><span>编辑</span><span>显示</span><span>前往</span><span>窗口</span><span>帮助</span></div>
+    <div class="right">${first ? handle : ''}${left}${keep}${first ? '' : handle}<span class="sys"><span class="pin">拼</span></span>${['battery', 'wifi', 'control'].map((g) => `<span class="sys">${svg(g, g === 'battery' ? 2.2 : 1.7)}</span>`).join('')}<span class="clock">${clock()}</span></div>${S.row && S.seeing ? '<span class="rec" title="macOS 自己亮的：有 App 在看屏幕"></span>' : ''}</div>`;
 }
 
-// 折叠栏本体；设置页的预览也用它
-function shelf(preview) {
-  const fold = preview ? S.zones.fold.slice(0, 7) : S.zones.fold, extra = S.alt && !preview ? S.zones.never : [];
-  const face = (k) => tile(k, { small: 2, mid: 2.4, large: 3 }[S.size]) + (S.names ? A[k][0] : '');
-  const spot = (k, i) => preview ? `<span class="spot">${face(k)}</span>` : `<button type="button" class="spot${S.coming && S.coming !== k ? ' wait' : ''}" title="${A[k][0]}" aria-label="${A[k][0]}" data-do="pick:${k}">${face(k)}${S.nums && i < 10 ? `<i aria-hidden="true">${(i + 1) % 10}</i>` : ''}</button>`;
-  return `<div class="shelf glass${S.names ? ' named' : ''}" style="--gap:${{ tight: '0rem', mid: '.4rem', loose: '1rem' }[S.gap]}">${extra.map((k) => spot(k, 99)).join('')}${extra.length ? '<span class="bend"></span>' : ''}${fold.map(spot).join('') || '<span class="small" style="padding:.6rem 1rem">还没有收起的图标</span>'}</div>`;
+// 下面弹出的那一条。「始终隐藏」的排在前面，中间隔一条线
+function shelf() {
+  if (S.tip) return `<div class="shelf glass" id="row"><span class="tip">${S.tip}</span></div>`;
+  const extra = S.alt ? S.zones.never : [], all = [...extra, ...S.zones.fold];
+  const cell = (k, i) => `${i && i === extra.length ? '<span class="bend"></span>' : ''}<button type="button" class="cell${S.opened === k ? ' on' : ''}${S.sel === i ? ' sel' : ''}${wide(k) && S.seeing ? ' meter' : ''}" data-k="${k}" title="${A[k][0]}" aria-label="${A[k][0]}" data-do="pick:${k}">${S.seeing ? face(k) : tile(k, 2.2)}${S.nums && i < 10 ? `<i aria-hidden="true">${(i + 1) % 10}</i>` : ''}</button>`;
+  return `<div class="shelf glass" id="row">${all.map(cell).join('')}</div>`;
+}
+// 点开的内容还是那个 App 自己的，只是换了地方：从那一条里点的，就挂在那一条下面
+function opened() {
+  const k = S.opened || S.menu; if (!k) return '';
+  return wide(k) ? deck() : `<div class="menu glass" id="float"><span class="item off">${A[k][4][0]}</span>${cut}${A[k][4].slice(1).map((t) => item(t, 'item')).join('')}</div>`;
+}
+const context = () => `<div class="menu glass" id="ctx">${item(S.spread ? '收起' : '展开', 'toggle')}${item('排列图标…', 'go:settings')}${item('折栏设置…', 'tab:general')}${cut}${item(S.enabled ? '暂停折栏' : '继续折栏', 'sw:enabled')}${cut}${item('退出折栏（图标会全部放回）', 'quit')}</div>`;
+
+// 把弹出来的几样摆好：那一条在折栏图标正下方，内容在点的那个图标下面，都不超出屏幕
+function settle() {
+  const at = (id) => document.getElementById(id), ui = at('ui').getBoundingClientRect(), z = S.big ? 1.5 : 1, base = at('bar').getBoundingClientRect().bottom - ui.top;
+  const put = (el, x, y) => { el.style.left = `${Math.max(8 * z, Math.min(x, ui.width - el.offsetWidth - 8 * z))}px`; el.style.top = `${y}px`; };
+  const handle = at('handle')?.getBoundingClientRect(), line = at('row'), box = at('float'), ctx = at('ctx');
+  if (line) { const middle = handle && handle.width ? handle.left + handle.width / 2 : ui.right; put(line, middle - ui.left - line.offsetWidth / 2, base + 5 * z); }
+  if (ctx && handle) put(ctx, handle.left - ui.left, base + 2 * z);
+  if (!box) return;
+  const from = document.querySelector(S.opened ? `#row [data-k=${S.opened}]` : `#bar [data-k=${S.menu}]`)?.getBoundingClientRect(); if (!from) return;
+  const top = S.opened ? line.getBoundingClientRect().bottom - ui.top + 5 * z : base + 2 * z;
+  put(box, from.left - ui.left + (wide(S.opened || S.menu) ? (from.width - box.offsetWidth) / 2 : 0), top);
+  const panel = box.querySelector('.panel'); if (panel) panel.style.maxHeight = `${ui.height - top - 8 * z}px`;
+  const s = S.sub && box.querySelector(`[data-sub="${S.sub}"]`); if (s) openSide(s);
+}
+// 刘海右边放不下时，系统会把最左边的几个藏进它自带的双箭头
+function overflow() {
+  const notch = document.querySelector('.notch'), right = document.querySelector('.bar > .right'); if (!notch) return [];
+  const edge = notch.getBoundingClientRect().right + 6, left = () => right.getBoundingClientRect().left;
+  if (left() >= edge) return [];
+  right.insertAdjacentHTML('afterbegin', `<div class="ico${S.spill ? ' on' : ''}"><button type="button" aria-label="系统自带的双箭头" title="系统自带的双箭头：放不下的图标在这里" data-do="spill">${svg('more')}</button></div>`);
+  const icons = [...right.querySelectorAll('[data-k]')], out = [];
+  while (left() < edge && out.length < icons.length) { const x = icons[out.length]; x.style.display = 'none'; out.push(x); }
+  if (S.spill) {
+    const box = document.createElement('div'); box.className = 'right spill'; out.forEach((x) => { x.style.display = ''; box.append(x); }); document.getElementById('bar').append(box);
+    const stop = box.getBoundingClientRect().left - 8; document.querySelectorAll('.left > *').forEach((x) => { if (x.getBoundingClientRect().right > stop) x.style.visibility = 'hidden'; });
+  }
+  return out.map((x) => x.dataset.k);
 }
 
 // ---------- 窗口：[标题, 内容, 标题栏样式] ----------
-const PIC = (inline) => `<rect width="144" height="80" fill="#3f86e8"/><path d="M0 58c30-16 58 10 92-6s40-14 52-10v38H0z" fill="#9d7be0"/><path d="M0 72c34-12 60 8 96-4s38-8 48-6v18H0z" fill="#ffa56b"/>${inline ? '' : '<path d="M50 0h36v7a3 3 0 0 1-3 3H53a3 3 0 0 1-3-3z" fill="#000"/>'}
-  <g fill="#fff">${(inline ? [55, 64, 73, 82, 91] : []).map((x) => `<circle cx="${x}" cy="7" r="2.8"/>`).join('')}<path d="M96.500 4.500h8l-4 5.500z"/>${[111, 121, 131].map((x) => `<circle cx="${x}" cy="7" r="2.8" opacity=".7"/>`).join('')}</g>
-  ${inline ? '' : `<rect x="50" y="16" width="60" height="15" rx="7.500" fill="#fff" opacity=".9"/>${['#1787f5', '#e02d2d', '#0e938f', '#f0a500', '#8b3fe0'].map((c, i) => `<rect x="${56 + i * 10.500}" y="20" width="7" height="7" rx="1.800" fill="${c}"/>`).join('')}`}`;
-// 「自动」画成一台外接屏加一台有刘海的 MacBook
-const BOTH = `<rect width="144" height="80" style="fill:var(--fill)"/><g fill="#1d1d1f"><rect x="5" y="9" width="85" height="50" rx="3.500"/><rect x="94" y="32" width="46" height="28" rx="3"/></g><g fill="#a4a7ad"><path d="M41 59h13v6h7v2.500H34V65h7z"/><rect x="90" y="60" width="54" height="3.500" rx="1.700"/></g>
-  <svg x="7" y="11" width="81" height="45" viewBox="0 0 144 80">${PIC(true)}</svg><svg x="96" y="34" width="42" height="23.300" viewBox="0 0 144 80">${PIC(false)}</svg>`;
-const TABS = [['layout', '排列', 'grid'], ['reveal', '展开', 'open'], ['style', '外观', 'brush'], ['general', '通用', 'gear']];
+const TABS = [['layout', '排列', 'grid'], ['reveal', '展开', 'drop2'], ['general', '通用', 'gear']];
+const allowed = '<span class="val">已允许</span>';
+const lookRow = () => S.seeing ? row(`显示图标原来的样子${sub('只截菜单栏和弹出的位置，图片只留在这台电脑上')}`, allowed) : row(`显示图标原来的样子${sub('要允许「录屏」。不允许的话，下方那一条里显示的是 App 图标')}`, btn('去允许…', 'see'));
+const loginRow = () => row(`登录时自动启动${sub('开机登录后，折栏自己打开')}`, sw('sw:login', S.login, '登录时自动启动'));
+const blank = (icon, title, text, more = '') => `<div class="blank">${svg(icon, 4)}<b>${title}</b>${text}${more}</div>`;
 
 const PANES = {
   layout() {
-    const chip = (k) => `<button type="button" class="chip${k === 'stats' ? ' wide' : ''}" data-drag="${k}" data-do="move:${k}" aria-label="${A[k][0]}，在「${NAMES[zoneOf(k)]}」"><span>${tile(k, 3)}${k === 'stats' ? '宽 244 点' : ''}</span>${A[k][0]}</button>`;
-    const pinned = (icons, t, cls = '') => `<span class="chip pinned ${cls}"><span>${icons}</span>${t}</span>`;
-    const zone = (z, note, before = '', after = '') => `<div class="head"><h2>${NAMES[z]}</h2><span class="small"${z === 'keep' ? ' id="room"' : ''}>${note}</span></div><div class="zone" data-zone="${z}">${before}${S.zones[z].map(chip).join('')}${before ? '' : '<span class="drop">把图标拖到这里</span>'}${after}</div>`;
-    return zone('keep', '一直看得见', pinned(svg(HANDLES[S.handle][0], 2), '折栏'), pinned(svg('battery', 2) + svg('wifi', 1.6) + svg('control', 1.6), '系统固定', 'end'))
-      + zone('fold', '点一下折栏图标就出现') + zone('never', '按住 ⌥ 点折栏图标才出现')
-      + `<div class="foot"><p class="note">拖动图标来排列，或者点一下图标，选择去哪一栏。<br>也可以按住 ⌘ 直接在菜单栏上拖，拖到折栏图标左边就是收起。</p><button type="button" class="btn" data-do="undo"${S.past.length ? '' : ' disabled'}>撤销</button></div>`;
+    if (broken()) return blank('alert', '系统的名单格式变了', '折栏看不懂新的格式，已经停手，什么都没有改。<br>所有图标照常显示，你的排列会保留。');
+    const bad = (k) => S.stale === k ? '<span class="bad" title="开关失灵">!</span>' : '';
+    const chip = (k) => `<button type="button" class="${S.seeing ? `bit${wide(k) ? ' meter' : ''}` : 'chip'}" data-drag="${k}" data-do="move:${k}" aria-label="${A[k][0]}，在「${NAMES[zoneOf(k)]}」">${S.seeing ? face(k) : `${tile(k, 3.2)}<span>${A[k][0]}</span>`}${bad(k)}</button>`;
+    const fixed = [mark(false), '<span class="pin">拼</span>', svg('battery', 2.2), svg('wifi', 1.7), svg('control', 1.7), `<span style="font-size:1.3rem;white-space:nowrap">${clock()}</span>`].map((x) => `<span class="bit fixed" title="系统图标、时钟和折栏自己，收不了">${x}</span>`).join('');
+    const zone = (z) => `<div class="head"><h2>${NAMES[z]}</h2><span class="small" data-tip="${z}">${TIPS[z]}</span></div><div class="group pad"><div class="zone${S.seeing ? ' strip-like' : ''}" data-zone="${z}">${S.zones[z].map(chip).join('')}<span class="drop">${z === 'keep' && S.seeing ? '' : '把图标拖到这里'}</span>${z === 'keep' && S.seeing ? fixed : ''}</div></div>`;
+    const note = !S.enabled ? '折栏已停用：现在所有图标照常显示，排列会保留。<br>到「通用」里启用后生效。' : S.seeing ? '拖动图标，或点一下图标来排。淡色的系统图标和时钟收不了。' : '拖动图标，或点一下图标来排。<br>时钟、控制中心和系统没给开关的 App 收不了，所以不在这里。';
+    return `${S.seeing ? '' : group(lookRow()) + '<div style="height:2.4rem"></div>'}${zone('keep')}${zone('fold')}${zone('never')}<div class="foot"><p class="note" id="note">${note}</p>${btn('撤销', 'undo', '', !S.past.length)}</div>`;
   },
-  reveal: () => `${group(`<div class="thumbs" role="radiogroup" aria-label="展开方式">${[['auto', '自动', BOTH], ['inline', '在菜单栏里展开', PIC(true)], ['shelf', '在下方弹出一条', PIC(false)]].map(([v, t, pic]) => `<button type="button" class="thumb" role="radio" aria-checked="${S.mode === v}" data-do="set:mode:${v}"><svg viewBox="0 0 144 80" aria-hidden="true">${pic}</svg>${t}</button>`).join('')}</div>`)}
-    <p class="note">「自动」会看屏幕：外接屏放得下，就在菜单栏里展开；刘海屏放不下，就在下方弹出一条。</p>
-    <h2>什么时候展开</h2>${group(row('点折栏图标', '<span class="val">始终开启</span>'), row(`鼠标停在菜单栏上${sub('停满半秒才展开，避免路过时误触')}`, sw('sw:hover', S.hover, '鼠标停在菜单栏上时展开')), row(`快捷键${sub('在下方弹出时，再按数字键就能选图标')}`, '<span class="val">⌃⌥M</span>'))}
-    <h2>展开以后</h2>${group(row(`自动收起${sub('从鼠标离开菜单栏开始算；菜单或面板还开着，就一直等着')}`, pop('delay', '自动收起时间', [[5, '5 秒'], [10, '10 秒'], [30, '30 秒'], [0, '从不']])), row(`在下方点图标时，直接打开菜单${sub('不开就要点两下。需要「系统与App保护覆盖」权限，使用时系统会亮一个提示标志')}`, sw('sw:direct', S.direct, '直接打开菜单')), row(`图标太宽放不下时，常驻图标先让位${sub('只在刘海屏上会发生，收起后马上放回')}`, sw('sw:yield', S.yield, '常驻图标先让位')))}`,
-  style: () => `<div class="show">${shelf(true)}</div>
-    <h2>菜单栏上的折栏图标</h2>${group(row('样式', `<span class="picks" role="radiogroup" aria-label="折栏图标样式">${Object.entries(HANDLES).map(([v, [g, , t]]) => `<button type="button" role="radio" aria-checked="${S.handle === v}" aria-label="${t}" title="${t}" data-do="set:handle:${v}">${svg(g, 1.7)}</button>`).join('')}</span>`))}
-    <h2>下方弹出的折叠栏</h2>${group(row('图标大小', pop('size', '图标大小', [['small', '小'], ['mid', '中'], ['large', '大']])), row('间距', pop('gap', '图标间距', [['tight', '紧凑'], ['mid', '标准'], ['loose', '宽松']])), row('显示名字', sw('sw:names', S.names, '显示名字')))}
-    <p class="note">这一条里显示的是 App 自己的图标，所以不需要录屏权限。在菜单栏里展开时，看到的就是图标原来的样子。</p>`,
-  general: () => `${group(row(`折栏${sub(S.enabled ? `收起了 ${hidden().length} 个 App，随时能全部放回` : '已暂停，所有图标都照常显示')}`, sw('sw:enabled', S.enabled, '启用折栏'), logo(2.8)), row(`登录时自动启动${sub('意外退出后也会自己重开，接着管')}`, sw('sw:login', S.login, '登录时自动启动')))}
-    <h2>维护</h2>${group(row(`自检${sub('收起不灵，或者系统刚升级时，跑一遍')}`, btn('开始自检…', 'manual')), row(`全部放回${sub('打开所有开关，图标全部回到菜单栏')}`, btn('全部放回', 'restore')))}
-    <p class="note">本地编译，不联网，只改菜单栏的开关和顺序。</p>`
+  reveal: () => `${group(row('收起的图标出现在哪里', pop('style', '收起的图标出现在哪里', [['below', '在折栏图标下面弹出一条'], ['onNotch', '只在刘海屏弹出一条'], ['inBar', '放回菜单栏原处']])), lookRow(),
+      S.pressing ? row(`点一下就直接打开${sub('在下方点图标时，折栏替你点开它的面板')}`, allowed) : row(`点一下就直接打开${sub('还没允许。现在在下方点图标，只会把它放回菜单栏，要你自己再点它')}`, btn('去允许…', 'guide')))}
+    <p class="note">弹出一条时，点哪个图标，它的菜单或面板就在那一条下面打开，上面的菜单栏不动。放回原处时，刘海屏放不下的会被系统藏起来。</p>
+    <h2>什么时候展开</h2>${group(row('点折栏图标', '<span class="val">始终开启</span>'), row(`鼠标停在菜单栏上时展开${sub('停满半秒才展开，路过时不会误触')}`, sw('sw:hover', S.hover, '鼠标停在菜单栏上时展开')), row(`快捷键 ⌃⌥M${sub('在任何地方按下，展开或收起')}`, sw('sw:hotKey', S.hotKey, '快捷键')))}
+    <h2>展开以后</h2>${group(row(`自动收起${sub('鼠标离开菜单栏后开始计时')}`, pop('delay', '自动收起', [[5, '5 秒'], [10, '10 秒'], [30, '30 秒'], [0, '从不']])))}
+    <p class="note">菜单或面板开着时不会收起，会一直等到它关掉。</p>`,
+  general: () => `${group(row(`启用折栏${sub('关掉后所有图标照常显示，排列会保留')}`, sw('sw:enabled', S.enabled, '启用折栏'), logo(2.6)), loginRow())}
+    <h2>维护</h2>${group(row(`全部放回${sub('打开所有开关，图标都回到菜单栏')}`, btn('全部放回…', 'sheet:restore')))}
+    <div style="height:1rem"></div>${group(row('版本', '<span class="val">开发版</span>'))}<p class="note">不联网，不收集数据，只改菜单栏的开关。</p>`
 };
 
+// 首次使用：欢迎 → 选开关文件 → 拿一个 App 试一次 → 怎么用
+const STEPS = [
+  () => `<div class="hello">${logo(6.4)}<h1 style="margin-top:.4rem">欢迎使用折栏</h1></div><div style="height:1.4rem"></div>
+    ${[['toggles', '用的是 macOS 自己的开关', '「系统设置 → 菜单栏」里，每个 App 都有「允许在菜单栏显示」。收起就是关掉它，展开就是打开它。'], ['undo', '随时能恢复', '改之前先记下原来的样子，退出时全部放回。哪天不用折栏了，你也能在系统设置里自己打开。'], ['hush', '不联网，不记录按键', '想看到图标原来的样子，要另外允许「录屏」：只截菜单栏和弹出的位置，图片只留在这台电脑上。']].map(([g, t, p]) => `<div class="why"><span>${svg(g, 2.6)}</span><div><b>${t}</b><p class="para">${p}</p></div></div>`).join('')}
+    <div class="actions">${btn('继续', 'step:1', 'large main')}</div>`,
+  () => `<div class="hello">${svg('doc', 5.2)}<h1>选一次开关文件</h1><p class="para">菜单栏的开关记在系统的一个文件里。<br>macOS 要你亲手选一次，折栏才能读写它。</p></div>
+    <div class="group" style="margin-top:1.8rem;padding:.6rem">${row(`<span style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">group.com.apple.controlcenter.plist</span>${sub('下一个窗口已经帮你定位好，直接按「允许」。')}`, '', svg('list', 2.8, 'var(--label2)'))}</div>
+    <div class="actions">${btn('上一步', 'step:0', 'large far')}${btn('选择开关文件…', 'panel', 'large main')}</div>`,
+  () => `<div class="hello">${svg('drop2', 5.6)}<h1>拿一个 App 试一次</h1><p class="para">它的图标会从菜单栏消失 3 秒，再自己回来。<br>点了以后看一眼屏幕右上角。</p></div>
+    <div class="field">用哪个 App <label><select data-set="tryApp" aria-label="用哪个 App"${S.trial === 'running' ? ' disabled' : ''}>${KEYS.map((k) => `<option value="${k}"${k === S.tryApp ? ' selected' : ''}>${A[k][0]}</option>`).join('')}</select>${svg('updown', 1.2)}</label></div>
+    ${S.trial === 'running' ? `<div class="field para">${svg('spin', 1.6)}正在收起，3 秒后放回…</div>` : S.trial === 'ok' ? `<div class="group" style="margin-top:1.8rem">${row(`成功了：「${A[S.tryApp][0]}」消失了一下，又回来了。`, '', svg('ok', 1.7, 'var(--green)'))}</div>` : ''}
+    <div class="actions">${S.trial === 'ok' ? btn('继续', 'step:3', 'large main') : btn('跳过', 'step:3', 'large far', S.trial === 'running') + btn('试一次', 'try', 'large main', S.trial === 'running')}</div>`,
+  () => `<div class="hello"><h1>怎么用</h1></div>
+    <div class="tips">${[['click', '点折栏图标，下面会弹出一条，点哪个就用哪个'], ['opt', '按住 ⌥ 点，连「始终隐藏」的一起出现'], ['ctx', '右键点它，有菜单'], ['win', '点开以后和平时一样用，面板开着不会收起']].map(([g, t]) => `<div><span>${svg(g, 1.7)}</span>${t}</div>`).join('')}</div>
+    <div class="group" style="padding:1rem"><b>现在做一步：按住 ⌘，把折栏图标拖到最右边</b><p class="para">拖到挨着控制中心的位置，只需要拖这一次。<br>以后展开和收起时，它都不会动。</p>
+      <div class="demo"><span class="here">${mark(false)}</span>${['chat', 'shield', 'cloud'].map((g) => svg(g, 1.6, 'var(--label3)')).join('')}<span class="far">${svg('right', 2)}</span><span class="there"></span>${svg('control', 1.7)}<span>13:20</span></div></div>
+    <div style="height:1rem"></div>${group(loginRow())}<div class="actions">${btn('开始排列', 'done', 'large main')}</div>`
+];
+
+// 开关失灵时的修复，三步从轻到重
+const fixSheet = () => {
+  const name = A[S.stale || 'docker'][0], steps = ['备份名单，删掉旧记录，等系统重新登记', `重开「${name}」`, '重启系统的菜单栏进程'];
+  const marks = { intro: ['', '', ''], run: ['spin', '', ''], ask: ['tried', 'ask', ''], rerun: ['tried', 'spin', ''], done: ['tried', 'ok', ''] }[S.fix];
+  const text = { intro: `多半是「${name}」更新或搬过家，系统的开关还指着旧位置，<br>所以拨了没反应。修复前会备份。<br>三步从轻到重，往下走之前会先问你。`, run: '正在修复，请稍等。', ask: `系统还没补上新记录。重开一下「${name}」，让它重新登记？<br>它里面没保存的内容请先保存。`, rerun: '正在修复，请稍等。', done: `「${name}」的开关可以用了。` }[S.fix];
+  const sign = { '': svg('wait', 1.8, 'var(--label3)'), spin: svg('spin', 1.8, 'var(--label2)'), ask: svg('ask', 1.8, 'var(--accent)'), tried: svg('tried', 1.8, 'var(--label2)'), ok: svg('ok', 1.8, 'var(--green)') };
+  const buttons = { intro: btn('取消', 'sheet:') + btn('修复', 'mend:run', 'main'), run: btn('正在修复…', '', '', true), ask: btn('先不了', 'sheet:') + btn(`重开「${name}」`, 'mend:rerun', 'main'), rerun: btn('正在修复…', '', '', true), done: btn('完成', 'mended', 'main') }[S.fix];
+  return `<div class="lead">${S.fix === 'done' ? '修好了' : `修复「${name}」的开关`}</div><p class="para" style="margin:0">${text}</p><div class="group">${steps.map((t, i) => row(marks[i] === '' || marks[i] === 'tried' ? `<span class="val">${t}</span>` : t, marks[i] === 'tried' ? '<span class="val">没补上</span>' : '', sign[marks[i]])).join('')}</div><div class="actions">${buttons}</div>`;
+};
+const SHEETS = {
+  fix: () => ['', fixSheet()],
+  restore: () => ['ask', `${logo(5.2)}<div style="height:1.2rem"></div><b>把图标全部放回菜单栏？</b><p class="para">收起和隐藏的 App 都会移到「留在菜单栏」。之后可以在排列页撤销。</p><div class="actions">${btn('取消', 'sheet:')}${btn('全部放回', 'restore')}</div>`]
+};
+
+const settings = () => [TABS.find(([v]) => v === S.tab)[1], PANES[S.tab](), 'tabs'];
 const W = {
-  first: () => ['', `<div class="hello">${logo(6.4)}<h1>欢迎使用折栏</h1></div>
-    <div class="why">${svg('toggles', 2.4)}<div><b>用的是 macOS 自己的开关</b><p class="para">「系统设置 → 菜单栏」里，每个 App 都有「允许在菜单栏显示」。收起就是关掉它，展开就是打开它。</p></div></div>
-    <div class="why">${svg('undo', 2.4)}<div><b>随时能恢复</b><p class="para">改之前先记下原来的样子，退出时全部放回。哪天不用折栏了，你也能在系统设置里自己打开。</p></div></div>
-    <div class="why">${svg('hush', 2.4)}<div><b>不看，不听，不联网</b><p class="para">不截屏，不记录按键，也不连接网络。</p></div></div>
-    ${group(row(`需要你选一次文件夹${sub('开关存在这里。下一个窗口已经帮你定位好，直接按「允许」。')}`, '', svg('folder', 2.6, '#4aa8f7')))}
-    <div class="actions">${btn('手动设置…', 'say:这里会打开「系统设置 → 菜单栏」', 'large far')}${btn('选择文件夹…', 'panel', 'large main')}</div>`, 'bare'],
-
-  trial: () => ['', `<div class="hello" style="padding-bottom:0">${tile('timer', 6.4)}<h1>${S.trial === 'done' ? '番茄钟回来了' : '先拿番茄钟试一次'}</h1>
-    <p class="para" style="margin:0">${{ ready: '点「试一次」，然后看屏幕右上角：番茄钟的图标会消失 3 秒，再自己回来。', hidden: '看右上角，番茄钟的图标已经收起，马上放回来…', done: '收起和放回都正常。接下来排一下图标，现在一个都还没收。' }[S.trial]}</p></div>
-    <div class="actions">${S.trial === 'done' ? btn('再试一次', 'try', 'large') + btn('去排列', 'go:settings', 'large main') : btn(S.trial === 'hidden' ? '试验中…' : '试一次', 'try', 'large main')}</div>`, 'bare'],
-
-  settings: () => [TABS.find(([v]) => v === S.tab)[1], PANES[S.tab](), 'tabs'],
-
+  settings, unknown: settings, repair: settings,
+  first: () => ['', STEPS[S.step](), 'bare hi'],
+  guide: () => ['折栏', `<div class="lead">允许一次，以后点一下就打开</div><p style="margin-top:1.2rem">${S.wanted ? `要替你点开「${A[S.wanted][0]}」，macOS 需要你先允许折栏操作别的 App。允许后，刚才点的会马上打开。` : '要替你点开菜单栏上的图标，macOS 需要你先允许折栏操作别的 App。'}</p>
+    <div class="group steps">${['点「＋」，在「最近请求」里选「折栏」。<br>没有的话，点「选取App…」，到「应用程序」里选 BarDrawer。', '选「覆盖系统保护」，再点「允许系统与App保护覆盖」。', '输入密码，点「修改设置」。'].map((t, i) => `<div><b>${i + 1}</b><span>${t}</span></div>`).join('')}</div>
+    <p class="note" style="margin:1.4rem 0 0;font-size:1.2rem;line-height:1.6rem">这项权限很大：有了它，一个 App 能操作这台 Mac 上的所有 App。菜单栏整理工具一般都要它。折栏只用它点菜单栏图标，不联网。</p>
+    <div class="actions">${btn('以后再说', 'later')}${btn('打开系统设置', 'permit', 'main')}</div>`],
   check: () => {
     const step = (icon, color, text, ask = '') => `<li>${row(text + (ask && `<div class="actions in">${ask}</div>`), '', svg(icon, 1.8, color), ask ? 'top' : '')}</li>`;
     const ok = 'var(--green)', now = 'var(--accent)', n = hidden().length, done = S.at === 5;
@@ -485,11 +581,11 @@ const W = {
     <div class="actions">${btn('都回来了', 'go:safe')}${btn('打开系统设置…', 'say:这里会打开「系统设置 → 菜单栏」', 'main')}</div>`]
 };
 
-const openPanel = () => `<div class="shade"><div class="open" role="dialog" aria-label="选择文件夹"><p>${S.panel === 'order' ? '第一次调整顺序，请选择图标顺序所在的文件夹。以后不会再问。' : '请选择菜单栏开关所在的文件夹，让折栏能替你开关图标。'}</p>
+const openPanel = () => `<div class="shade"><div class="open" role="dialog" aria-label="选择开关文件"><p>开关文件已经选好，直接按「允许」。</p>
   <div class="files"><div>${['最近使用', '应用程序', '桌面', '文稿', '下载'].map((t) => `<div class="fi">${svg('folder', 1.6, 'var(--accent)')}${t}</div>`).join('')}</div>
-  <div><div class="fi sel">${svg('folder', 1.8, '#8fd0ff')}Preferences</div><div class="fi gray">${svg('folder', 1.8)}Caches</div><div class="fi gray">${svg('folder', 1.8)}Application Support</div></div></div>
+  <div><div class="fi sel">${svg('list', 1.8)}group.com.apple.controlcenter.plist</div></div></div>
   <div class="actions">${btn('取消', 'deny')}${btn('允许', 'allow', 'main')}</div></div></div>`;
-const moveMenu = () => `<div class="menu glass" style="left:${S.move.x}px;top:${S.move.y}px;margin:0">${Object.entries(NAMES).map(([z, t]) => item(t, `send:${z}`, zoneOf(S.move.k) === z)).join('')}${cut}${item('往左移', 'shift:-1', false)}${item('往右移', 'shift:1', false)}</div>`;
+const moveMenu = () => `<div class="menu glass" style="left:${S.move.x}px;top:${S.move.y}px">${Object.entries(NAMES).map(([z, t]) => item(t, `send:${z}`, zoneOf(S.move.k) === z)).join('')}${S.stale === S.move.k ? cut + item('修复…', 'repair', false) : ''}</div>`;
 
 const WAVES = [['M-60 560C260 380 560 700 920 520S1420 250 1680 350', 'p1', .92], ['M-60 730C260 560 600 870 960 690S1440 440 1680 540', 'p2', .9], ['M-60 890C280 740 640 1000 1010 850S1480 640 1680 720', 'p3', .94]];
 // 壁纸只画一次，也不用滤镜，这样点来点去不会卡
@@ -499,204 +595,179 @@ document.getElementById('paper').innerHTML = `<defs>
   <linearGradient id="p2" x1="0" y1=".2" x2="1" y2="0"><stop offset="0" stop-color="#5a54d6"/><stop offset=".5" stop-color="#c06fd0"/><stop offset="1" stop-color="#ff9d8a"/></linearGradient>
   <linearGradient id="p3" x1="0" y1="0" x2="1" y2=".2"><stop offset="0" stop-color="#f0648c"/><stop offset=".5" stop-color="#ff9a5a"/><stop offset="1" stop-color="#ffd27a"/></linearGradient>
   <linearGradient id="p4" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".8"/><stop offset="1" stop-color="#fff" stop-opacity=".1"/></linearGradient>
-  <radialGradient id="p5"><stop offset="0" stop-color="#8cc4ff" stop-opacity=".6"/><stop offset="1" stop-color="#8cc4ff" stop-opacity="0"/></radialGradient></defs>
+  <radialGradient id="p5"><stop offset="0" stop-color="#8cc4ff" stop-opacity=".6"/><stop offset="1" stop-color="#8cc4ff" stop-opacity="0"/></radialGradient>
+  <linearGradient id="l0" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6cc4ff"/><stop offset="1" stop-color="#1f6bf2"/></linearGradient><radialGradient id="l1" cx=".5" cy="0" r=".9"><stop offset="0" stop-color="#fff" stop-opacity=".38"/><stop offset=".6" stop-color="#fff" stop-opacity="0"/></radialGradient>
+  <linearGradient id="l2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".62"/><stop offset="1" stop-color="#fff" stop-opacity=".3"/></linearGradient><linearGradient id="l3" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#e9f1ff"/></linearGradient></defs>
   <rect width="1600" height="1000" fill="url(#p0)"/><ellipse cx="1180" cy="230" rx="680" ry="330" fill="url(#p5)"/>
   ${WAVES.map(([d, g, o]) => `<g fill="none" stroke="#0b1f5c" stroke-opacity=".007">${Array.from({ length: 30 }, (_, i) => `<path d="${d}" stroke-width="${(i + 1) * 5}"/>`).join('')}</g><path d="${d}V1040H-60z" fill="url(#${g})" opacity="${o}"/><g fill="none" stroke="url(#p4)"><path d="${d}" stroke-width="9" opacity=".22"/><path d="${d}" stroke-width="2.200"/></g>`).join('')}`;
 
 // ---------- 渲染 ----------
-const SCENES = [['before', '没装折栏时'], ['idle', '收起'], ['open', '展开'], ['wide', '内容很多的图标'], ['settings', '自定义'], ['first', '第一次打开'], ['check', '升级后自检'], ['safe', '自检没过'], ['stuck', '最坏情况']];
-const current = () => S.before ? 'before' : S.menu === 'stats' && !S.win ? 'wide' : S.win === 'trial' ? 'first' : S.win || (S.open ? 'open' : 'idle');
+const SCENES = [['before', '没装折栏时'], ['idle', '收起'], ['open', '弹出一条'], ['menu', '点开菜单'], ['wide', '点开大面板'], ['settings', '设置'], ['first', '第一次打开'], ['guide', '要权限'], ['repair', '开关失灵'], ['unknown', '系统格式变了']];
+const LATER = [['check', '升级后自检'], ['safe', '自检没过'], ['stuck', '最坏情况']];
+const current = () => S.before ? 'before' : S.win || (wide(S.opened) ? 'wide' : S.opened ? 'menu' : S.row || S.spread ? 'open' : 'idle');
 const sysDark = matchMedia('(prefers-color-scheme: dark)');
 
 function render() {
   const keep = document.activeElement?.dataset?.do, was = render.key, scroll = document.querySelector('.body')?.scrollTop || 0;
   let win = '';
   if (S.win) {
-    const [title, body, kind = ''] = W[S.win]();
-    const tabs = kind === 'tabs' ? `<div class="tabbar" role="tablist">${TABS.map(([v, t, g]) => `<button type="button" role="tab" aria-selected="${S.tab === v}" data-do="tab:${v}">${svg(g, 2.1)}${t}</button>`).join('')}</div>` : '';
-    win = `<section class="window${kind === 'tabs' ? ' wide' : ''}" aria-label="${title || '折栏'}"><div class="titlebar ${kind}"><div class="lights"><button type="button" aria-label="关闭" data-do="close" style="background:#ff5f57">${svg('x', 1)}</button><span style="background:#febc2e">${svg('minus', 1)}</span><span style="background:var(--fill2);box-shadow:none"></span></div><h1>${title}</h1>${tabs}</div><div class="body">${body}</div></section>`;
+    const [title, body, kind = ''] = W[S.win](), sheet = kind === 'tabs' && S.sheet && SHEETS[S.sheet]();
+    const tabs = kind === 'tabs' ? `<div class="tabbar" role="tablist">${TABS.map(([v, t, g]) => `<button type="button" role="tab" aria-selected="${S.tab === v}" data-do="tab:${v}">${svg(g, 2.4)}${t}</button>`).join('')}</div>` : '';
+    win = `<section class="window${kind === 'tabs' ? ' wide' : ''}${kind.includes('hi') ? ' hi' : ''}" aria-label="${title || '欢迎使用折栏'}"><div class="titlebar ${kind}"><div class="lights"><button type="button" aria-label="关闭" data-do="close" style="background:#ff5f57">${svg('x', 1)}</button><span class="off"></span><span class="off"></span></div><h1>${title}</h1>${tabs}</div><div class="body">${body}</div>${sheet ? `<div class="dim"></div><div class="sheet ${sheet[0]}" role="dialog">${sheet[1]}</div>` : ''}</section>`;
   }
   document.documentElement.classList.toggle('big', S.big);
   document.documentElement.dataset.look = S.look === 'auto' ? (sysDark.matches ? 'dark' : 'light') : S.look;
   document.getElementById('screen').className = `screen ${S.screen}`;
-  document.getElementById('ui').innerHTML = `${S.screen === 'builtin' ? '<div class="notch"></div>' : ''}${bar()}${win}${S.move ? moveMenu() : ''}${S.panel ? openPanel() : ''}`;
+  document.getElementById('ui').innerHTML = `${S.screen === 'builtin' ? '<div class="notch"></div>' : ''}${bar()}${win}${S.row || S.tip ? shelf() : ''}${S.ctx ? context() : ''}${opened()}${S.move ? moveMenu() : ''}${S.panel ? openPanel() : ''}`;
   const seg = (label, items, act, on) => `<div class="seg" role="group" aria-label="${label}">${items.map(([v, t]) => `<button type="button" aria-pressed="${v === on}" data-do="${act}:${v}">${t}</button>`).join('')}</div>`;
-  document.getElementById('strip').innerHTML = seg('画面', SCENES, 'go', current()) + seg('屏幕', [['external', '外接屏'], ['builtin', '刘海屏']], 'set:screen', S.screen) + seg('外观', [['auto', '自动'], ['light', '浅色'], ['dark', '深色']], 'set:look', S.look) + seg('大小', [['real', '实际大小'], ['big', '放大']], 'size', S.big ? 'big' : 'real') + '<span id="hint"></span>';
-  overflow(); tuck(); paint(); S.fresh = S.moved = null; hint();
-  render.key = S.win + S.tab;
+  document.getElementById('strip').innerHTML = seg('画面', SCENES, 'go', current()) + `<span class="soon">打算做的</span>${seg('还没做的画面', LATER, 'go', current())}` + seg('屏幕', [['external', '外接屏'], ['builtin', '刘海屏']], 'set:screen', S.screen) + seg('权限', [['yes', '权限都给了'], ['no', '都没给']], 'permits', S.seeing && S.pressing ? 'yes' : S.seeing || S.pressing ? '' : 'no') + seg('外观', [['auto', '自动'], ['light', '浅色'], ['dark', '深色']], 'set:look', S.look) + seg('大小', [['real', '实际大小'], ['big', '放大']], 'size', S.big ? 'big' : 'real') + '<span id="hint"></span>';
+  const out = overflow().filter((k) => zoneOf(k) === 'keep'); settle(); paint();
+  // 被系统藏起来的，在「留在菜单栏」里画淡
+  out.forEach((k) => document.querySelector(`.zone [data-drag="${k}"]`)?.classList.add('faint'));
+  if (out.length && S.seeing && S.enabled) document.getElementById('note')?.insertAdjacentHTML('beforeend', '<br>最左边淡色的几个放不下，被系统藏起来了。把别的收进折栏，它们就会出现。');
+  S.fresh = S.moved = null; hint();
+  render.key = S.win + S.tab + S.step;
   const body = document.querySelector('.body'); if (body && was === render.key) body.scrollTop = scroll;
   if (keep) document.querySelector(`[data-do="${CSS.escape(keep)}"]`)?.focus({ preventScroll: true });
 }
 
-// 刘海旁放不下时：先让常驻图标让位；还不够，系统会把最左边的折进它自带的双箭头，点开后出现在刘海左边
-function overflow() {
-  const notch = document.querySelector('.notch'), right = document.querySelector('.bar > .right'), room = document.getElementById('room'); S.made = 0;
-  if (!notch) return;
-  const n = notch.getBoundingClientRect(), edge = n.right + 6, left = () => right.getBoundingClientRect().left, free = Math.round((left() - edge) / (S.big ? 1.5 : 1));
-  if (room) { room.textContent = free < 0 ? `刘海右边放不下，超出 ${-free} 点` : `刘海右边还能放 ${free} 点`; if (free < 0) room.style.color = 'var(--orange)'; }
-  if (S.yield && (S.back || S.open)) for (const x of right.querySelectorAll('[data-zone=keep] [data-drag]')) { if (left() >= edge) break; if (x.dataset.drag !== S.menu) { x.style.display = 'none'; S.made++; } }
-  if (left() >= edge) return;
-  right.insertAdjacentHTML('afterbegin', `<div class="ico${S.spill ? ' on' : ''}"><button type="button" aria-label="系统自带的溢出箭头" title="系统自带的溢出箭头：放不下的图标在这里" data-do="spill">${svg('more')}</button></div>`);
-  const icons = [...right.querySelectorAll('[data-drag]')].filter((x) => x.style.display !== 'none'), out = [];
-  while (left() < edge && out.length < icons.length) { const x = icons[out.length]; x.style.display = 'none'; out.push(x); }
-  if (!S.spill) return;
-  const box = document.createElement('div'); box.className = 'right spill'; out.forEach((x) => { x.style.display = ''; box.append(x); }); document.getElementById('bar').append(box);
-  const stop = box.getBoundingClientRect().left - 8; document.querySelectorAll('.left > *').forEach((x) => { if (x.getBoundingClientRect().right > stop) x.style.visibility = 'hidden'; });
-}
-// 面板靠近屏幕右边时往左收，别超出去
-function tuck() {
-  const d = document.querySelector('.deck'); if (!d) return;
-  const r = d.getBoundingClientRect(), ui = document.getElementById('ui').getBoundingClientRect(), over = r.right - ui.right + 6; if (over > 0) d.style.left = `${-over}px`;
-  d.querySelector('.panel').style.maxHeight = `${ui.bottom - r.top - 8}px`;
-  const s = S.sub && d.querySelector(`[data-sub="${S.sub}"]`); if (s) openSide(s);
-}
-
 // ---------- 操作 ----------
-let timer, toastTimer, hoverTimer, inBar = false, awayAt = null, drag = null, dropped = false;
-const closeAll = () => Object.assign(S, { open: false, alt: false, nums: false, menu: null, ctx: false, move: null, coming: null, back: null, panel: null, spill: false, sub: null });
-const say = (t) => { const e = document.getElementById('toast'); e.textContent = t; clearTimeout(toastTimer); toastTimer = setTimeout(() => { e.textContent = ''; }, 2800); };
-const expand = (alt, nums) => { closeAll(); Object.assign(S, { open: true, alt, nums, fresh: how() === 'inline' ? 'all' : null }); };
-// 只有调整先后顺序才需要第二个文件夹，所以第一次用到时才问
+let timer, toastTimer, hoverTimer, tipTimer, inBar = false, awayAt = null, drag = null, dropped = false;
+const closeAll = () => Object.assign(S, { row: false, alt: false, nums: false, sel: null, opened: null, spread: false, back: null, tip: '', menu: null, ctx: false, move: null, panel: false, sheet: null, spill: false, sub: null });
+const say = (t) => { const e = document.getElementById('toast'); e.textContent = t; clearTimeout(toastTimer); toastTimer = setTimeout(() => { e.textContent = ''; }, 3200); };
+const tell = (t) => { S.tip = t; clearTimeout(tipTimer); tipTimer = setTimeout(() => { S.tip = ''; render(); }, 3000); };
+const expand = (alt, nums) => { closeAll(); Object.assign(S, below() ? { row: true, alt, nums } : { spread: true, alt }); };
 const commit = (next) => { S.past = [...S.past.slice(-49), S.zones]; S.zones = next; };
-const reorder = (next) => { if (S.order) commit(next); else Object.assign(S, { pending: next, panel: 'order' }); };
+const send = (k, z) => { const from = zoneOf(k); if (from === z) return; const next = copy(S.zones); next[from] = next[from].filter((x) => x !== k); next[z].push(k); commit(next); S.fresh = k; };
+const cells = () => [...(S.alt ? S.zones.never : []), ...S.zones.fold];
+const later = (ms, then) => { clearTimeout(timer); timer = setTimeout(() => { then(); render(); }, ms); };
 const act = {
   go(v) {
-    clearTimeout(timer); closeAll(); S.before = v === 'before'; S.win = W[v] ? v : null;
-    if (v === 'first') { S.zones = { keep: [...hidden(), ...S.zones.keep], fold: [], never: [] }; S.trial = 'ready'; S.order = false; S.past = []; }
-    else if (v !== 'settings' && !hidden().length) S.zones = copy(START);
-    if (v === 'open') S.open = true;
-    if (v === 'wide') { if (how() === 'shelf') S.back = zoneOf('stats') === 'keep' ? null : 'stats'; else Object.assign(S, { open: true, alt: zoneOf('stats') === 'never' }); S.menu = 'stats'; }
-    if (v === 'check') Object.assign(S, { at: 3, again: false, manual: false });
+    clearTimeout(timer); closeAll(); const wasFirst = S.win === 'first';
+    Object.assign(S, { before: v === 'before', win: W[v] ? v : null, tab: 'layout', trial: 'idle', step: 0, stale: v === 'repair' ? 'docker' : null, wanted: null });
+    if (v === 'first') { S.login = false; S.zones = { keep: [...hidden(), ...S.zones.keep], fold: [], never: [] }; S.past = []; }
+    else if (wasFirst || v === 'repair' || !S.zones.fold.length) S.zones = copy(START);
+    if (v !== 'settings') S.enabled = true;
+    if (v === 'open' || v === 'menu' || v === 'wide') { S.style = 'below'; S.row = true; }
+    if (v === 'menu' || v === 'wide') { S.pressing = true; const k = v === 'wide' ? 'stats' : 'cloud'; if (zoneOf(k) === 'keep') send(k, 'fold'); S.alt = zoneOf(k) === 'never'; S.opened = k; }
+    if (v === 'guide') { S.pressing = S.declined = false; S.wanted = 'cloud'; }
+    if (v === 'repair') { S.sheet = 'fix'; S.fix = 'intro'; }
+    if (v === 'check') Object.assign(S, { at: 3, again: false });
     if (v === 'safe') Object.assign(S, { copied: false, peek: false });
-    if (v === 'settings') S.tab = 'layout'; else S.enabled = true;
   },
-  set(v) { const [name, val] = v.split(':'); S[name] = val; if (name === 'screen' || name === 'mode') { const was = S.open; closeAll(); S.open = was; } },
-  size(v) { S.big = v === 'big'; }, tab(v) { closeAll(); S.win = 'settings'; S.tab = v; },
-  toggle(_, e) { if (busy()) return say('先处理完这个窗口'); if (!S.enabled) return say('折栏已暂停'); if (S.open && !e?.altKey) closeAll(); else expand(!!e?.altKey, false); },
-  pick(k) {
-    if (S.coming) return; S.coming = k;
-    clearTimeout(timer); timer = setTimeout(() => { closeAll(); S.back = S.fresh = k; if (S.direct) S.menu = k; render(); }, 600);
+  set(v) { const [name, val] = v.split(':'); S[name] = val; if (name === 'screen') { const was = S.row; closeAll(); S.row = was && below(); } },
+  permits(v) { const open = S.row; closeAll(); S.row = open; S.seeing = S.pressing = v === 'yes'; S.declined = false; },
+  size(v) { S.big = v === 'big'; }, tab(v) { const w = broken() || S.win === 'repair' ? S.win : 'settings'; closeAll(); S.win = w; S.tab = v; },
+  toggle(_, e) {
+    if (busy()) return say('先处理完这个窗口'); S.ctx = false;
+    if (broken() || !S.enabled) { act.go('settings'); S.enabled = false; return; }
+    if (S.row || S.spread) return closeAll();
+    if (!S.zones.fold.length && !(e?.altKey && S.zones.never.length)) { closeAll(); S.win = 'settings'; S.tab = 'layout'; return; } // 没有可收的，带用户去排列
+    expand(!!e?.altKey, false);
   },
-  icon(k) { S.ctx = false; S.sub = null; S.menu = S.menu === k ? null : k; }, item() { S.menu = null; }, spill() { S.spill = !S.spill; },
+  pick(k) { // 点那一条里的图标：能替用户点开就直接打开，开着的再点一次是关掉
+    S.sub = null; if (S.opened === k) { S.opened = null; return; }
+    if (S.pressing) { S.opened = k; return; }
+    if (!S.declined) { closeAll(); S.wanted = k; S.win = 'guide'; return; }
+    closeAll(); S.back = S.fresh = k; tell(`「${A[k][0]}」回到菜单栏了，请直接点它`);
+  },
+  icon(k) { S.ctx = false; S.row = false; S.opened = null; S.sub = null; S.menu = S.menu === k ? null : k; }, item() { S.menu = S.opened = null; S.row = false; }, spill() { S.spill = !S.spill; },
   undo() { if (S.past.length) S.zones = S.past.pop(); },
-  sw(n) { S[n] = !S[n]; S.moved = `sw:${n}`; if (n === 'enabled') closeAll(); if (n === 'direct' && S.direct) say('真机上这里会先请你授权'); },
-  move(k, e) { const a = document.querySelector(`.zone [data-drag="${k}"]`).getBoundingClientRect(), b = document.getElementById('ui').getBoundingClientRect(); S.move = S.move?.k === k ? null : { k, x: a.left - b.left, y: Math.min(a.bottom - b.top + 2, b.height - 170) }; },
-  send(z) { const { k } = S.move, from = zoneOf(k); S.move = null; if (from !== z) { const next = copy(S.zones); next[from] = next[from].filter((x) => x !== k); next[z].push(k); commit(next); S.fresh = k; } },
-  shift(d) { const { k } = S.move, next = copy(S.zones), z = next[zoneOf(k)], i = z.indexOf(k), j = i + +d; S.move = null; if (j >= 0 && j < z.length) { [z[i], z[j]] = [z[j], z[i]]; reorder(next); } },
-  restore() { commit({ keep: [...hidden(), ...S.zones.keep], fold: [], never: [] }); closeAll(); say('图标已全部放回'); },
-  manual() { closeAll(); Object.assign(S, { win: 'check', at: 3, again: false, manual: true }); },
-  panel() { S.panel = 'switch'; }, deny() { S.panel = S.pending = null; },
-  allow() { if (S.panel === 'order') { commit(S.pending); Object.assign(S, { order: true, pending: null, panel: null }); } else Object.assign(S, { panel: null, win: 'trial', trial: 'ready' }); },
-  try() { if (S.trial === 'hidden') return; S.trial = 'hidden'; clearTimeout(timer); timer = setTimeout(() => { S.trial = 'done'; S.fresh = 'timer'; render(); }, 3000); },
+  sw(n) { S[n] = !S[n]; S.moved = `sw:${n}`; if (n === 'enabled') closeAll(); },
+  move(k) { const a = document.querySelector(`.zone [data-drag="${k}"]`).getBoundingClientRect(), b = document.getElementById('ui').getBoundingClientRect(); S.move = S.move?.k === k ? null : { k, x: a.left - b.left, y: Math.min(a.bottom - b.top + 2, b.height - 130) }; },
+  send(z) { const { k } = S.move; S.move = null; send(k, z); },
+  sheet(v) { S.sheet = v || null; if (!v && S.win === 'repair') S.win = 'settings'; },
+  restore() { S.sheet = null; commit({ keep: [...hidden(), ...S.zones.keep], fold: [], never: [] }); },
+  repair() { S.move = null; S.win = 'repair'; S.sheet = 'fix'; S.fix = 'intro'; },
+  mend(v) { S.fix = v; later(1800, () => { S.fix = v === 'run' ? 'ask' : 'done'; }); }, mended() { S.stale = S.sheet = null; S.win = 'settings'; },
+  see() { S.seeing = true; say('真机上会先打开系统设置，请你允许「录屏」'); },
+  guide() { closeAll(); S.wanted = null; S.win = 'guide'; }, later() { S.declined = true; S.win = null; },
+  permit() { const k = S.wanted; S.pressing = true; S.win = null; S.wanted = null; say('真机上会打开系统设置，照上面三步做；一允许就接着打开'); if (k) { expand(zoneOf(k) === 'never', false); if (S.row) S.opened = k; } else { S.win = 'settings'; S.tab = 'reveal'; } },
+  quit() { closeAll(); S.before = true; S.win = null; say('折栏退出了，图标全部回到菜单栏'); },
+  step(v) { S.step = +v; S.trial = 'idle'; if (+v === 2) S.fresh = S.tryApp; }, done() { S.zones = copy(START); S.win = 'settings'; S.tab = 'layout'; },
+  panel() { S.panel = true; }, deny() { S.panel = false; }, allow() { S.panel = false; S.step = 2; },
+  try() { S.trial = 'running'; later(3000, () => { S.trial = 'ok'; S.fresh = S.tryApp; }); },
   still() { S.again = true; }, gone() { S.at = 4; S.fresh = 'timer'; }, home() { S.at = 5; },
   peek() { S.peek = !S.peek; }, copy() { S.copied = true; navigator.clipboard?.writeText(FIX).catch(() => say('浏览器不让复制，可以点「查看」手动复制')); },
-  close() { clearTimeout(timer); closeAll(); S.win = null; }, say
+  close() { clearTimeout(timer); closeAll(); S.win = null; S.stale = null; }, say
 };
 document.addEventListener('click', (e) => {
   if (dropped) { dropped = false; return; }
   const b = e.target.closest('[data-do]');
-  if (b) { const [name, ...rest] = b.dataset.do.split(':'); if (name !== 'move' && name !== 'send' && name !== 'shift') S.move = null; act[name](rest.join(':'), e); render(); }
-  else if (!e.target.closest('.menu, .shelf, .deck') && (S.menu || S.ctx || S.move || (S.open && how() === 'shelf'))) { Object.assign(S, { menu: null, ctx: false, move: null, sub: null }); if (how() === 'shelf') S.open = false; render(); }
+  if (b) { const [name, ...rest] = b.dataset.do.split(':'); if (!name) return; if (name !== 'move' && name !== 'send' && name !== 'repair') S.move = null; act[name](rest.join(':'), e); render(); }
+  // 点别处：菜单、面板和那一条一起收
+  else if (!e.target.closest('.menu, .shelf, .deck') && (S.menu || S.ctx || S.move || S.row)) { Object.assign(S, { menu: null, ctx: false, move: null, sub: null, row: false, opened: null }); render(); }
 });
 document.addEventListener('contextmenu', (e) => {
-  if (e.target.closest('#handle') && !busy()) { e.preventDefault(); const was = S.open && how() === 'inline'; closeAll(); S.open = was; S.ctx = true; render(); }
+  const cell = e.target.closest('.cell');
+  if (e.target.closest('#handle') && !busy()) { e.preventDefault(); const was = S.spread; closeAll(); S.spread = was; S.ctx = true; render(); }
+  else if (cell) { e.preventDefault(); act.pick(cell.dataset.k); render(); }
   else if (e.target.closest('.zone [data-drag]')) { e.preventDefault(); act.move(e.target.closest('[data-drag]').dataset.drag); render(); }
 });
-document.addEventListener('change', (e) => { const n = e.target.dataset?.set; if (n) { S[n] = n === 'delay' ? +e.target.value : e.target.value; render(); } });
+document.addEventListener('change', (e) => { const n = e.target.dataset?.set; if (!n) return; S[n] = n === 'delay' ? +e.target.value : e.target.value; if (n === 'style') closeAll(); if (n === 'tryApp') S.trial = 'idle'; render(); });
 document.addEventListener('keydown', (e) => {
-  if (e.ctrlKey && e.altKey && e.code === 'KeyM') { e.preventDefault(); if (S.before || busy() || !S.enabled) return; if (S.open) closeAll(); else expand(false, true); render(); }
-  else if (e.key === 'Escape' && drag) { endDrag(); render(); }
-  else if (e.key === 'Escape' && S.menu) { S.menu = S.sub = null; render(); }
-  else if (e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'z' && S.win === 'settings') { e.preventDefault(); act.undo(); render(); }
-  else if (e.key === 'Escape' && (S.open || S.menu || S.panel || S.move || S.ctx)) { closeAll(); render(); }
-  else if (S.open && !e.metaKey && !e.ctrlKey && !e.altKey && /^[0-9]$/.test(e.key) && !e.target.closest?.('select')) { const k = S.zones.fold[(+e.key + 9) % 10]; if (k) { if (how() === 'shelf') act.pick(k); else if (S.direct) S.menu = k; render(); } }
+  if (e.ctrlKey && e.altKey && e.code === 'KeyM') { e.preventDefault(); if (S.before || busy() || broken() || !S.enabled || !S.hotKey) return; if (S.row || S.spread) closeAll(); else expand(false, true); render(); return; }
+  if (e.key === 'Escape') { if (drag) endDrag(); else if (S.opened) S.opened = S.sub = null; else closeAll(); render(); return; }
+  if (e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'z' && S.win === 'settings') { e.preventDefault(); act.undo(); render(); return; }
+  if (!S.row || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.('select')) return;
+  const all = cells(), last = all.length - 1;
+  if (/^[0-9]$/.test(e.key)) { const k = all[(+e.key + 9) % 10]; if (k) act.pick(k); }
+  else if (e.key === 'ArrowRight' || e.key === 'Tab') S.sel = S.sel === null ? 0 : Math.min(last, S.sel + 1);
+  else if (e.key === 'ArrowLeft') S.sel = S.sel === null ? last : Math.max(0, S.sel - 1);
+  else if (e.key === 'Enter' && S.sel !== null) act.pick(all[S.sel]); else return;
+  e.preventDefault(); render();
 });
 
-// ---------- 拖动排列：图标跟着鼠标走，旁边的图标随时让位 ----------
-// 设置页三栏之间随便拖；菜单栏上要按住 ⌘，和系统自带的操作一致
-const calm = matchMedia('(prefers-reduced-motion: reduce)');
-const glide = (el, from) => {
-  const to = el.getBoundingClientRect(), x = from.left - to.left, y = from.top - to.top;
-  if ((x || y) && !calm.matches) el.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: 'none' }], { duration: 200, easing: 'cubic-bezier(.2, .8, .3, 1)' });
-};
-const measure = () => { drag.slots = [...drag.root.querySelectorAll('[data-drag]')].filter((x) => x !== drag.el && x.offsetParent).map((x) => [x, x.getBoundingClientRect()]); };
+// ---------- 拖动换栏：和真的一样，只管去哪一栏，排不了先后 ----------
 const endDrag = () => { if (drag?.ghost) { drag.ghost.remove(); dropped = true; setTimeout(() => { dropped = false; }); } drag = null; };
-
 function lift() {
-  document.querySelectorAll('#ui .menu, .deck').forEach((m) => m.remove()); Object.assign(S, { menu: null, ctx: false, move: null, sub: null });
-  const { el } = drag, r = el.getBoundingClientRect(), ghost = el.cloneNode(true);
-  delete ghost.dataset.drag; ghost.classList.add('ghost'); ghost.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px`;
-  document.body.append(ghost); el.classList.add('lift'); drag.ghost = ghost; measure();
+  Object.assign(S, { menu: null, ctx: false, move: null }); document.querySelectorAll('#ui > .menu').forEach((m) => m.remove());
+  const { el, k } = drag, r = el.getBoundingClientRect(), ghost = document.createElement('span');
+  ghost.className = 'ghost'; ghost.innerHTML = S.seeing && !wide(k) ? svg(A[k][1], 1.8, '#fff') : wide(k) ? tile(k, 2.6) : tile(k, 3.2); document.body.append(ghost);
+  ghost.style.left = `${r.left + r.width / 2 - ghost.offsetWidth / 2}px`; ghost.style.top = `${r.top + (S.seeing ? 8 : 3)}px`; el.classList.add('lift'); drag.ghost = ghost;
 }
-function place(e) {
-  const { el, bar, root } = drag; let zone;
-  if (bar) {
-    const handle = root.querySelector('#handle'), r = (handle || root.querySelector('[data-zone=keep]')).getBoundingClientRect();
-    zone = root.querySelector(`[data-zone=${e.clientX < r.left + (handle ? r.width / 2 : 0) ? 'fold' : 'keep'}]`);
-  } else zone = document.elementFromPoint(e.clientX, e.clientY)?.closest('.zone');
-  root.querySelectorAll('.over').forEach((z) => z.classList.remove('over'));
-  if (!zone) return;
-  if (!bar) zone.classList.add('over');
-  const next = drag.slots.find(([x, r]) => x.parentElement === zone && (bar ? e.clientX < r.left + r.width / 2 : e.clientY < r.top - 8 || (e.clientY <= r.bottom && e.clientX < r.left + r.width / 2)))?.[0] || zone.querySelector('.end');
-  if (el.parentElement === zone && el.nextElementSibling === next) return;
-  const seen = drag.slots.map(([x]) => [x, x.getBoundingClientRect()]);
-  drag.slots.forEach(([x]) => x.getAnimations().forEach((a) => a.cancel()));
-  zone.insertBefore(el, next); measure(); seen.forEach(([x, r]) => glide(x, r));
-}
-function drop() {
-  const { k, bar, root, ghost } = drag, from = ghost.getBoundingClientRect(), was = zoneOf(k);
-  const read = (z) => [...root.querySelectorAll(`[data-zone="${z}"] [data-drag]`)].map((x) => x.dataset.drag);
-  let next = { keep: read('keep'), fold: read('fold'), never: read('never') };
-  if (bar) { // 菜单栏上只看得到一部分图标，没露面的留在原来的栏里
-    const seen = [...next.keep, ...next.fold], rest = (z) => S.zones[z].filter((x) => !seen.includes(x)), never = (x) => S.zones.never.includes(x);
-    next = { keep: [...rest('keep'), ...next.keep], fold: [...rest('fold'), ...next.fold.filter((x) => !never(x))], never: [...rest('never'), ...next.fold.filter(never)] };
-  }
-  endDrag();
-  const now = Object.keys(next).find((z) => next[z].includes(k));
-  if (now !== was) { commit(next); if (!bar) S.fresh = k; else if (now === 'fold' && !S.open) say(`${A[k][0]}收进了折栏`); }
-  else if (bar && String(next[now]) !== String(S.zones[now])) commit(next);
-  else if (!bar && String(next[now]) !== String(S.zones[now])) reorder(next);
-  render();
-  const el = document.querySelector(`${bar ? '#bar' : '.body'} [data-drag="${k}"]`); if (el) glide(el, from);
-}
-document.addEventListener('pointerdown', (e) => {
-  const el = e.button === 0 && !e.ctrlKey && !e.target.closest('.menu, .deck') && e.target.closest('[data-drag]');
-  if (el) drag = { el, k: el.dataset.drag, bar: !!el.closest('#bar'), root: el.closest('#bar') || el.closest('.body'), meta: e.metaKey, x: e.clientX, y: e.clientY };
-});
+const target = (e) => { const z = document.elementFromPoint(e.clientX, e.clientY)?.closest('.zone'); return z && z.dataset.zone !== zoneOf(drag.k) ? z : null; };
+document.addEventListener('pointerdown', (e) => { const el = e.button === 0 && !e.ctrlKey && e.target.closest('[data-drag]'); if (el) drag = { el, k: el.dataset.drag, x: e.clientX, y: e.clientY }; });
 document.addEventListener('pointermove', (e) => {
   if (!drag) return;
-  if (!drag.ghost) {
-    if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
-    if (!drag.el.isConnected) { drag = null; return; }
-    if (drag.bar && !drag.meta) { drag = null; say('按住 ⌘ 再拖，和系统自带的操作一样'); return; }
-    lift();
-  }
-  drag.ghost.style.transform = `translate(${e.clientX - drag.x}px, ${drag.bar ? 0 : e.clientY - drag.y}px)`; place(e);
+  if (!drag.ghost) { if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return; if (!drag.el.isConnected) { drag = null; return; } lift(); }
+  drag.ghost.style.transform = `translate(${e.clientX - drag.x}px, ${e.clientY - drag.y}px)`;
+  const z = target(e); document.querySelectorAll('.zone.over').forEach((x) => x !== z && x.classList.remove('over')); z?.classList.add('over');
 });
-document.addEventListener('pointerup', (e) => { if (drag?.ghost) { place(e); drop(); } else drag = null; });
+document.addEventListener('pointerup', (e) => { if (drag?.ghost) { const z = target(e), { k } = drag; endDrag(); if (z) send(k, z.dataset.zone); render(); } else drag = null; });
 document.addEventListener('pointercancel', () => { if (drag?.ghost) { endDrag(); render(); } else drag = null; });
-document.addEventListener('mouseover', (e) => { const s = e.target.closest?.('[data-sub]'); if (s && S.sub !== s.dataset.sub) { S.sub = s.dataset.sub; openSide(s); } });
-sysDark.addEventListener('change', render);
+document.addEventListener('mouseover', (e) => {
+  const s = e.target.closest?.('[data-sub]'); if (s && S.sub !== s.dataset.sub) { S.sub = s.dataset.sub; openSide(s); }
+  // 指着哪个图标，名字就写在那一栏的右上角
+  const k = e.target.closest?.('.zone [data-drag]')?.dataset.drag; if (drag?.ghost) return;
+  document.querySelectorAll('[data-tip]').forEach((x) => { const mine = k && zoneOf(k) === x.dataset.tip; x.textContent = mine ? A[k][0] : TIPS[x.dataset.tip]; x.classList.toggle('named', !!mine); });
+});
+sysDark.addEventListener('change', render); addEventListener('resize', render);
 
-// 悬停展开，以及自动收起：鼠标离开菜单栏后开始计时，菜单开着时不算
+// 悬停展开，以及自动收起：鼠标离开菜单栏和那一条后开始计时，菜单开着时不算
 document.addEventListener('mousemove', (e) => {
-  const now = !!e.target.closest?.('#bar'); if (now === inBar) return; inBar = now; clearTimeout(hoverTimer);
-  if (now && S.hover && S.enabled && !S.open && !S.before && !busy()) hoverTimer = setTimeout(() => { if (inBar && !S.open && !S.menu) { expand(false, false); render(); } }, 500);
+  const now = !!e.target.closest?.('#bar, .shelf'); if (now === inBar) return; inBar = now; clearTimeout(hoverTimer);
+  if (now && S.hover && S.enabled && !S.row && !S.spread && !S.before && !busy() && !broken()) hoverTimer = setTimeout(() => { if (inBar && !S.menu) { expand(false, false); render(); } }, 500);
 });
 function hint() {
   const el = document.getElementById('hint'), put = (t) => { if (el.textContent !== t) el.textContent = t; };
-  const wait = S.menu || S.ctx || inBar || drag;
-  if (!(S.open || S.back) || wait || !S.delay || S.win) awayAt = null;
+  const isOut = S.row || S.spread || S.back, wait = S.opened || S.menu || S.ctx || inBar || drag;
+  if (!isOut || wait || !S.delay) awayAt = null;
+  if (PLANNED.includes(S.win)) return put('这几个画面是设计，App 里还没有');
   if (S.panel) return put('这是系统的选择窗口，真机样式以系统为准');
-  if (S.win === 'settings') return put(S.tab === 'layout' ? '拖动图标试试，上面的菜单栏会立刻跟着变' : '改完可以直接点上面的折栏图标试');
-  if (S.before || busy()) return put('');
-  if (!(S.open || S.back)) return put('点折栏图标展开；按住 ⌥ 点，连始终隐藏的一起展开');
+  if (S.win === 'settings' && !isOut) return put(S.tab === 'layout' ? '把图标拖到别的栏试试，上面的菜单栏会跟着变' : '改完直接点上面的折栏图标试');
+  if (S.before || S.win === 'first' || S.win === 'guide' || S.win === 'repair' || broken()) return put('');
+  if (!isOut) return put('点折栏图标弹出一条；按住 ⌥ 点，连始终隐藏的一起出现；右键有菜单');
+  if (S.opened) return put(wide(S.opened) ? '面板开着就不会收，慢慢看；再点一次图标关掉' : '菜单开着，先不收；再点一次图标关掉');
   if (!S.delay) return put('不自动收起');
-  if (wait) return put(S.menu === 'stats' ? '面板开着就不会收起，慢慢看' : S.menu || S.ctx ? '菜单开着，先不收' : '鼠标在菜单栏上，先不收');
+  if (wait) return put('鼠标在上面，先不收');
   awayAt ??= Date.now(); const left = S.delay - (Date.now() - awayAt) / 1000;
-  if (left <= 0) { awayAt = null; closeAll(); render(); } else put(`${S.made ? '图标太宽，常驻的先让位；' : S.back ? '图标回来了，点它就是原来的菜单；' : ''}${Math.ceil(left)} 秒后自动收起`);
+  if (left <= 0) { awayAt = null; closeAll(); render(); } else put(`点哪个，就在下面打开。${Math.ceil(left)} 秒后自动收起`);
 }
 setInterval(hint, 200);
+// 地址后面加 #open、#settings 这样的名字，直接打开那个画面；还能加 dark、light、builtin、no、big，用 & 连起来
+const words = decodeURIComponent(location.hash.slice(1)).split('&').filter(Boolean);
+for (const w of words) { if (w === 'dark' || w === 'light') S.look = w; else if (w === 'builtin') S.screen = w; else if (w === 'no') S.seeing = S.pressing = false; else if (w === 'big') S.big = true; else if (['reveal', 'general'].includes(w)) S.tab = w; else if ([...SCENES, ...LATER].some(([v]) => v === w)) act.go(w); }
 render();
 </script>
 </body>

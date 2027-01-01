@@ -28,6 +28,7 @@ struct SettingsView: View {
                     Text(statusSubtitle)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
                 Toggle("", isOn: $engine.isEnabled)
@@ -38,7 +39,7 @@ struct SettingsView: View {
             if engine.isEnabled && !engine.isTapActive {
                 Divider()
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("请在「系统与App保护覆盖」（旧版叫「辅助功能」）中点「+」添加 MouseScroll，并选择「覆盖系统保护」。")
+                    Text("请在「系统与App保护覆盖」（macOS 27.3 以前叫「辅助功能」）里点「+」添加 MouseScroll，再选「覆盖系统保护」。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     HStack(spacing: 8) {
@@ -72,7 +73,7 @@ struct SettingsView: View {
                 .fontWeight(.semibold)
                 .foregroundStyle(.secondary)
 
-            VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
                 Toggle(isOn: $engine.reverseVertical) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("反转垂直滚动（上下）")
@@ -92,11 +93,13 @@ struct SettingsView: View {
                         Text("适用于支持滚轮左右倾斜或侧滚轮的鼠标（如罗技 MX / M 系列）")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color(nsColor: .controlBackgroundColor))
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .overlay(
@@ -115,7 +118,7 @@ struct SettingsView: View {
                 .fontWeight(.semibold)
                 .foregroundStyle(.secondary)
 
-            VStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
                 Toggle(isOn: Binding(
                     get: { launchManager.isEnabled },
                     set: { launchManager.setEnabled($0) }
@@ -142,6 +145,7 @@ struct SettingsView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color(nsColor: .controlBackgroundColor))
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .overlay(
@@ -168,7 +172,7 @@ struct SettingsView: View {
 
     private var transparencyFooter: some View {
         HStack {
-            Text("纯本地编译 · 零联网 · 仅订阅 scrollWheel 事件")
+            Text("开源 · 不联网 · 只看得到滚轮事件")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
             Spacer()
@@ -186,15 +190,15 @@ struct SettingsView: View {
     }
 
     private var statusTitle: String {
-        if !engine.isEnabled { return "已暂停" }
-        return engine.isTapActive ? "运行中" : "等待系统授权"
+        if !engine.isEnabled { return String(localized: "已暂停") }
+        return engine.isTapActive ? String(localized: "运行中") : String(localized: "等待系统授权")
     }
 
     private var statusSubtitle: String {
-        if !engine.isEnabled { return "鼠标与触控板均使用系统默认方向" }
+        if !engine.isEnabled { return String(localized: "鼠标与触控板均使用系统默认方向") }
         return engine.isTapActive
-            ? "外接鼠标滚轮已独立反转，触控板不受影响"
-            : "授权完成后会自动激活，无需重启"
+            ? String(localized: "外接鼠标滚轮已独立反转，触控板不受影响")
+            : String(localized: "授权完成后会自动激活，无需重启")
     }
 
     private var monitorIcon: String {
@@ -218,13 +222,13 @@ struct SettingsView: View {
     private var monitorText: String {
         switch engine.lastScroll {
         case .none:
-            return "滚一下鼠标或滑一下触控板，这里会显示实时识别结果"
+            return String(localized: "滚一下鼠标或滑一下触控板，这里会显示实时识别结果")
         case .mouseReversed:
-            return "最近检测：外接鼠标滚轮（已自动反转）"
+            return String(localized: "最近检测：外接鼠标滚轮（已自动反转）")
         case .mousePassedThrough:
-            return "最近检测：外接鼠标滚轮（当前方向未开启反转）"
+            return String(localized: "最近检测：外接鼠标滚轮（当前方向未开启反转）")
         case .trackpadPassedThrough:
-            return "最近检测：MacBook 触控板（原样放行，未做任何修改）"
+            return String(localized: "最近检测：MacBook 触控板（原样放行，未做任何修改）")
         }
     }
 }

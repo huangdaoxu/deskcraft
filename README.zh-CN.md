@@ -1,65 +1,92 @@
-# DeskCraft
+<h1 align="center">DeskCraft</h1>
+<p align="center"><b>专治 Mac 上那些烦人小毛病的免费小工具。</b></p>
+<p align="center">开源 · 不联网 · 不用注册 · 最大的也只有 2 MB</p>
+<p align="center"><a href="./README.md">English</a> · 简体中文</p>
 
-[English](./README.md) | 简体中文
+| | 治什么 | 下载 |
+| :---: | :--- | :--- |
+| <img src="./macos/bar-drawer/images/icon.png" width="48" alt=""> | **[折栏 BarDrawer](#折栏-bardrawer)**<br>菜单栏图标太多，还被刘海挡掉一半 | **[下载折栏](https://github.com/huangdaoxu/deskcraft/releases/download/bar-drawer-v0.1.2/BarDrawer-0.1.2.zip)**<br>macOS 27 及以上，Apple 芯片 |
+| <img src="./macos/mouse-scroll/images/icon.png" width="48" alt=""> | **[MouseScroll](#mousescroll)**<br>鼠标滚轮和触控板，总有一个方向是反的 | **[下载 MouseScroll](https://github.com/huangdaoxu/deskcraft/releases/download/mouse-scroll-v1.0.0/MouseScroll-1.0.0.zip)**<br>macOS 13 及以上，Apple 芯片和 Intel |
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
-[![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20Windows-lightgrey.svg)](#工具目录)
+## 折栏 BarDrawer
 
-**专为 macOS 与 Windows 打造的轻量、透明、可本地自编译的桌面小工具合集。**
+**Fuck Bartender —— 这就是开源版的 Bartender。**
 
-DeskCraft 是一个个人开源工具库，专门解决日常桌面系统中的各种小痛点——拒绝臃肿的厂商套件、拒绝后台遥测和黑盒安装包，每一个工具都力求代码精简、边界透明、随时可以自己审查并在本机一键编译。
+把平时用不着看的菜单栏图标，收到一个图标后面。点一下，它们在下面排成一条，样子和在菜单栏上一模一样；再点哪个，它的菜单或面板就在下面打开。
 
-## 设计理念
+<p align="center"><img src="./macos/bar-drawer/images/demo.zh-CN.webp" width="640" alt="点一下折栏图标：收起来的图标排成一条，系统监控的面板和网盘的菜单就在下面打开"><br><sub>在 macOS 27 上实录，图标是示例，停顿剪短过</sub></p>
 
-- **小而专注**：每个工具放在独立子目录中，只把一件小事做到顺手、稳定。
-- **源码可审计**：代码短小直观，几分钟就能通读完，直接用系统自带工具链在本机编译。
-- **纯本地、零冗余**：不做多余的联网请求、无统计上报、无后台静默更新，极低内存与 CPU 占用。
-- **图形界面 + 命令行兼顾**：提供简洁清爽的原生设置页面，同时按需提供高效的命令行控制能力。
+- 拖一拖图标，就决定了谁留下、谁收起、谁一直藏着。
+- 收起来照样用，iStat Menus 这样又宽又一直在变的也行。
+- 有刘海的屏幕能用，全屏的 App 里也能用。
+- 它只是替你拨 macOS 自带的开关，系统升级后不容易坏。
+- 退出它，所有图标都回到原来的地方。
 
-## 工具目录
+**[下载折栏](https://github.com/huangdaoxu/deskcraft/releases/download/bar-drawer-v0.1.2/BarDrawer-0.1.2.zip)** · [使用说明](./macos/bar-drawer/README.zh-CN.md)
 
-### macOS 工具（`macos/`）
+## MouseScroll
 
-| 工具 | 简介 | 技术栈 | 文档 |
-| :--- | :--- | :--- | :--- |
-| **[折栏 BarDrawer](./macos/bar-drawer/)** | Fuck Bartender，这就是开源版的 Bartender。把菜单栏图标收到一个图标后面，点一下排成一条，点哪个就在下面打开它的菜单或面板，和平时一样用。只拨 macOS 自带的开关，不用私有接口；零联网，不到 2 MB。[下载](https://github.com/huangdaoxu/deskcraft/releases?q=BarDrawer) | Swift · SwiftUI · ScreenCaptureKit | [简体中文](./macos/bar-drawer/README.zh-CN.md) · [English](./macos/bar-drawer/README.md) |
-| **[MouseScroll](./macos/mouse-scroll/)** | 独立反转外接鼠标滚轮方向，完全不影响 MacBook 触控板。自带原生 SwiftUI 设置页面、顶部菜单栏图标、实时设备识别栏及命令行控制；零联网、编译产物仅 ~500 KB。 | Swift · SwiftUI · CoreGraphics | [简体中文](./macos/mouse-scroll/README.zh-CN.md) · [English](./macos/mouse-scroll/README.md) |
+**鼠标滚轮和触控板，各走各的方向。**
 
-### Windows 工具（`windows/`）
+macOS 只有一个「自然滚动」开关，两样共用，所以总有一样是反的。MouseScroll 只把鼠标滚轮反过来，触控板一点不动。
 
-| 工具 | 简介 | 技术栈 | 文档 |
-| :--- | :--- | :--- | :--- |
-| *持续更新中* | 后续开发的 Windows 轻量桌面小工具将统一收录在此目录。 | — | [简体中文](./windows/README.zh-CN.md) · [English](./windows/README.md) |
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./macos/mouse-scroll/images/window-dark.zh-CN.webp">
+    <img src="./macos/mouse-scroll/images/window.zh-CN.webp" width="460" alt="MouseScroll 的窗口：鼠标滚轮已经反转，触控板不受影响">
+  </picture>
+</p>
 
-## 仓库结构
+- 上下、左右分开管，各有各的开关。
+- 滚一下，它就告诉你这一下是鼠标还是触控板。
+- 设一次就不用管，登录时自己启动，不打扰。
+
+**[下载 MouseScroll](https://github.com/huangdaoxu/deskcraft/releases/download/mouse-scroll-v1.0.0/MouseScroll-1.0.0.zip)** · [使用说明](./macos/mouse-scroll/README.zh-CN.md)
+
+## 第一次打开
+
+1. 解压下载的文件，把 App 拖进「应用程序」。
+2. 打开它。macOS 会说无法验证开发者，因为这些工具没有买苹果的开发者证书。点「完成」。
+3. 到「系统设置 → 隐私与安全性」，往下找，点「仍要打开」。
+
+不想这样，也可以自己编译，一条命令就行，每个工具的说明里都写了。自己编译的，macOS 不会拦。
+
+## 凭什么相信它们
+
+这些工具要的权限都不小，所以得让你查得到。
+
+- **代码都在这里。** 全是 Swift，没有用第三方的库。MouseScroll 总共 800 行左右。
+- **不联网。** 没有账号，不做统计，也不会在后台偷偷更新。
+- **你下载的，就是测过的那一份。** GitHub 用这里的代码编译，在它自己的 Mac 上用过一遍，再把同一个文件发出来。[每一次都公开](https://github.com/huangdaoxu/deskcraft/actions)。
+
+## 下一个治什么？
+
+电脑上有什么天天让你心烦的小事？[告诉我](https://github.com/huangdaoxu/deskcraft/issues/new)，哪里不好用也可以说。Windows 的工具也打算做，现在还没有能下载的。
+
+要是哪个工具帮到了你，点个 ⭐，别人也更容易找到它。
+
+<details>
+<summary>给开发者</summary>
 
 ```text
 deskcraft/
-├── README.md                  # 英文总览
-├── README.zh-CN.md            # 简体中文总览（本文件）
-├── LICENSE                    # MIT 开源协议
-├── .github/workflows/         # 自动编译、测试和发布
-├── macos/                     # macOS 原生小工具
-│   ├── bar-drawer/            # 开源版 Bartender：折叠菜单栏图标
-│   └── mouse-scroll/          # 外接鼠标独立滚轮反转工具
-│       ├── README.md          # 工具文档（英文）
-│       ├── README.zh-CN.md    # 工具文档（简体中文）
-│       ├── build.sh           # 一键本地编译与安装脚本
-│       └── src/               # 精简可审计源码
-└── windows/                   # Windows 原生小工具
-    ├── README.md
-    └── README.zh-CN.md
+├── macos/
+│   ├── bar-drawer/        # 收起菜单栏图标
+│   └── mouse-scroll/      # 只反转鼠标滚轮
+├── windows/               # 还没有东西
+└── .github/workflows/     # 自动编译、测试和发布
 ```
 
-## 新增工具规范
+每个工具一个文件夹，源码、测试、编译脚本都在里面，互不依赖。新加一个，要有：
 
-后续往 DeskCraft 收录新工具时统一遵循以下约定：
+1. `macos/` 或 `windows/` 下的一个文件夹，名字用小写字母加短横线。
+2. `README.md` 和 `README.zh-CN.md`：治什么，要哪些权限、为什么要，怎么装、怎么用、怎么删干净。
+3. 一条命令就能编译的脚本，比如 `build.sh` 或 `build.ps1`。
+4. 要提供下载的，加一份自动编译和测试的配置，推标签时把测过的那个文件发出来。
+5. 在这个目录的两份 README 里各加一条。
 
-1. 按平台放入 `macos/<tool-name>/` 或 `windows/<tool-name>/`（目录名采用小写短横线命名）。
-2. 每个子目录同时提供 `README.md`（英文）与 `README.zh-CN.md`（简体中文），写清适用场景、权限说明、编译安装、用法与彻底卸载方式。
-3. 提供一键本地编译脚本（如 `build.sh` 或 `build.ps1`），让任何使用者都能自行核验并从源码构建。要另外提供下载的，由 GitHub Actions 从标签编译，发到 [Releases](https://github.com/huangdaoxu/deskcraft/releases) 页面。
-4. 同步更新根目录中英文 README 中的 [工具目录](#工具目录) 表格。
+</details>
 
 ## 开源协议
 
-基于 MIT 协议开源，详见 [LICENSE](./LICENSE)。
+MIT，见 [LICENSE](./LICENSE)。和 Bartender 及其开发商没有任何关系。
