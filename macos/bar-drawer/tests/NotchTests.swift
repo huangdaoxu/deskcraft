@@ -25,7 +25,114 @@ import AppKit
         }
     }
 
+    /// 真机的两个越界范围，2 倍屏。左边有笔画时，最大的空隙仍可落在刘海中间。
+    private static func acrossNotch(_ check: (String, Bool) -> Void) async {
+        let front = StageTests.draw([]), base = Runs(front, scale: 2)
+        func ink(_ image: CGImage, _ x: Int, _ width: Int) -> CGImage {
+            draw(on: image) { c in
+                c.setFillColor(CGColor(gray: 0, alpha: 1))
+                c.fill(CGRect(x: 2 * x, y: 12, width: 2 * width, height: 40))
+            }
+        }
+        let left = ink(front, 432, 202), both = ink(left, 918, 210)
+        let a = CGRect(x: 0, y: 0, width: 848 * 2, height: 66), b = CGRect(x: 848 * 2, y: 0, width: 518 * 2, height: 66)
+        let places = [447.0...1134.0, 477.0...1133.0]
+        var eye = front, raised = 0
+        var rig = StageRig(scale: 2, displayID: 163, notch: 848.5, corner: CGPoint(x: -1512, y: 0), barHeight: 33,
+                           bar: { both }, view: { eye }, covering: { (front.cropping(to: b)!, b) },
+                           isOnTop: { true }, raise: { raised += 1 }, pace: 0.1)
+        let missed = await rig.isLeaking(places)
+        rig.leftCovering = { (front.cropping(to: a)!, a) }
+        let fixed = await rig.isLeaking(places)
+        check("447–1134、477–1133：只盖右边即使在最上层也漏，两截接好才不漏", missed == true && fixed == false && raised == 1)
+        rig.isOnTop = { false }
+        eye = left
+        let leftLeak = await rig.isLeaking(places)
+        eye = ink(front, 918, 210)
+        let rightLeak = await rig.isLeaking(places)
+        check("补了左边仍要比对两端的真实画面", leftLeak == true && rightLeak == true)
+        eye = front
+        let short = CGRect(x: 0, y: 0, width: a.width - 1, height: 66)
+        rig.leftCovering = { (front.cropping(to: short)!, short) }
+        check("两截之间少一个像素也不能拼成一整段", await rig.isLeaking(places) == true)
+
+        let frames = [428.0...638.0, 914.0...1132.0]
+        let first = Backstage.findAdded(both, scale: 2, before: base, icons: frames, prior: [], spillEdge: 848.5)
+        let next = Backstage.checkSteady(both, scale: 2, before: base, icons: frames, lastBar: Runs(both, scale: 2), sameIcons: true, spillEdge: 848.5)
+        check("两边都有 AX 框，首张和实时更新都不把刘海和两份数字剪进一格", first == nil && next.place == nil && !next.isSteady)
+        let onlyLeft = Backstage.findAdded(both, scale: 2, before: base, icons: [frames[0]], prior: [], spillEdge: 848.5)
+        let onlyRight = Backstage.findAdded(both, scale: 2, before: base, icons: [frames[1]], prior: [], spillEdge: 848.5)
+        check("只报一侧就只剪它报的那侧，哪边都行", onlyLeft?.place == 428...638 && onlyRight?.place == 914...1132)
+        check("右侧已复原，左边多出来的图标不能漏算", !Runs(left, scale: 2).leftRestored(before: base, edge: 848.5))
+        let start = awakeTime()
+        await Backstage.restored({ awakeTime() - start < 0.35 ? left : front }, scale: 2, base, spillEdge: 848.5, isRushed: { true })
+        check("催揭也等到左边的残影退完再站稳", awakeTime() - start >= 0.48)
+    }
+
+    private static func protectedArrow(_ check: (String, Bool) -> Void, _ soon: (Int, @MainActor () -> Bool) async -> Bool) async {
+        for unseen in [false, true] {
+            let s = Scene("protected-\(unseen)", fold: [stats]), front = CrowdTests.bar([mail, vpn, chat]).image
+            var armed = false, opened = false, calls: [String] = [], checks = 0
+            let left = CGRect(x: 0, y: 0, width: 560, height: 33)
+            let after = draw(on: CrowdTests.bar([], handle: false).image) { c in
+                c.setFillColor(CGColor(gray: 0, alpha: 1))
+                c.fill([CGRect(x: 298, y: 6, width: 120, height: 21), CGRect(x: 665, y: 6, width: 120, height: 21)])
+            }
+            s.draw = { s in
+                if opened && s.out.contains(stats) { return (after, [stats: CGRect(x: 296, y: 3, width: 124, height: 24)]) }
+                return (CrowdTests.bar(s.out.filter { $0 != stats }, handle: !s.stepped).image, [:])
+            }
+            s.cover = front; s.coverSpan = 560...925
+            s.view = { if opened { checks += 1 }; return front }
+            s.spill = { press in
+                guard !opened, s.out.contains(stats) else { return false }
+                if press != nil { calls.append(armed && s.stepped ? "按" : "漏"); opened = true }
+                return true
+            }
+            let display: CGDirectDisplayID = unseen ? 165 : 164
+            let stage = s.stage(display, notch: 560)
+            stage.isProven = true // 之前核对过右边不能代替左边的核对
+            stage.rig.protectOverflow = { _ in calls.append("盖"); armed = true; return true }
+            stage.rig.leftCovering = { armed ? (front.cropping(to: left)!, left) : nil }
+            stage.rig.unspill = { calls.append(s.engine.mode == .folded && !s.stepped ? "合" : "早"); opened = false }
+            stage.rig.dropCurtains = { calls.append("揭"); armed = false }
+            let got = unseen ? await stage.exposeUnseen(stats) : await stage.serve(stats)
+            check("先盖后按，左右都出现时按 AX，保持幕布，重新核对（不看图 \(unseen)）", got?.first?.frame.minX == 296 && calls == ["盖", "按"] && armed && checks > 0 && stage.isActive && !Backstage.isLeaky(display))
+            stage.close()
+            let done = await soon(160) { !armed }
+            check("先复原、合上箭头，最后才一起揭幕（不看图 \(unseen)）", done && calls == ["盖", "按", "合", "揭"])
+            s.engine.stop()
+        }
+        for cancel in [false, true] {
+            let s = Scene("shield-\(cancel)", fold: [stats])
+            var presses = 0, prepared = 0
+            s.spill = { press in if press != nil { presses += 1 }; return true }
+            s.draw = { s in (CrowdTests.bar(s.out.filter { $0 != stats }, handle: !s.stepped).image, [:]) }
+            let stage = s.stage(166, notch: 560)
+            stage.rig.protectOverflow = { _ in prepared += 1; if cancel { stage.interrupt() }; return cancel }
+            let got = await stage.exposeUnseen(stats)
+            check("补幕布失败或期间换人都不翻（取消 \(cancel)）", prepared > 0 && presses == 0 && got == nil && !stage.didSpill && stage.isActive && !Backstage.isLeaky(166))
+            stage.close(immediately: true); s.engine.stop()
+        }
+    }
+
     static func run(_ check: (String, Bool) -> Void, _ soon: (Int, @MainActor () -> Bool) async -> Bool) async {
+        // 用户点的那个，没盖住也接着开，不当着用户的面把菜单栏重来一遍。之后一分钟不在后台拍，点了的照样盖着开
+        do {
+            let s = Scene("keep", fold: [chat, mail]); s.cover = CrowdTests.bar(s.out).image; s.view = { CrowdTests.bar(s.out).image }
+            let stage = s.stage(108, pace: 0.15), icons = await stage.serve(chat)
+            check("用户点的那个没盖住：幕布留着，接着打开，记下别在后台拍", icons?.count == 1 && stage.isActive && !stage.isBlind && Backstage.isLeaky(108))
+            stage.close(immediately: true)
+            var shown: Set<String> = []
+            s.draw = { s in shown.formUnion([chat, mail].filter { !s.world.hidden.contains($0) }); let b = CrowdTests.bar(s.out, handle: !s.stepped); return (b.image, b.frames) }
+            let later = s.stage(108, pace: 0.15); await later.run([chat, mail]); let isQuiet = shown.isEmpty
+            let again = await later.serve(chat)
+            check("一分钟内：后台不拍，图标不会一个个冒出来；点了照样盖着开", isQuiet && again?.count == 1 && later.isActive)
+            later.close(immediately: true); Camera.invalidate(); s.engine.stop()
+        }
+
+        await acrossNotch(check)
+        await protectedArrow(check, soon)
         // 1. 一截屏系统就亮紫点，时钟和所有图标都往左挪 3 点。时钟在幕布外面，挪了也不是没盖住
         do {
             let s = Scene("dot", fold: [stats, chat]), front = CrowdTests.bar([mail, vpn]).image
@@ -69,8 +176,10 @@ import AppKit
             // 它走了，「«」也就没了；下回又是合着的
             s.spill = { press in guard s.out.contains(stats) else { isOpen = false; return false }; if press != nil { presses += 1; isOpen.toggle() }; return true }
             let stage = s.stage(99, notch: 560)
-            stage.play([stats]); let seen = await soon(400) { s.book.looks[stats] != nil && stage.onStage == stats && stage.look != nil }
-            check("后台拍它时放不下：在幕布后面替用户按一下「«」，照样拍得到", seen && presses == 1 && s.stepped && s.book.blank[stats] == nil)
+            stage.play([stats]); let tried = await soon(300) { stage.sawArrow }; try? await Task.sleep(for: .milliseconds(300))
+            check("只为拍照时放不下：不去按「«」，那一格照旧，不当成没有图标", tried && presses == 0 && s.book.looks[stats] == nil && s.book.blank[stats] == nil && stage.isActive)
+            let clicked = await stage.serve(stats)
+            check("用户点了它才按「«」，在幕布后面", clicked?.count == 1 && presses == 1 && s.stepped)
             let start = awakeTime(), icons = await stage.serve(stats)
             check("已经露着的，点了马上就开（\(Int((awakeTime() - start) * 1000)) 毫秒）", icons?.count == 1 && presses == 1 && awakeTime() - start < 0.05)
             _ = await stage.serve(chat); _ = s.spill(nil); let back = await stage.serve(stats)
@@ -87,9 +196,32 @@ import AppKit
             other.spill = { press in guard let press, other.out.contains(stats) else { return false }; quick.interrupt(); if !press.isSet { late += 1 }; return !press.isSet }
             _ = await quick.serve(stats); check("找「«」的工夫用户改了主意：不按", late == 0 && !quick.isSpilled)
             quick.close(immediately: true); other.engine.stop()
-            let lost = t.stage(100, notch: 560); lost.play([stats]); let tried = await soon(300) { presses > 0 }; try? await Task.sleep(for: .milliseconds(500))
-            check("按了也露不出来：不当成没有图标，那一格照样在", tried && t.book.blank[stats] == nil)
+            let lost = t.stage(100, notch: 560), nothing = await lost.serve(stats)
+            check("按了也露不出来：不当成没有图标，那一格照样在", nothing == nil && presses > 0 && t.book.blank[stats] == nil)
             lost.close(immediately: true); t.engine.stop()
+        }
+
+        // 宽的收着就能直接按：它好好露过一次面，系统就一直记得它在哪
+        do {
+            let s = Scene("resting", fold: [stats, chat]), place = CGRect(x: 700, y: 4, width: 124, height: 24); var known = [stats: place, chat: place]
+            s.draw = { s in let b = CrowdTests.bar(s.out, handle: !s.stepped); return (b.image, known.merging(b.frames) { $1 }) }
+            let stage = s.stage(104, notch: 560), wide = Serving(stats, s.engine)
+            let icons = await wide.resting(stage), narrow = await Serving(chat, s.engine).resting(stage)
+            check("宽的、收着、系统还记得它：直接按，开关不拨，谁都不用让位", icons?.first?.frame == place && icons?.first?.isResting == true && s.engine.mode == .folded && !s.stepped && s.world.hidden == [stats, chat])
+            check("窄的照老办法，放出来再按", narrow == nil)
+            _ = await stage.serve(stats); let out = await Serving(stats, s.engine).resting(stage)
+            check("已经在台上露着的：照旧，不当成收着的", stage.isOut(stats) && out == nil)
+            stage.close(immediately: true); s.engine.stop()
+            known = [:]; let t = Scene("unknown", fold: [stats]), other = t.stage(105, notch: 560), none = await Serving(stats, t.engine).resting(other)
+            check("系统不记得它了（上次被藏进「«」）：放出来再按", none == nil)
+            other.close(immediately: true); t.engine.stop()
+            // 别人都让开了，空地还是不够：只为拍照就别放它，一放系统就把它藏起来，连直接按都按不到了
+            let edge = Runs(CrowdTests.bar([], handle: false).image, scale: 1).icons.first!.start - 100 // 都让开也只空着 100 点
+            let u = Scene("cramped", fold: [stats, chat]), tight = u.stage(106, notch: edge); var wasOut = false
+            let watch = u.engine.objectWillChange.sink { _ in DispatchQueue.main.async { if u.out.contains(stats) { wasOut = true } } }
+            tight.play([stats, chat]); let shot = await soon(600) { u.book.looks[chat] != nil && !u.book.isOld(chat) }
+            check("空地明摆着不够：不放宽的出来拍，别的照拍", shot && !wasOut && u.book.blank[stats] == nil && tight.isActive)
+            watch.cancel(); tight.close(immediately: true); u.engine.stop()
         }
 
         // 5. 没有幕布（没有权限、盖不住）：放得下就直接放回；放不下就请别人让位，一定要打得开

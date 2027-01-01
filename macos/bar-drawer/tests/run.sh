@@ -15,9 +15,11 @@ wait $core; wait $engine; wait $runs; wait $stage
 # 大部分时间在等系统写盘，所以分几份同时跑
 $T/core >$T/core.log 2>&1 & jobs=($!)
 $T/runs >$T/runs.log 2>&1 & jobs+=($!)
-$T/stage >$T/stage.log 2>&1 & jobs+=($!)
-for part in 1 2 3; do $T/engine --part $part >$T/engine-$part.log 2>&1 & jobs+=($!); done
+for part in 1 2 3; do
+  $T/stage --part $part >$T/stage-$part.log 2>&1 & jobs+=($!)
+  $T/engine --part $part >$T/engine-$part.log 2>&1 & jobs+=($!)
+done
 code=0
 for job in "${jobs[@]}"; do wait "$job" || code=1; done
-for log in core runs stage engine-1 engine-2 engine-3; do echo "== $log"; cat "$T/$log.log"; done
+for log in core runs {stage,engine}-{1,2,3}; do echo "== $log"; cat "$T/$log.log"; done
 exit $code

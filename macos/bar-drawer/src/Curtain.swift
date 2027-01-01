@@ -6,7 +6,17 @@ import AppKit
     private static var active: [Curtain] = []
     private static var handleState = (folded: true, problem: false, disabled: false)
 
-    private let window = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    private let window = NSPanel.covering()
+    // 「«」翻开时，系统也可能占用刘海左边的 App 菜单。只在翻开前补上这一截，
+    // 不伸缩正在显示的窗口，也不把左边算进能摆图标的空地。
+    private let hasNotch: Bool
+    private var leftImage: CGImage?, leftWindow: NSPanel?
+    private var panels: [NSPanel] { [window] + [leftWindow].compactMap { $0 } }
+    private var leftArea: CGRect { CGRect(x: 0, y: 0, width: area.minX, height: area.height) }
+    var leftPicture: (image: CGImage, area: CGRect)? {
+        guard leftWindow != nil, !isRetired, !isSliding, let leftImage else { return nil }
+        return (leftImage, leftArea)
+    }
     private let view = NSImageView(), camera: Camera, fill: CGImage?, icons: CGImage, area: CGRect, handleArea: CGRect?
     /// 菜单栏和它下面一截。窗口在这一段里，阴影才投得到菜单栏上
     private let band: CGRect, displayBounds: CGRect, restFrame: NSRect, hasScreenAbove: Bool
@@ -26,7 +36,7 @@ import AppKit
     var sawBar = false, isFull = false
     private var monitor: Any?, keeper: Task<Void, Never>?, pending: Task<Void, Never>?, observers: [NSObjectProtocol] = []
     /// 让鼠标穿过去，点到下面真的图标
-    var letsThrough: Bool { get { window.ignoresMouseEvents } set { window.ignoresMouseEvents = newValue } }
+    var letsThrough: Bool { get { window.ignoresMouseEvents } set { panels.forEach { $0.ignoresMouseEvents = newValue } } }
 
     /// 折栏图标状态变了：如果正盖着幕布，马上在幕布上换图案，不等揭幕。
     static func setHandle(folded: Bool, problem: Bool, disabled: Bool) {
@@ -39,6 +49,7 @@ import AppKit
     /// icons：拉上那一刻的图标，底是透明的。clicked：点在画面上的哪里（屏幕坐标），是不是右键。
     init(_ camera: Camera, _ icons: CGImage, _ runs: Runs, on screen: NSScreen, clicked: @escaping (NSPoint, Bool) -> Void) {
         self.camera = camera; fill = camera.fill; isFixed = Self.isOpaque(camera.fill)
+        hasNotch = screen.hasNotch
         let span = runs.changing(notch: screen.notchEdge), height = screen.menuBarHeight, s = camera.scale
         // 窗口只能放在整点上，刘海的边却在半点。不先取整，图标会偏半个点，拉上、撤掉时就抖一下
         let left = span.lowerBound.rounded(.down), wide = span.upperBound.rounded(.down) - left
@@ -49,10 +60,7 @@ import AppKit
         band = CGRect(origin: displayBounds.origin, size: CGSize(width: screen.frame.width, height: height + 120))
         window.setFrame(restFrame, display: false)
         view.imageScaling = .scaleAxesIndependently; window.contentView = view
-        // 要高过气泡：它的小三角会探进菜单栏下沿两三点，幕布在下面就盖不住
-        window.level = Cover.level; window.hasShadow = false; window.hidesOnDeactivate = false; window.isReleasedWhenClosed = false
         window.isOpaque = false; window.backgroundColor = .clear
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
         self.clicked = clicked
 
         // 折栏图标落在幕布里：从截图里擦掉这一格（同时擦掉可能的按下高亮），按系统真实颜色和像素位置单独画
@@ -60,7 +68,7 @@ import AppKit
            anchor.minX >= window.frame.minX - 1, anchor.maxX <= window.frame.maxX + 1 {
             let localX = anchor.minX - window.frame.minX
             let cropPx = CGRect(x: ((anchor.minX - screen.frame.minX) * s).rounded(), y: 0, width: (anchor.width * s).rounded(), height: CGFloat(icons.height))
-            let cal = Self.calibrateHandle(icons: icons, cropPx: cropPx, scale: s, widthPt: anchor.width, heightPt: height, folded: Self.handleState.folded)
+            let cal = Self.calibrateHandle(icons: icons, cropPx: cropPx, scale: s, widthPt: anchor.width, heightPt: height)
             self.icons = Self.erase(icons, rect: cropPx) ?? icons
             handleArea = CGRect(x: cropPx.minX - area.minX, y: 0, width: cropPx.width, height: area.height)
             handleInk = cal.ink
@@ -89,7 +97,12 @@ import AppKit
     @discardableResult func refresh() async -> Bool {
         if view.image != nil, isFixed { return true }
         guard let ground = await camera.ground() else { return false }
-        let fill = fill, icons = icons, area = area, handleArea = handleArea, seen = fill != nil && view.image == nil ? await camera.view() : nil
+        let fill = fill, icons = icons, area = area, handleArea = handleArea
+        let seen = (hasNotch || fill != nil) && view.image == nil ? await camera.view() : nil
+        if hasNotch, view.image == nil, area.minX > 0 {
+            // 只取开场时的画面。翻开以后再拍，可能把刚冒出来的图标也留在幕布上。
+            leftImage = seen?.cropping(to: leftArea) ?? Self.compose(ground, fill, icons, leftArea)
+        }
         guard let picked = await inBackground({ Self.pick(ground: ground, fill: fill, icons: icons, view: seen, area: area, handleLocal: handleArea) }) else { return false }
         if picked.usesView { isFixed = true; Trace.add("拼出来的画面和眼前的不一样，改用整屏截图") }
         shown = picked.image; view.image = NSImage(cgImage: picked.image, size: window.frame.size); return true
@@ -99,8 +112,8 @@ import AppKit
         drawHandle()
         window.orderFrontRegardless()
         if !Self.active.contains(where: { $0 === self }) { Self.active.append(self) }
-        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak window, clicked] event in
-            guard event.window === window else { return event }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self, clicked] event in
+            guard let self, let hit = event.window, self.panels.contains(where: { $0 === hit }) else { return event }
             if IconPresser.isMine(event) { return nil } // 自己替用户点的，不算用户点了这里
             clicked(NSEvent.mouseLocation, event.type == .rightMouseDown); return nil
         }
@@ -116,20 +129,56 @@ import AppKit
     private func follow(_ offset: CGFloat?) {
         guard !isRetired else { return }
         guard let next = Self.curtainFrame(rest: restFrame, offset: lead.next(offset), hasScreenAbove: hasScreenAbove) else {
-            if !isHiddenForMenuBar { isHiddenForMenuBar = true; window.putAway() }
+            if !isHiddenForMenuBar { isHiddenForMenuBar = true; panels.forEach { $0.putAway() } }
             return
         }
-        if abs(window.frame.origin.y - next.origin.y) > 0.5 { window.setFrameOrigin(next.origin) }
-        if isHiddenForMenuBar { isHiddenForMenuBar = false; window.orderFrontRegardless() }
+        for panel in panels where abs(panel.frame.minY - next.minY) > 0.5 {
+            panel.setFrameOrigin(NSPoint(x: panel.frame.minX, y: next.minY))
+        }
+        if isHiddenForMenuBar { isHiddenForMenuBar = false; panels.forEach { $0.orderFrontRegardless() } }
+    }
+    /// 等窗口列表也确认两截都在菜单栏前面，再让系统翻开。全屏收着时一起藏着、一起回来。
+    func protectOverflow(unless stale: Flag) async -> Bool {
+        guard hasNotch, area.minX > 0 else { return true }
+        guard let leftImage, leftImage.width == Int(leftArea.width), leftImage.height == Int(leftArea.height),
+              !stale.isSet, !isRetired, !isSliding, Self.active.contains(where: { $0 === self }) else { return false }
+        if leftWindow == nil {
+            let width = leftArea.width / camera.scale
+            let frame = NSRect(x: restFrame.minX - width, y: window.frame.minY, width: width, height: restFrame.height)
+            let panel = NSPanel.covering(frame)
+            let image = NSImageView(frame: NSRect(origin: .zero, size: frame.size))
+            image.image = NSImage(cgImage: leftImage, size: frame.size); image.imageScaling = .scaleNone
+            panel.contentView = image; panel.ignoresMouseEvents = letsThrough
+            leftWindow = panel
+            if !isHiddenForMenuBar { panel.orderFrontRegardless(); panel.displayIfNeeded() }
+        }
+        let display = displayBounds
+        for attempt in 0..<6 {
+            guard !stale.isSet, !Task.isCancelled, !isRetired, !isSliding else { return false }
+            if await isOnTop() { return true }
+            if isHiddenForMenuBar, await inBackground({ SystemBar.isAway(on: display) }) { return true }
+            if attempt == 2, !stale.isSet, await inBackground({ SystemBar.isResting(in: SystemBar.windows().tags, on: display) }) { raise() }
+            try? await Task.sleep(for: .milliseconds(16))
+        }
+        return false
     }
     /// 问系统的窗口列表（从上到下排的）：幕布露着、不透明、在原位，而且排在菜单栏前面
     func isOnTop() async -> Bool {
         guard shown != nil, !isHiddenForMenuBar else { return false }
-        let id = window.windowNumber, display = displayBounds, height = restFrame.height
+        let display = displayBounds, scale = camera.scale
+        let expected = panels.map { panel in
+            let pixels = panel === window ? area : leftArea
+            return (panel.windowNumber, CGRect(x: display.minX + pixels.minX / scale, y: display.minY,
+                                               width: pixels.width / scale, height: pixels.height / scale))
+        }
         return await inBackground {
             let list = SystemBar.windows().tags
-            guard let me = list.firstIndex(where: { $0.id == id }), let bar = SystemBar.shown(in: list, on: display), let under = list.firstIndex(where: { $0.id == bar.id }) else { return false }
-            return me < under && list[me].alpha > 0.99 && abs(list[me].frame.minY - bar.frame.minY) < 1 && list[me].frame.height >= height - 1
+            guard let bar = SystemBar.shown(in: list, on: display), let under = list.firstIndex(where: { $0.id == bar.id }) else { return false }
+            return expected.allSatisfy { id, frame in
+                guard let me = list[..<under].first(where: { $0.id == id }) else { return false }
+                return me.alpha > 0.99 && abs(me.frame.minY - bar.frame.minY) < 1 && me.frame.height >= frame.height
+                    && abs(me.frame.minX - frame.minX) < 1 && abs(me.frame.width - frame.width) < 1
+            }
         }
     }
     /// 菜单栏好好地待在原位，幕布却没盖住：回原位，重新放到最上面
@@ -137,9 +186,11 @@ import AppKit
         guard !isRetired, !isSliding, Self.active.contains(where: { $0 === self }) else { return }
         // 日志：为什么没盖住，全靠这一行查
         Trace.add("幕布 #\(window.windowNumber) 没盖住：藏着 \(isHiddenForMenuBar) 可见 \(window.isVisible) 露出 \(window.occlusionState.contains(.visible)) 在这个空间 \(window.isOnActiveSpace) 位置 \(Int(window.frame.minX)),\(Int(window.frame.minY)) 应在 \(Int(restFrame.minY))；顶上的窗口 \(SystemBar.atTop(of: displayBounds))")
-        isHiddenForMenuBar = false; window.setFrameOrigin(restFrame.origin); window.orderFrontRegardless()
+        isHiddenForMenuBar = false; window.setFrameOrigin(restFrame.origin)
+        leftWindow?.setFrameOrigin(NSPoint(x: displayBounds.minX, y: restFrame.minY))
+        panels.forEach { $0.orderFrontRegardless() }
     }
-    private func retire() { isRetired = true; isHiddenForMenuBar = true; window.putAway() }
+    private func retire() { isRetired = true; isHiddenForMenuBar = true; panels.forEach { $0.putAway() } }
     /// 换了桌面空间。从普通桌面到普通桌面，菜单栏长得一样，接着盖；别的就撤
     private func checkSpace() {
         let display = displayBounds, wasFull = isFull
@@ -166,7 +217,7 @@ import AppKit
             guard !Task.isCancelled else { return }
             // 正从全屏滑走，先藏起来，不等系统通知。滑到一半又退回来的，停好了照样接着盖；停在别处，就撤
             if snap.isSliding {
-                if isFull, !isSliding { isSliding = true; isHiddenForMenuBar = true; window.putAway() }
+                if isFull, !isSliding { isSliding = true; isHiddenForMenuBar = true; panels.forEach { $0.putAway() } }
                 try? await Task.sleep(for: .milliseconds(16)); continue
             }
             isSliding = false
@@ -200,6 +251,6 @@ import AppKit
         keeper?.cancel(); keeper = nil; pending?.cancel(); pending = nil
         let ws = NSWorkspace.shared.notificationCenter
         observers.forEach { ws.removeObserver($0) }; observers = []
-        if let monitor { NSEvent.removeMonitor(monitor) }; monitor = nil; window.putAway()
+        if let monitor { NSEvent.removeMonitor(monitor) }; monitor = nil; panels.forEach { $0.putAway() }
     }
 }

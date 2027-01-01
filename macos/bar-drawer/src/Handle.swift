@@ -123,16 +123,12 @@ import Combine
         return image
     }
 
-    /// 上面那条从哪里开始、多高。都落在整点上，1 倍屏上也清楚。幕布靠它认出系统把图标画在了哪
-    nonisolated static func barTop(folded: Bool) -> CGFloat { folded ? 3 : 1 }
-    nonisolated static let barHeight: CGFloat = 6
-
-    /// 供状态栏按钮和幕布共用同一套矢量路径，保证线条粗细和位置一模一样。画布 18×16，y 向下。
+    /// 供状态栏按钮和幕布共用同一套矢量路径，保证线条粗细和位置一模一样。画布 18×16，y 向下。上面那条都落在整点上，1 倍屏上也清楚
     nonisolated static func drawGlyph(folded: Bool, problem: Bool, color: NSColor) {
-        func pill(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat = barHeight) { NSBezierPath(roundedRect: NSRect(x: x, y: y, width: width, height: height), xRadius: min(width, height) / 2, yRadius: min(width, height) / 2).fill() }
+        func pill(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat = 6) { NSBezierPath(roundedRect: NSRect(x: x, y: y, width: width, height: height), xRadius: min(width, height) / 2, yRadius: min(width, height) / 2).fill() }
         let wide: CGFloat = problem ? 10.5 : 16
         color.set()
-        pill(1, barTop(folded: folded), wide)
+        pill(1, folded ? 3 : 1, wide)
         if problem { pill(13.6, 2, 2.2, 7.4); pill(13.45, 11, 2.5, 2.5) }
         color.withAlphaComponent(color.alphaComponent * 0.5).set()
         guard folded else { return pill(1, 8.5, wide) }

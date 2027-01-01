@@ -113,7 +113,8 @@ struct AXItem: @unchecked Sendable, Equatable {
 /// 找到菜单栏上真的图标，替用户点它。要「系统与App保护覆盖」权限（macOS 27.3 以前叫「辅助功能」）。
 /// App 弹着菜单时不回话，所以都要在后台线程调用。
 enum IconPresser {
-    struct Icon: Sendable, Equatable { let item: AXItem, frame: CGRect }
+    /// isResting：它还收着，报的是上次露面的地方，那里现在站着别人。只能按，绝不能真的去点那个位置
+    struct Icon: Sendable, Equatable { let item: AXItem, frame: CGRect; var isResting = false }
     /// 它们报在菜单栏上的图标，从左到右。藏着的也会报一个旧位置，所以不能证明真的露着。
     static func icons(_ pids: [pid_t]) -> [Icon] {
         pids.flatMap(BarReader.elements).compactMap { e in BarReader.frame(e).flatMap { $0.width > 0 && onSomeMenuBar($0) ? Icon(item: AXItem(element: e), frame: $0) : nil } }.sorted { $0.frame.minX < $1.frame.minX }
@@ -171,6 +172,7 @@ enum IconPresser {
             // 弹着菜单的 App 顾不上回话，等到超时也算点到了
             if result == .success || result == .cannotComplete { return result == .success }
         }
+        if icon.isResting { return true }
         // 右键没有对应的动作，自己画的图标也可能不认上面那个，就真的点一下那个位置，再把鼠标放回去。
         // 菜单栏自己收着时不能这样：那里现在是全屏的那个 App，会点到它身上
         let point = CGPoint(x: icon.frame.midX, y: icon.frame.midY)

@@ -14,6 +14,8 @@ import os
     var view: @MainActor () async -> CGImage? = { nil }
     /// 幕布上画的是什么，盖着哪一块（像素）
     var covering: @MainActor () -> (image: CGImage, area: CGRect)? = { nil }
+    var leftCovering: @MainActor () -> (image: CGImage, area: CGRect)? = { nil }
+    var protectOverflow: @MainActor (Flag) async -> Bool = { !$0.isSet }
     /// 折栏自己那一格（点，从这块屏幕左边算起）。它单独画在幕布上，上面那张图里是空的，比对时要跳过
     var ownCell: ClosedRange<Double>? = nil
     var patch: @MainActor (CGRect) async -> CGImage? = { _ in nil }
@@ -96,7 +98,13 @@ import os
             corner: bounds.origin, barHeight: screen.menuBarHeight,
             bar: { await camera.bar() },
             view: { await camera.view() },
-            covering: { active[0].picture }, ownCell: active[0].ownCell,
+            covering: { active[0].picture }, leftCovering: { active[0].leftPicture },
+            protectOverflow: { flag in
+                for curtain in active {
+                    guard await curtain.protectOverflow(unless: flag) else { return false }
+                }
+                return true
+            }, ownCell: active[0].ownCell,
             patch: { await camera.patch($0) },
             window: { await camera.window($0) },
             spill: { press in await inBackground { press.map { Overflow.open(on: id, unless: $0) } ?? (Overflow.arrow(on: id) != nil) } },
@@ -139,21 +147,13 @@ import os
 }
 
 extension Backstage {
-    /// 正在收、还没揭开的幕布，和怎么催它
-    private static var closing: [Int: () -> Void] = [:]
-    private static var closings = 0
-    /// 菜单栏还在动，下一场要等前面几场都揭完，最多两秒。
-    /// atOnce：用户要点菜单栏上别的图标，图标一淡完就揭。不能更早：系统放出一个图标至少让它待满 0.75 秒，那时揭开就全看见了
-    static func settled(atOnce: Bool = false) async {
-        if atOnce { for rush in Array(closing.values) { rush() } }
-        let end = awakeTime() + 2
-        while !closing.isEmpty, awakeTime() < end { try? await Task.sleep(for: .milliseconds(30)) }
-    }
     /// 拉上幕布。没有权限、截不到，或者期间收放过，就返回 nil。clicked：点在盖着的画面上的哪里，是不是右键。
+    /// 刚关掉又马上打开：旧的幕布等新的盖好了才撤，中间不露出还没站稳的菜单栏
     static func open(_ engine: FoldEngine, on screen: NSScreen?, clicked: @escaping (NSPoint, Bool) -> Void) async -> Backstage? {
         let old = engine.mode
+        holds += 1; defer { holds -= 1; if holds == 0 { let drops = held; held = []; drops.forEach { $0() } } }
         await settled()
-        guard let screen, !isLeaky(screen.displayID), let prepared = await StageRig.prepare(on: screen, clicked: clicked) else { return nil }
+        guard let screen, let prepared = await StageRig.prepare(on: screen, clicked: clicked) else { return nil }
         guard engine.mode == old, !engine.staged else { return nil }
         Shelf.sawInk(dark: prepared.dark)
         prepared.show()
@@ -235,54 +235,12 @@ extension Backstage {
                 if matched >= 2, elapsed >= atLeast { return true }
             } else {
                 matched = 0
-                same = last.map(now.isStill) == true ? same + 1 : 0
+                same = last.map { now.isStill(since: $0) } == true ? same + 1 : 0
                 if same >= 4, elapsed >= max(atLeast, 0.30 * pace) { return true }
             }
             last = now
         }
         return goOn()
-    }
-
-    /// 等菜单栏变回拉上幕布前的样子，最多一秒。别的图标正好也变了、对不上时，等它连着四分之一秒不动：
-    /// 等得太短，会把还没淡完的当成「别的图标变了」，一揭就看见它
-    /// isRushed：用户等着点菜单栏上别的图标。也得看一眼再揭，慢的机器上图标会多淡一会儿，但最多再等 0.15 秒
-    static func restored(_ shoot: @MainActor () async -> CGImage?, scale: CGFloat, _ front: Runs, isRushed: @MainActor () -> Bool = { false }) async {
-        var end = awakeTime() + 1, wasRushed = false
-        var last: Runs?
-        var same = 0
-        while true {
-            if isRushed(), !wasRushed { wasRushed = true; end = min(end, awakeTime() + 0.15) }
-            guard awakeTime() < end, let bar = await shoot() else { return }
-            let now = await inBackground { Runs(bar, scale: scale) }
-            if now.isStill(since: front) { return }
-            same = last.map(now.isStill) == true ? same + 1 : 0
-            last = now
-            if same >= 8 { return }
-            try? await Task.sleep(for: .milliseconds(wasRushed ? 10 : 30))
-        }
-    }
-
-    /// 等菜单栏恢复原样再揭开幕布，不早于 soonest，也不会晚过两秒。只揭一次
-    /// tidy：图标都淡完以后、揭开以前，还要收拾一下的
-    static func whenRestored(_ rig: StageRig, _ front: Runs, notBefore soonest: Double, tidy: (@MainActor () async -> Void)? = nil, lift: @escaping (String) -> Void) {
-        closings += 1
-        let number = closings
-        var isRushed = false
-        func once(_ note: String) { if closing.removeValue(forKey: number) != nil { lift(note) } }
-        closing[number] = { isRushed = true }
-        // 屏幕睡了之类，截图可能一直没有回音。幕布不能留在那里，到点一定撤
-        let latest = Task {
-            try? await Task.sleep(for: .seconds(2))
-            once("没等到恢复") // 日志
-        }
-        Task {
-            // 先等它该淡完，再看恢复没有。刚拨完开关时，截图里它会先没了，几十毫秒后又冒出来慢慢淡，早看的不作数
-            try? await Task.sleep(for: .seconds(max(0, soonest - awakeTime())))
-            await tidy?()
-            await restored(rig.bar, scale: rig.scale, front, isRushed: { isRushed })
-            once(isRushed ? "用户点了菜单栏" : "菜单栏恢复了") // 日志
-            latest.cancel()
-        }
     }
 
     /// place 左右各带了四点空白，挨着的不算。others 以这块屏幕的左上角为原点
@@ -309,9 +267,14 @@ extension Backstage {
         scale: CGFloat,
         before: Runs,
         icons: [ClosedRange<Double>],
-        prior: [Runs.Run]
+        prior: [Runs.Run], spillEdge: Double? = nil
     ) -> Sighting? {
         let now = Runs(bar, scale: scale)
+        if let spillEdge {
+            guard let place = now.spillPlace(icons, before: before, edge: spillEdge),
+                  let run = now.run(in: place), !prior.contains(where: run.looksLike) else { return nil }
+            return Sighting(seen: place, run: run, place: place)
+        }
         guard let seen = Runs.added(before: before, after: now),
               let run = now.run(in: seen),
               !prior.contains(where: run.looksLike) else { return nil }
@@ -346,14 +309,16 @@ extension Backstage {
         before: Runs,
         icons: [ClosedRange<Double>],
         lastBar: Runs?,
-        sameIcons: Bool
+        sameIcons: Bool, spillEdge: Double? = nil
     ) -> SteadyCheck {
         let now = Runs(bar, scale: scale)
         guard let lastBar, sameIcons, now.isStill(since: lastBar) else {
             return SteadyCheck(now: now, isSteady: false, place: nil, run: nil)
         }
         // 它报了位置，那里的笔画也得都是新冒出来的：它可能被挤没了，常驻的正好挪到那里
-        let place = icons.isEmpty ? Runs.added(before: before, after: now) : Runs.isTaken(icons, before: before, after: now) ? nil : now.span(of: icons)
+        let place: ClosedRange<Double>?
+        if let spillEdge { place = now.spillPlace(icons, before: before, edge: spillEdge) }
+        else { place = icons.isEmpty ? Runs.added(before: before, after: now) : Runs.isTaken(icons, before: before, after: now) ? nil : now.span(of: icons) }
         let run = place.flatMap { now.run(in: $0) }
         let lastRun = place.flatMap { lastBar.run(in: $0) }
         let sameLook = run.flatMap { nowRun in lastRun.map { nowRun.difference($0) < 0.03 } } ?? false

@@ -57,7 +57,19 @@ import Combine
     }
 
     @MainActor static func main() async {
-        defer { try? FileManager.default.removeItem(at: FakeBar.folder) }
+        setvbuf(stdout, nil, _IOLBF, 0) // 一行一行写出来，卡住时看得出卡在哪
+        // --part 1、2、3：分三份同时跑，不带就全跑
+        let part = CommandLine.arguments.firstIndex(of: "--part").flatMap { Int(CommandLine.arguments[$0 + 1]) }
+        if part != 1 {
+            if part != 3 { await CrowdTests.run({ check($0, $1) }, { await soon($0, $1) }) }
+            if part != 2 { await NotchTests.run({ check($0, $1) }, { await soon($0, $1) }) }
+        }
+        if part == nil || part == 1 { await basics() }
+        try? FileManager.default.removeItem(at: FakeBar.folder)
+        print(failed == 0 ? "全部通过" : "\(failed) 项失败")
+        exit(failed == 0 ? 0 : 1)
+    }
+    @MainActor static func basics() async {
         let handleSpec = Spec(width: 18, seed: 0b110110110)
         let keptSpec = Spec(width: 20, seed: 0b011101001)
         let specs: [String: Spec] = [
@@ -542,9 +554,6 @@ import Combine
 
         // 16-22. 成批放出一次拍完：全放得下且只剩最宽的、放不下退老路、重叠双弃、中途点别的/关掉、权限不够、Mode.some
         await crowdTests(list: list, procs: procs, handleSpec: handleSpec, keptSpec: keptSpec)
-
-        print(failed == 0 ? "全部通过" : "\(failed) 项失败")
-        exit(failed == 0 ? 0 : 1)
     }
 
     /// 模拟 macOS 27 菜单栏图标淡入淡出（按 results-lab/fade/probe.txt 实测曲线，1024×33 @1x 匹配云端测试机，避免 debug 下 Runs.init 拖歪节奏）：
@@ -749,9 +758,10 @@ import Combine
             let watch = e.objectWillChange.sink { _ in DispatchQueue.main.async { sim.sync() } }
             var stepped = false
             let frontImg = drawFading(items: [], withHandle: true, withKept: true)
-            // notch 紧贴着现有图标，迫使两个图标都走 solo 让位路径
+            // 别人不让开就放不下宽的，都让开了正好放得下它一个：两个都走 solo 让位的路，也凑不成一批
+            let notch = Runs(sim.render(false, false), scale: 1).icons.first!.start - 150
             let rig = StageRig(
-                scale: 1, displayID: 23, notch: 717, corner: .zero, barHeight: 33,
+                scale: 1, displayID: 23, notch: notch, corner: .zero, barHeight: 33,
                 bar: { sim.render(!stepped, !bar.hidden.contains(vpn)) },
                 icons: { _ in [] }, systemIcons: { [] },
                 dropCurtains: {}, stepAside: { stepped = $0 }, changed: {}, pace: pace
@@ -1329,8 +1339,5 @@ import Combine
             check("并行问AX且单个卡死超时不拖慢整批（并发差 \(Int(spread * 1000))ms，退老路 \(Int(elapsed * 1000))ms）", fallbackStarted && done && startTimes.count == 4 && spread < 0.015 && elapsed < 1)
             stage.close(immediately: true); e.stop()
         }
-
-        await CrowdTests.run({ check($0, $1) }, { await soon($0, $1) })
-        await NotchTests.run({ check($0, $1) }, { await soon($0, $1) })
     }
 }

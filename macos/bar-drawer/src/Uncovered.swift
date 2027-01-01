@@ -3,6 +3,8 @@
 import AppKit
 
 extension Serving {
+    /// 延迟合上「»」的序号：半秒内又翻开别的图标时，旧的延迟清理作废，避免把新图标的「»」关掉
+    private static var unspillToken = 0
     /// 找它真的露出来的图标，最多等一秒。测试时换成假的
     static var find: @Sendable ([pid_t], CGDirectDisplayID?) -> [IconPresser.Icon]? = { pids, display in
         func isSpilled() -> Bool { Overflow.arrow(on: display) != nil }
@@ -33,7 +35,7 @@ extension Serving {
         Trace.add("\(id) 没有幕布，又放不下，先请别人让位") // 日志
         var icons = await inBackground { [list] in find(list, display) }
         if icons != nil { Backstage.needsRoom.insert(key); return icons }
-        if !isOver { Trace.add("\(id) 还是放不下，替用户按系统的「«」"); icons = await inBackground { [list, mind] in unfold(list, display, mind) } } // 日志
+        if !isOver { Self.unspillToken += 1; Trace.add("\(id) 还是放不下，替用户按系统的「«」"); icons = await inBackground { [list, mind] in unfold(list, display, mind) } } // 日志
         if icons != nil { Backstage.needsRoom.insert(key); opened = display }
         return icons
     }
@@ -41,7 +43,10 @@ extension Serving {
     func putBack() {
         if madeRoom { engine.staged = false } // 先放手再收：占着的时候放回的开关不销账，用户之后自己关掉的会被当成折栏关的
         if isOut, engine.mode == .one(id) || engine.mode == .solo(id) { engine.fold() }
-        if let display = opened { opened = nil; DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) { Overflow.close(on: display) } }
+        if let display = opened {
+            opened = nil; Self.unspillToken += 1; let token = Self.unspillToken
+            Task { try? await Task.sleep(for: .milliseconds(500)); if Self.unspillToken == token { await inBackground { Overflow.close(on: display) } } }
+        }
         if madeRoom { madeRoom = false; Shelf.stepAside(false) }
         isOut = false
     }

@@ -146,12 +146,12 @@ extension StageTests {
         let sliding = SystemBar.Tag(owner: "Window Server", name: "Menubar", layer: 24, onScreen: true, frame: CGRect(x: 300, y: 0, width: 1024, height: 30))
         check("换桌面空间时菜单栏横着滑：看得出来；停好的、别的屏幕的不算", SystemBar.isSliding(in: [backdrop, sliding], on: main) && !SystemBar.isSliding(in: [backdrop, barShown, sideBar], on: main) && !SystemBar.isSliding(in: [sideBar], on: side))
         check("盯菜单栏收没收走时，连那条黑的一起盯", SystemBar.watched(in: [backdrop, mask, pill, barShown], on: main) == [0, 7])
-        let small = NSPanel(contentRect: NSRect(x: 5, y: 300, width: 20, height: 20), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        small.isReleasedWhenClosed = false; small.orderFrontRegardless()
+        let small = NSPanel.covering(NSRect(x: 5, y: 300, width: 20, height: 20)); small.orderFrontRegardless()
         /// 窗口露面、收起都要过一小会儿才查得到
         func soon(_ ok: () -> Bool) -> Bool { for _ in 0..<100 { if ok() { return true }; RunLoop.main.run(until: Date().addingTimeInterval(0.01)) }; return false }
         let isThere = soon { SystemBar.tags(of: [999_999_999, small.windowNumber]).contains { $0.onScreen && $0.id == small.windowNumber && $0.frame.width == 20 } }; small.orderOut(nil)
         let isGone = soon { !SystemBar.tags(of: [999_999_999, small.windowNumber]).contains(where: \.onScreen) }
+        check("盖在菜单栏上的窗口没有系统的缩放动画：不然一出现、一收起，整条菜单栏跟着抖", small.animationBehavior == .none)
         var lead = Curtain.Lead()
         let way: [CGFloat?] = [0, 0, -9, -9, -30, nil, nil, -42, -42, -37, -22, -22, -10, 0, 0, -6, -6, -4, -4]
         check("幕布跟着菜单栏：往下滑出来时一直领先，问到同一个数也不退回去；往上收、停着时老实跟着",

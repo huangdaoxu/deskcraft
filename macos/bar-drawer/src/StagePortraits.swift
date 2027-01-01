@@ -4,6 +4,7 @@ import AppKit
 extension Backstage {
     /// 一个个单独拍。返回拍过的；中途被打断，剩下的下次再拍。
     func portraits(_ ids: [String], _ progress: (Int) -> Void) async -> [String] {
+        guard !Self.isLeaky(rig.displayID) else { return [] }
         var done: [String] = []
         for id in ids.sorted(by: { a, _ in engine.settings.arrangement.zone(of: a) != .keep }) {
             // 菜单栏正展开着：要拍的已经在上面了，全收起来才看得出多了谁

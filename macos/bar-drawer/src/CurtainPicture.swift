@@ -124,47 +124,51 @@ extension Curtain {
         return c.makeImage()
     }
 
-    /// 直接从系统刚画出来的菜单栏截图里取折栏图标的真实墨色和亚像素位置，做到和系统画的看不出差别。
-    static func calibrateHandle(icons: CGImage, cropPx: CGRect, scale: CGFloat, widthPt: CGFloat, heightPt: CGFloat, folded: Bool) -> (ink: NSColor, dx: CGFloat, topY: CGFloat) {
-        let fallbackInk = LookBook.shared.darkInk ? NSColor(white: 0, alpha: 0.85) : NSColor(white: 1, alpha: 0.92)
-        let defDx = (widthPt - 18) / 2, defTopY = (heightPt - 16) / 2
-        guard let crop = icons.cropping(to: cropPx), crop.width > 0, crop.height > 0 else { return (fallbackInk, defDx, defTopY) }
-        let w = crop.width, h = crop.height
-        var px = [UInt8](repeating: 0, count: w * h * 4)
-        guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
-                                  space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return (fallbackInk, defDx, defTopY) }
-        ctx.draw(crop, in: CGRect(x: 0, y: 0, width: w, height: h))
-        func scan(minAlpha: Int) -> (minX: Int, maxX: Int, minY: Int, maxY: Int, core: [(r: Double, g: Double, b: Double, a: Int)]) {
-            var x0 = w, x1 = -1, y0 = h, y1 = -1
-            var core: [(Double, Double, Double, Int)] = []
-            for y in 0..<h { for x in 0..<w {
-                let o = (y * w + x) * 4, a = Int(px[o + 3])
-                guard a >= minAlpha else { continue }
-                x0 = min(x0, x); x1 = max(x1, x); y0 = min(y0, y); y1 = max(y1, y)
-                let af = Double(a)
-                core.append((Double(px[o]) / af, Double(px[o + 1]) / af, Double(px[o + 2]) / af, a))
-            } }
-            return (x0, x1, y0, y1, core)
+    /// 折栏图标被系统画在了哪、什么颜色：把图案半个像素半个像素地挪着和截图比，最像的那个位置就是。收起、展开两种图案都试，
+    /// 因为刚按下时，截图里可能还是旧的。量笔画的边不准：边上的点是半透明的，会差半个点，幕布一盖上，图标就跳一下
+    static func calibrateHandle(icons: CGImage, cropPx: CGRect, scale: CGFloat, widthPt: CGFloat, heightPt: CGFloat) -> (ink: NSColor, dx: CGFloat, topY: CGFloat) {
+        let fallback = (LookBook.shared.darkInk ? NSColor(white: 0, alpha: 0.85) : NSColor(white: 1, alpha: 0.92), (widthPt - 18) / 2, (heightPt - 16) / 2)
+        /// 一张图的每个点，RGBA，从上到下
+        func points(_ w: Int, _ h: Int, _ draw: (CGContext) -> Void) -> [UInt8] {
+            var px = [UInt8](repeating: 0, count: w * h * 4)
+            if let c = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) { draw(c) }
+            return px
         }
-        // 只认上面那条实的。下面那条是半透明的，按下时垫在后面的高亮胶囊更淡，都不算
-        var peak = 0
-        for i in stride(from: 3, to: px.count, by: 4) { peak = max(peak, Int(px[i])) }
-        guard peak >= 60 else { return (fallbackInk, defDx, defTopY) }
-        let hit = scan(minAlpha: peak * 4 / 5)
-        // 取透明度最高的 25% 笔画内部像素求均值，避开抗锯齿半透明边缘
-        let sorted = hit.core.sorted { $0.a > $1.a }
-        let top = sorted.prefix(max(1, sorted.count / 4))
-        let n = Double(top.count)
-        let r = top.reduce(0) { $0 + $1.r } / n, g = top.reduce(0) { $0 + $1.g } / n, b = top.reduce(0) { $0 + $1.b } / n
-        let a = Double(top.reduce(0) { $0 + $1.a }) / (n * 255.0)
-        let ink = NSColor(srgbRed: r, green: g, blue: b, alpha: a)
-        // 上面那条的中心：横向在 9 点，纵向看它从哪里开始
-        let s = Double(scale)
-        let measuredDx = CGFloat((Double(hit.minX + hit.maxX + 1) / 2.0) / s - 9.0)
-        let measuredTopY = CGFloat((Double(hit.minY + hit.maxY + 1) / 2.0) / s - (Handle.barTop(folded: folded) + Handle.barHeight / 2))
-        let dx = min(max(measuredDx, defDx - 2), defDx + 2)
-        let topY = min(max(measuredTopY, defTopY - 2), defTopY + 2)
-        return (ink, dx, topY)
+        guard let crop = icons.cropping(to: cropPx) else { return fallback }
+        let w = crop.width, h = crop.height, mw = Int(18 * scale) + 1, mh = Int(16 * scale) + 1, reach = Int(2 * scale)
+        let px = points(w, h) { $0.draw(crop, in: CGRect(x: 0, y: 0, width: w, height: h)) }
+        let x0 = Int(((widthPt - 18) / 2 * scale).rounded()), y0 = Int(((heightPt - 16) / 2 * scale).rounded())
+        var best: (score: Double, x: Double, y: Double, ink: NSColor)?
+        for folded in [true, false] { for (sx, sy) in [(0.0, 0.0), (0.5, 0), (0, 0.5), (0.5, 0.5)] {
+            let glyph = points(mw, mh) { c in
+                c.translateBy(x: sx, y: CGFloat(mh) - sy); c.scaleBy(x: scale, y: -scale)
+                NSGraphicsContext.saveGraphicsState(); defer { NSGraphicsContext.restoreGraphicsState() }
+                NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: true)
+                Handle.drawGlyph(folded: folded, problem: false, color: .black)
+            }
+            let mask = stride(from: 3, to: glyph.count, by: 4).map { Double(glyph[$0]) }, n = Double(mask.count), mean = mask.reduce(0, +) / n
+            let spread = mask.reduce(0) { $0 + ($1 - mean) * ($1 - mean) }
+            for oy in max(0, y0 - reach)...max(0, y0 + reach) where oy + mh <= h { for ox in max(0, x0 - reach)...max(0, x0 + reach) where ox + mw <= w {
+                // 按着的时候后面垫着一块高亮，到处都一样浓，所以比的是深浅的起伏，不比绝对的深浅
+                var sum = 0.0, squares = 0.0, both = 0.0
+                for y in 0..<mh { for x in 0..<mw { let a = Double(px[((oy + y) * w + ox + x) * 4 + 3]); sum += a; squares += a * a; both += a * mask[y * mw + x] } }
+                let shared = both - sum * mean, own = squares - sum * sum / n
+                guard own > 0 else { continue }
+                // 差不多像的，选整个像素的：系统平时就是这么摆的
+                let score = shared / (own * spread).squareRoot() - (sx + sy) * 0.004
+                guard score > best?.score ?? 0.8 else { continue }
+                // 颜色只看涂满的地方，边上半透明的不算
+                var (r, g, b, a, count) = (0.0, 0.0, 0.0, 0.0, 0.0)
+                for y in 0..<mh { for x in 0..<mw where mask[y * mw + x] > 254 {
+                    let i = ((oy + y) * w + ox + x) * 4, alpha = Double(px[i + 3])
+                    guard alpha > 0 else { continue }
+                    r += Double(px[i]) / alpha; g += Double(px[i + 1]) / alpha; b += Double(px[i + 2]) / alpha; a += alpha / 255; count += 1
+                } }
+                guard count > 0 else { continue }
+                best = (score, Double(ox) + sx, Double(oy) + sy, NSColor(srgbRed: r / count, green: g / count, blue: b / count, alpha: a / count))
+            } }
+        } }
+        return best.map { ($0.ink, CGFloat($0.x) / scale, CGFloat($0.y) / scale) } ?? fallback
     }
     /// 这一段里别的 App 的窗口各在哪、谁前谁后，压成一串数，方便比变没变
     nonisolated static func layout(of windows: [BarWindow], in band: CGRect, except pids: Set<pid_t>) -> [Int] {

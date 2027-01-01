@@ -8,6 +8,11 @@ struct Runs: Sendable {
         let start: Double, end: Double
         /// 缩小后的模样，用来认是不是同一个图标
         let print: [UInt8]
+        /// 按透明度加权的水平重心（点），用来识别整像素边界没变、但亚像素还在回弹的微动
+        let center: Double
+        init(start: Double, end: Double, print: [UInt8], center: Double? = nil) {
+            self.start = start; self.end = end; self.print = print; self.center = center ?? (start + end) / 2
+        }
         var width: Double { end - start }
         /// 差多少：0 是一模一样，1 是毫无重合。只跟笔画的多少比，空白的地方再多也不会显得像。
         func difference(_ other: Run) -> Double {
@@ -33,7 +38,21 @@ struct Runs: Sendable {
             if let last = spans.last, Double(x - last.1) <= gap * scale { spans[spans.count - 1].1 = x + 1 } else { spans.append((x, x + 1)) }
         }
         self.scale = scale; self.pixels = pixels; wide = w; high = h
-        list = spans.map { Run(start: Double($0) / scale, end: Double($1) / scale, print: Self.thumb(pixels, w, h, $0, $1)) }
+        list = spans.map { Run(start: Double($0) / scale, end: Double($1) / scale, print: Self.thumb(pixels, w, h, $0, $1), center: Self.centroid(pixels, w, h, $0, $1, scale: Double(scale))) }
+    }
+    /// 这一段有墨像素的水平重心（点）
+    private static func centroid(_ pixels: [UInt8], _ w: Int, _ h: Int, _ a: Int, _ b: Int, scale: Double) -> Double {
+        var wx = 0.0, sum = 0.0
+        pixels.withUnsafeBufferPointer { pixels in
+            for y in 0..<h {
+                let row = y * w * 4
+                for x in a..<b {
+                    let alpha = Double(pixels[row + x * 4 + 3])
+                    wx += alpha * (Double(x) + 0.5); sum += alpha
+                }
+            }
+        }
+        return sum > 0 ? (wx / sum) / scale : Double(a + b) / (2 * scale)
     }
     /// 16×16 的缩略图，每格取平均的透明度和亮度
     static let side = 16
@@ -51,7 +70,8 @@ struct Runs: Sendable {
     }
     /// 从第 i 段到第 j 段当成一个图标
     func joined(_ i: Int, _ j: Int) -> Run {
-        Run(start: list[i].start, end: list[j].end, print: Self.thumb(pixels, wide, high, Int((list[i].start * scale).rounded()), Int((list[j].end * scale).rounded())))
+        let a = Int((list[i].start * scale).rounded()), b = Int((list[j].end * scale).rounded())
+        return Run(start: list[i].start, end: list[j].end, print: Self.thumb(pixels, wide, high, a, b), center: Self.centroid(pixels, wide, high, a, b, scale: scale))
     }
     /// 这一段里的笔画当成一个图标
     func run(in range: ClosedRange<Double>) -> Run? {
@@ -63,6 +83,22 @@ struct Runs: Sendable {
         let mine = list.indices.filter { i in frames.contains { $0.contains((list[i].start + list[i].end) / 2) } }
         guard let a = mine.first, let b = mine.last else { return nil }
         return max(list[a].start - 4, a > 0 ? list[a - 1].end + 1 : 0)...min(list[b].end + 4, b + 1 < list.count ? list[b + 1].start - 1 : width)
+    }
+    /// 翻开后，最大的空隙不再能分出 App 菜单和状态图标。按 AX 框找新笔画，左右都有时
+    /// 保留上次的图，不把两份和中间的刘海剪进一格，也不靠左右猜哪一份在更新。
+    func spillPlace(_ frames: [ClosedRange<Double>], before: Runs, edge: Double) -> ClosedRange<Double>? {
+        guard let place = span(of: frames), let run = run(in: place),
+              run.end <= edge || run.start >= edge else { return nil }
+        for ink in list where place.contains((ink.start + ink.end) / 2) {
+            guard !ink.isChevron, frames.contains(where: { $0.contains((ink.start + ink.end) / 2) }),
+                  !before.list.contains(where: { abs($0.start - ink.start) < 2 && ink.looksLike($0) }) else { return nil }
+        }
+        return place
+    }
+    /// 翻开前后，刘海左边的菜单是否已经回到原位。不能只比 icons，它不一定包含左边。
+    func leftRestored(before: Runs, edge: Double) -> Bool {
+        let old = before.list.prefix { $0.end <= edge }, now = list.prefix { $0.end <= edge }
+        return old.count == now.count && zip(old, now).allSatisfy { $0.start == $1.start && $0.end == $1.end }
     }
     /// 整张图当成一个图标，空的就是 nil
     var whole: Run? { list.isEmpty ? nil : joined(0, list.count - 1) }
@@ -160,10 +196,12 @@ struct Runs: Sendable {
         }
         return found
     }
-    /// 两次拍下来位置一样，就是不动了。时钟不算，它自己会跳。
-    func isStill(since last: Runs) -> Bool {
+    /// 两次拍下来位置一样，就是不动了。时钟不算，它自己会跳。within：差多少点以内算一样
+    func isStill(since last: Runs, within slack: Double = 1) -> Bool {
         let a = icons.dropLast(clockCount), b = last.icons.dropLast(last.clockCount)
-        return a.count == b.count && zip(a, b).allSatisfy { abs($0.start - $1.start) < 1 && abs($0.end - $1.end) < 1 }
+        return a.count == b.count && zip(a, b).allSatisfy {
+            abs($0.start - $1.start) < slack && abs($0.end - $1.end) < slack && (slack >= 1 || abs($0.center - $1.center) < slack * 0.2)
+        }
     }
 }
 

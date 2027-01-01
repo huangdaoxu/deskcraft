@@ -15,6 +15,9 @@ extension Snapshots {
         check("靠近右边时往里挪，不出屏幕", layout(cell: 1290).spot(panel).x == 1205)
         check("太高放不下：贴着菜单栏放", l.spot(CGRect(x: 931, y: 35, width: 301, height: 900)).y == 35 && !l.fits(CGRect(x: 0, y: 0, width: 301, height: 900)))
         check("挂在菜单栏下面的才是面板，App 自己的大窗口不是", l.hangs(panel) && !l.hangs(CGRect(x: 300, y: 180, width: 860, height: 600)) && !l.hangs(CGRect(x: 100, y: 35, width: 300, height: 400)))
+        // 图标还收着，直接按的：有的 App 会把面板开在屏幕顶上两个菜单栏高的地方
+        var above = l; above.isResting = true; let high = CGRect(x: panel.minX, y: l.screen.minY - 41, width: panel.width, height: panel.height)
+        check("收着直接按：开在屏幕顶上的也认得，知道露不全；平时不认", above.hangs(high) && above.isCut(high) && above.hangs(panel) && !above.isCut(panel) && !l.hangs(high) && !l.isCut(high))
         check("遮挡只挡菜单栏下面，不出屏幕", l.reach() == CGRect(x: 562, y: 33, width: 950, height: 949) && l.reach(100, 200) == CGRect(x: 942, y: 33, width: 201, height: 200))
         let three = [0.0, 40, 80].map { x in IconPresser.Icon(item: AXItem(element: AXUIElementCreateSystemWide()), frame: CGRect(x: 900 + x, y: 4, width: 30, height: 24)) }
         check("一个 App 有三个图标：点在哪一段就是哪个", [0.1, 0.5, 0.95].map { IconPresser.choose(three, $0).frame.minX } == [900, 940, 980])

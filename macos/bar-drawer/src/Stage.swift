@@ -14,7 +14,8 @@ import AppKit
     let front: Runs
     /// 台上没人时的样子。读不到图标的位置时，拿它比出多了哪一段
     var before: Runs
-    private var work: Task<Void, Never>?, watcher: NSObjectProtocol?
+    var work: Task<Void, Never>?
+    private var watcher: NSObjectProtocol?
     private(set) var isClosed = false
     /// 放出来的图标在画面上看不到变化，说明拍不到眼前这条菜单栏，已经停手
     private(set) var isBlind = false
@@ -44,20 +45,21 @@ import AppKit
     private(set) var stale = Flag()
     /// 这个时间之前菜单栏还在淡入淡出，只拍照或实时剪图要等过这个点
     var cleanAt = 0.0
-    /// 台上这个是什么时候放出来的
-    var shownAt = -1.0
-    /// 现在收掉台上这个，多久以后才真的看不见。淡出要 0.2 秒；而且系统放出一个图标，至少让它待满 0.75 秒，提前收也没用
-    var fade: Double { max(0.3 * rig.pace, (onStage == nil && crowd.ids.isEmpty) ? 0 : shownAt + 0.85 * rig.pace - awakeTime()) }
+    /// 台上这个是什么时候放出来的；别人是什么时候让位的
+    var shownAt = -1.0, soloAt = -1.0
+    /// 现在收掉台上这个，多久以后才真的看不见。淡出要 0.2 秒；而且系统放出或藏起一个图标，至少让它待满 0.75 秒，提前改回来也没用
+    var fade: Double { max(0.3 * rig.pace, (onStage != nil || !crowd.ids.isEmpty ? shownAt : isSolo ? soloAt : -1) + 0.85 * rig.pace - awakeTime()) }
     /// 没露出来是卡在哪，记下来排查用
     private var why = ""
     /// 别人都让了位还是放不下，被系统收进了「«」，已经替用户按过它了
     var isSpilled = false, askedAt = 0.0
     /// 这一场里替用户翻开过「«」，收尾时看看要不要合上
     var didSpill = false
+    var pendingArrow: Task<Bool, Never>?
+    /// 合着的箭头还在，但补幕布没有成功。后台不按，用户真点了再决定怎么打开。
+    var cannotCoverArrow = false
     /// 画面上见过「«」：没露出来是因为放不下，不是没有图标
     var sawArrow = false
-    /// 正在换的别换了
-    func interrupt() { turn += 1 }
 
     /// 直接开场（测试用假的 StageRig 走这里）。
     static func start(_ engine: FoldEngine, rig: StageRig, book: LookBook? = nil, front: Runs, old: FoldEngine.Mode) -> Backstage {
@@ -84,7 +86,7 @@ import AppKit
     func pose(_ mode: FoldEngine.Mode) -> Bool {
         guard isMine, !Task.isCancelled else { return false }
         wentUnseen = false
-        switch mode { case .solo, .some(_, solo: true): if !isSolo { isSolo = true; rig.stepAside(true) }; default: break }
+        switch mode { case .solo, .some(_, solo: true): if !isSolo { (isSolo, soloAt) = (true, awakeTime()); rig.stepAside(true) }; default: break }
         switch mode {
         case .one(let id): engine.reveal(id)
         case .some(let ids, let solo): engine.reveal(ids, solo: solo)
@@ -98,17 +100,14 @@ import AppKit
     /// 台上清空，恢复原样。幕布还盖着
     func retreat() {
         clearSlot()
-        if isSolo { (isSolo, isEmpty, wentUnseen, before) = (false, false, false, front); rig.stepAside(false) }
+        if isSolo { cleanAt = max(cleanAt, awakeTime() + fade); (isSolo, isEmpty, wentUnseen, before) = (false, false, false, front); rig.stepAside(false) }
         engine.back(to: old); posed = engine.mode
     }
     /// 这一轮换人还没被打断，台上还是预期的那个
     func stillOn(_ id: String?, _ mine: Int? = nil) -> Bool { (mine == nil || mine == turn) && isMine && onStage == id && !Task.isCancelled }
     func canRead(_ id: String) -> Bool { engine.apps.first { $0.id == id }.map(engine.canPress) == true }
     /// 空着的地方放不放得下它，左右各留八点。没见过它多宽，就当放得下，先试试
-    private func fits(_ id: String) -> Bool {
-        guard let width = book.looks[id]?.size.width else { return true }
-        return Double(width) + 16 <= front.room(notch: rig.notch)
-    }
+    private func fits(_ id: String) -> Bool { book.width(of: id).map { $0 + 16 <= front.room(notch: rig.notch) } ?? true }
     /// 台上清空。刚收掉的还要淡一会儿，记下来，幕布不能早于那时揭开
     func clearSlot() {
         if onStage != nil || !crowd.ids.isEmpty { cleanAt = max(cleanAt, awakeTime() + fade) }
@@ -128,6 +127,7 @@ import AppKit
         work = Task { [weak self] in await self?.run(ids) }
     }
     func run(_ ids: [String]) async {
+        guard !Self.isLeaky(rig.displayID) else { return } // 这块屏幕刚才没盖住，先照旧样子画，用户点了再放
         func width(_ id: String) -> Double { book.width(of: id) ?? 0 }
         let seen = await outsiders(ids)
         if isClosed || Task.isCancelled { return }
@@ -204,12 +204,13 @@ import AppKit
         turn += 1
         let mine = turn, start = awakeTime()
         for room in alone ? [true] : [false, true] {
-            if room, case let isClear = await clear(mine), isClear != true {
+            if room, case let isClear = await clear(mine, for: still ? nil : id), isClear != true {
                 guard mine == turn, isMine, !Task.isCancelled else { return nil }
                 if isClear == nil, !still { return await exposeUnseen(id) }
                 if isClear == false { giveUp() }
                 return nil
             }
+            if room, still, isCramped(id) { return nil }
             // 只为拍照换人时先收掉旧图标、等回到 before 再放新的，避免淡出残影叠进新图标；用户点开不等
             if still, !crowd.ids.isEmpty || (onStage != nil && onStage != id) {
                 guard await vacate(mine) else { return nil }
@@ -218,7 +219,9 @@ import AppKit
             let others = crowd.ids.union([onStage].compactMap { $0 }).subtracting([id])
             let prior = others.flatMap { [crowd.looks[$0], book.faces[$0]].compactMap { $0 } } + (onStage == id ? [] : [look].compactMap { $0 })
             // 后台正好在放它：接着等，不从头再来
-            let since = onStage == id && posed == (room ? .solo(id) : .one(id)) ? shownAt : awakeTime()
+            let same = onStage == id && posed == (room ? .solo(id) : .one(id))
+            let since = same ? shownAt : awakeTime()
+            if !same { isSpilled = false }
             clearSlot()
             (onStage, shownAt) = (id, since)
             cleanAt = max(cleanAt, shownAt + 0.30 * rig.pace)
@@ -236,7 +239,7 @@ import AppKit
             if verified, book.blank[id] != nil, await icons(id)?.isEmpty != false { break }
         }
         // 还没在截图里看到过任何变化，放出来的第一个也没变化：说明拍不到眼前这条菜单栏，立刻停手
-        if !verified { giveUp() }
+        if !verified, !isSpilled, !sawArrow { giveUp() }
         return nil
     }
     /// 收掉台上旧图标并等画面回到 before。
@@ -245,29 +248,6 @@ import AppKit
         clearSlot()
         guard pose(isSolo ? .solo(nil) : old) else { return false }
         return await Self.waitCleared(rig.bar, scale: rig.scale, base: before, pace: rig.pace, atLeast: fade - 0.07 * rig.pace) { self.stillOn(nil, mine) }
-    }
-    /// 常驻的和折栏自己都让位，拍一张空的，好认出后来多了谁。false：拍不到。nil：菜单栏自己收走了，或者被打断
-    func clear(_ mine: Int) async -> Bool? {
-        guard mine == turn, isMine, !Task.isCancelled else { return nil }
-        if isEmpty { return true }
-        clearSlot()
-        guard pose(.solo(nil)) else { return nil }
-        // 开关拨了，图标要过一会儿才动；刚放出来就收掉的，最长要 0.85 秒才淡完。底图里还有它们，后面就认不出谁是新来的
-        try? await Task.sleep(for: .milliseconds(Int(max(10, 200 * rig.pace, (cleanAt - awakeTime()) * 1000))))
-        guard stillOn(nil, mine) else { return nil }
-        let shot = await Self.still(rig.bar, scale: rig.scale, pace: rig.pace, while: { mine == turn })
-        guard stillOn(nil, mine) else { return nil }
-        // 拍到空的，不能拿来当底。菜单栏正在滑或者收走了，就不算拍不到
-        guard let now = shot?.1, !now.icons.isEmpty else { return await rig.isResting() ? false : nil }
-        if !now.isStill(since: front) { verified = true }
-        // 少了哪几段。只比幕布管的那一截：一截屏系统就亮紫点，时钟跟着挪三点，它在幕布外面，挪了也不是没盖住。
-        // 折栏自己那一格是幕布单独画的，也不比
-        let span = front.changing(notch: rig.notch)
-        let gone = front.list.filter { old in span.contains((old.start + old.end) / 2) && !now.list.contains { abs($0.start - old.start) < 2 } }.map { $0.start...$0.end }.filter { !(front.handle.map($0.contains) ?? false) }
-        guard await leaks(gone) == false, stillOn(nil, mine) else { return nil }
-        before = now
-        isEmpty = true
-        return true
     }
     /// 它自己报的图标，不管真露着还是藏着
     func icons(_ id: String) async -> [IconPresser.Icon]? {
@@ -280,7 +260,7 @@ import AppKit
     private func appear(_ id: String, _ mine: Int, within seconds: Double, still: Bool, after prior: [Runs.Run]) async -> [IconPresser.Icon]? {
         var end = awakeTime() + seconds * rig.pace
         var last: Runs.Run?
-        (why, isSpilled, sawArrow) = ("没拍到画面", false, false) // 日志
+        (why, sawArrow) = ("没拍到画面", false) // 日志
         let (scale, base) = (rig.scale, before)
         while awakeTime() < end {
             try? await Task.sleep(for: .milliseconds(Int(max(5, 20 * rig.pace))))
@@ -288,16 +268,19 @@ import AppKit
             let bar = await rig.bar()
             guard stillOn(id, mine) else { why = "被打断"; return nil }
             guard let bar else { if await isAway() { why = "菜单栏自己收走了"; return nil } else { continue } }
-            let all = rig.spans(of: icons)
+            let all = rig.spans(of: icons), edge = isSpilled ? rig.notch : nil
             let (hit, others) = await inBackground { () -> (Sighting?, Runs?) in
-                let hit = Self.findAdded(bar, scale: scale, before: base, icons: all, prior: prior)
+                let hit = Self.findAdded(bar, scale: scale, before: base, icons: all, prior: prior, spillEdge: edge)
                 return (hit, hit == nil ? Runs(bar, scale: scale) : nil)
             }
             guard stillOn(id, mine) else { why = "被打断"; return nil }
-            if hit == nil, await isStuck(id) {
-                guard isSolo, stillOn(id, mine) else { why = "放不下，系统把它收进了「«」"; return nil } // 日志
-                end = awakeTime() + rig.pace
+            // 系统的提示图标换了样子，也会像新来的。它自己还没有位置时，仍要查「«」。只为拍照的不按「«」
+            if hit == nil || (icons.isEmpty && canRead(id)) || hit?.isTaken == true, await isStuck(id, mayPress: !still) {
+                guard isSpilled, stillOn(id, mine) else { why = "放不下，系统把它收进了「«」"; return nil } // 日志
+                return await waitForIcons(id, mine, opened: true)
             }
+            guard stillOn(id, mine) else { return nil }
+            if isSpilled, !still { return await waitForIcons(id, mine, opened: true) }
             guard let hit else {
                 if others?.icons.contains(where: \.isChevron) == true { sawArrow = true }
                 why = "画面上没多东西。底图 \(Self.note(scale, base))；现在 \(others.map { Self.note(scale, $0) } ?? "")；它说在 \(all.map { "\(Int($0.lowerBound))–\(Int($0.upperBound))" })"; last = nil // 日志
@@ -315,7 +298,7 @@ import AppKit
                 continue
             }
             if still, !isSpilled, await !rig.isClear(hit.place) { why = "被系统的图标压着"; continue }
-            if !isProven, await leaks([hit.place]) != false { why = "看不出盖没盖住"; return nil }
+            if !isProven, await leaks(checkedPlaces([hit.place]), for: still ? nil : id) != false { why = "看不出盖没盖住"; return nil }
             guard stillOn(id, mine) else { why = "被打断"; return nil }
             isProven = true
             (place, look) = (hit.place, hit.run)
@@ -332,10 +315,10 @@ import AppKit
         guard stillOn(id) else { return nil }
         let end = awakeTime() + 0.9 * rig.pace
         let (scale, base) = (rig.scale, before)
-        while look != nil, awakeTime() < end, let icons = await icons(id), let bar = await rig.bar(), stillOn(id) {
-            let all = rig.spans(of: icons)
+        while look != nil || isSpilled, awakeTime() < end, let icons = await icons(id), let bar = await rig.bar(), stillOn(id) {
+            let all = rig.spans(of: icons), edge = isSpilled ? rig.notch : nil
             let sameIcons = steady?.icons == icons, lastBar = steady?.bar
-            let check = await inBackground { Self.checkSteady(bar, scale: scale, before: base, icons: all, lastBar: lastBar, sameIcons: sameIcons) }
+            let check = await inBackground { Self.checkSteady(bar, scale: scale, before: base, icons: all, lastBar: lastBar, sameIcons: sameIcons, spillEdge: edge) }
             guard stillOn(id) else { return nil }
             steady = (icons, check.now)
             guard check.isSteady else {
@@ -360,7 +343,7 @@ import AppKit
     /// 先把图标收回去，等菜单栏恢复原样再揭开幕布，最后做 then。immediately：不再等截图恢复，立刻撤幕布。
     func close(immediately: Bool = false, then: @escaping () -> Void = {}) {
         guard !isClosed else { return then() }
-        let mine = isMine, fade = fade, tidy = didSpill ? rig.unspill : nil
+        let mine = isMine, fade = fade, tidy = arrowCleanup()
         let switched = (mine && engine.mode != old) || isSolo
         finish()
         let drop = takeCurtains()
@@ -368,16 +351,14 @@ import AppKit
         if mine, engine.mode != old { engine.back(to: old) }
         if isSolo { rig.stepAside(false) }
         // 刚收掉的那个可能还在淡出，也要等
-        if immediately || !switched && awakeTime() >= cleanAt {
+        if tidy == nil && (immediately || !switched && awakeTime() >= cleanAt) {
             drop()
             Trace.add("揭开幕布，\(immediately ? "立刻撤掉" : "没动过图标")") // 日志
             rig.changed()
-            if let tidy { Task { try? await Task.sleep(for: .milliseconds(400)); await tidy() } }
             return then()
         }
         let start = awakeTime(), changed = rig.changed
-        Self.whenRestored(rig, front, notBefore: max(cleanAt, switched ? start + fade : 0), tidy: tidy) { note in
-            drop()
+        Self.whenRestored(rig, front, notBefore: max(cleanAt, switched ? start + fade : 0), tidy: tidy, drop: drop) { note in
             Trace.add("揭开幕布，\(note)，\(Trace.ms(start))") // 日志
             changed()
             then()

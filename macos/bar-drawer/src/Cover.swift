@@ -14,8 +14,21 @@ extension NSWindow {
     }
 }
 
+extension NSPanel {
+    /// 盖在菜单栏上、盖在面板上的画面都用这种窗口：没有边框和阴影，不抢焦点，每个桌面和全屏里都在。
+    /// 系统默认会给窗口加动画：出现时从 98% 弹到原大，收起时糊着淡掉，各 0.2 秒。画面里是整条菜单栏，
+    /// 一弹，所有图标就跟着抖一下。云主机上系统关着这个动画，只有在真机上才看得到
+    static func covering(_ area: NSRect = .zero) -> NSPanel {
+        let window = NSPanel(contentRect: area, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        window.animationBehavior = .none
+        window.level = Cover.level; window.hasShadow = false; window.hidesOnDeactivate = false; window.isReleasedWhenClosed = false
+        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
+        return window
+    }
+}
+
 @MainActor final class Cover {
-    /// 比系统菜单高一层。下方那一条比它再高一层，一直看得见
+    /// 比系统菜单高一层，也就高过气泡：它的小三角会探进菜单栏下沿两三点，要盖得住。下方那一条比它再高一层，一直看得见
     static let level = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue + 1)
     private let window: NSPanel
 
@@ -29,10 +42,7 @@ extension NSWindow {
 
     /// area 以主屏左上角为原点。clicked：这会儿点在上面，就是点了别处
     init(_ picture: CGImage, _ area: CGRect, clicked: @escaping () -> Void) {
-        window = NSPanel(contentRect: area.flipped, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        window.level = Self.level; window.hasShadow = false; window.hidesOnDeactivate = false; window.isReleasedWhenClosed = false
-        window.animationBehavior = .none
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
+        window = .covering(area.flipped)
         let view = Picture(frame: NSRect(origin: .zero, size: area.size)); view.clicked = clicked
         view.image = NSImage(cgImage: picture, size: area.size); view.imageScaling = .scaleAxesIndependently
         window.contentView = view; window.orderFrontRegardless()

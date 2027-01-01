@@ -264,6 +264,19 @@ import AppKit
             stage.close(immediately: true); s.engine.stop()
         }
 
+        // 图标收走时，旁边的会弹一下：往左挪开一点多，再回来。差不到一点也是在动，揭早了用户就看见菜单栏抖
+        do {
+            let one = bar([]).image, start = awakeTime()
+            func shifted(_ px: CGFloat) -> CGImage { // 放大成 2 倍屏，再挪几个像素
+                let c = CGContext(data: nil, width: one.width * 2, height: one.height * 2, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: info)!
+                c.interpolationQuality = .none; c.draw(one, in: CGRect(x: px, y: 0, width: CGFloat(c.width), height: CGFloat(c.height))); return c.makeImage()!
+            }
+            let rest = shifted(0), way = [-1, -2, -3, -2, -1].map { shifted($0) }
+            await Backstage.restored({ let t = awakeTime() - start; return (0.1..<0.5).contains(t) ? way[min(4, Int((t - 0.1) / 0.08))] : rest }, scale: 2, Runs(rest, scale: 2))
+            let at = awakeTime() - start
+            check("揭幕布：旁边的图标还在弹，差半个点也不揭，等它停稳（\(Int(at * 1000)) 毫秒，停在 500）", (0.62..<0.95).contains(at))
+        }
+
         // 11. 刚放出来就半路清空，再马上关掉：它还得待满时间，幕布不能先揭
         do {
             let s = Scene("cleared", fold: [chat]), stage = s.stage(88, pace: 0.5)
@@ -330,6 +343,47 @@ import AppKit
             isGone = false; stage.play([chat, mail, vpn])
             let isShot = await soon(400) { s.book.looks[mail] != nil && s.isCrowd }
             check("菜单栏回来、又正常拍过一批：不再当它收着", first?.isEmpty == false && unseen && isShot && !stage.wentUnseen)
+            stage.close(immediately: true); s.engine.stop()
+        }
+
+        // 回弹的尾巴很慢：笔画的边界一个像素都没动，只有边上半透明的在归位。也不能提前揭
+        do {
+            func tail(_ shift: CGFloat) -> CGImage { // 0 到 0.45，边界不变，只有左右两边的深浅在变
+                let c = CGContext(data: nil, width: 2048, height: 66, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                func fill(_ x: CGFloat, _ width: CGFloat, _ alpha: CGFloat) { c.setFillColor(CGColor(gray: 0, alpha: alpha)); c.fill(CGRect(x: x, y: 16, width: width, height: 32)) }
+                fill(1876, 128, 1); fill(1600, 6, 0.35 + shift * 1.2); fill(1606, 28, 1); fill(1634, 6, 0.95 - shift * 1.2)
+                return c.makeImage()!
+            }
+            let start = awakeTime(), rest = tail(0), frames = [0.45, 0.36, 0.27, 0.18, 0.09].map { tail($0) }
+            await Backstage.restored({ let t = awakeTime() - start; return t < 0.4 ? frames[min(4, Int(t / 0.08))] : rest }, scale: 2, Runs(rest, scale: 2))
+            let at = awakeTime() - start
+            check("揭幕布：只剩最后一点回弹，边界看不出来，也等它停（\(Int(at * 1000)) 毫秒，停在 400）", (0.52..<0.9).contains(at))
+        }
+
+        // 刚请别人让位、还没放新的，就关掉：系统至少让它们藏满 0.75 秒，太早揭开，正好看见它们冒出来
+        do {
+            let s = Scene("close-early", fold: [stats, chat]), stage = s.stage(96, notch: 760, pace: 0.5)
+            stage.play([stats, chat])
+            let isClearing = await soon(300) { s.engine.mode == .solo(nil) && stage.isSolo && stage.onStage == nil }
+            let since = stage.soloAt; var lifted: Double?
+            stage.close { lifted = awakeTime() - since }
+            _ = await soon(300) { lifted != nil }
+            check("刚让位就关掉：等满再揭（让位后 \(Int((lifted ?? 9) * 1000)) 毫秒，至少 425）", isClearing && (0.42..<1.3).contains(lifted ?? 9) && s.engine.mode == .folded && !s.stepped)
+            s.engine.stop()
+        }
+
+        // 关掉又马上打开：旧的幕布留到新的盖好再撤
+        do {
+            let s = Scene("reopen", fold: [chat]), stage = s.stage(97), clean = Runs(bar([]).image, scale: 1)
+            var drops = 0, isBack = false
+            func lift(_ isRushed: Bool) { Backstage.whenRestored(stage.rig, clean, notBefore: awakeTime() + 0.1, drop: { drops += 1 }) { _ in isBack = true } }
+            lift(false); Backstage.holds += 1
+            await Backstage.settled(); let isHeld = isBack && drops == 0 && Backstage.held.count == 1
+            Backstage.holds -= 1; let waiting = Backstage.held; Backstage.held = []; waiting.forEach { $0() }
+            check("关掉又马上打开：旧的幕布等新的盖好才撤，中间不露馅", isHeld && drops == 1)
+            drops = 0; isBack = false; lift(true); Backstage.holds += 1
+            await Backstage.settled(atOnce: true); Backstage.holds -= 1
+            check("用户要点菜单栏上别的图标：不留，马上撤", isBack && drops == 1 && Backstage.held.isEmpty)
             stage.close(immediately: true); s.engine.stop()
         }
     }
