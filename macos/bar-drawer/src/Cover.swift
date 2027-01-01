@@ -21,6 +21,7 @@ extension NSPanel {
     static func covering(_ area: NSRect = .zero) -> NSPanel {
         let window = NSPanel(contentRect: area, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         window.animationBehavior = .none
+        window.ignoresMouseEvents = false // 明着说要，空着的地方才接得住点击，不会漏给底下的真图标
         window.level = Cover.level; window.hasShadow = false; window.hidesOnDeactivate = false; window.isReleasedWhenClosed = false
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle, .stationary]
         return window

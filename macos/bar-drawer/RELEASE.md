@@ -26,6 +26,7 @@ BarDrawer folds the menu bar icons you choose behind a single icon. Click it and
 - Fixed: the rows on the Arrange page turned black towards the bottom.
 - Fixed: colorful icons looked like photo negatives in the row over a full-screen app.
 - Fixed: a black bar stayed over the menu bar for about half a second when you left a full-screen app.
+- Fixed: over a full-screen app on a screen without a notch, a thin line in the color of the page could stay along the bottom edge of the menu bar.
 - Panels no longer jump up to the menu bar and back while they're open.
 - Fixed: after you clicked the wallpaper, the row sometimes opened off screen, so the fold icon seemed to do nothing.
 - Clicking the wallpaper to close the row now only closes the row. Before, macOS also pushed all your windows aside.
@@ -62,6 +63,7 @@ This is an early version, tested mainly on one M1 Pro MacBook. Not there yet: ch
 - 修好：「排列」页每一行下半截发黑。
 - 修好：在全屏的 App 里，那一条里的彩色图标像照片底片。
 - 修好：从全屏回到桌面时，菜单栏上会留一块黑的，半秒多才没。
+- 修好：在没有刘海的屏幕上用全屏的 App 时，菜单栏底边有时多一条细线，颜色和后面的网页一样。
 - 面板开着时，不再跳到菜单栏底下又跳回来。
 - 修好：点过墙纸以后，那一条有时开在屏幕外面，看着像点了没反应。
 - 点墙纸收掉那一条时，只收掉它。以前 macOS 会顺带把你的窗口全推到屏幕边上。

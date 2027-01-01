@@ -15,37 +15,48 @@ extension Curtain {
         c.draw(b, in: all)
         return c.makeImage()
     }
+    /// 底色不透明时，它下边常有一行是空的，看得见菜单栏后面。幕布在这一行也得空着，让真的背景自己露出来：
+    /// 全屏的菜单栏刚滑出来时，后面的 App 还没往下让，把拍到的画上去，菜单栏底边就多出一条网页颜色的细线
+    nonisolated static func open(_ image: CGImage, where fill: CGImage?, from top: Int) -> CGImage? {
+        guard let fill, let c = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                          space: image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        c.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        for (y, alpha) in density(of: fill).enumerated() where alpha < 254 {
+            c.clear(CGRect(x: 0, y: image.height - 1 - (y - top), width: image.width, height: 1))
+        }
+        return c.makeImage()
+    }
     /// 决定幕布用合成图还是眼前整屏截图：透明底直接用合成图；带底色时拿合成图和 view 比，
     /// 肉眼看得出接缝（如毛玻璃）就改用 view，并用折栏左边紧挨着的一列像素横向拉开盖掉折栏那一格。
     nonisolated static func pick(ground: CGImage, fill: CGImage?, icons: CGImage, view: CGImage?, area: CGRect, handleLocal: CGRect?) -> (image: CGImage, usesView: Bool)? {
-        guard let composed = compose(ground, fill, icons, area) else { return nil }
-        guard fill != nil, let view, let live = view.cropping(to: area) else { return (composed, false) }
-        guard differs(composed, from: live, ignoring: handleLocal) else { return (composed, false) }
+        guard let composed = compose(ground, fill, icons, area),
+              let plain = isOpaque(fill) ? open(composed, where: fill, from: Int(area.minY)) : composed else { return nil }
+        guard fill != nil, let view, let live = view.cropping(to: area) else { return (plain, false) }
+        guard differs(composed, from: live, ignoring: handleLocal) else { return (plain, false) }
         let patched = handleLocal.flatMap { patchHandle(live, rect: $0) } ?? live
         return (patched, true)
     }
     /// 底色条是否不透明：所有带底色的行都几乎不透明，且占满九成以上高度（底部可能有一像素留白）
     nonisolated static func isOpaque(_ fill: CGImage?) -> Bool {
-        guard let fill, fill.width > 0, fill.height > 0 else { return false }
+        let rows = fill.map(density) ?? []
+        return !rows.isEmpty && !rows.contains { (41..<254).contains($0) } && rows.count(where: { $0 >= 254 }) * 10 >= rows.count * 9
+    }
+    /// 底色条从上到下每一行有多不透明，0 到 255
+    private nonisolated static func density(of fill: CGImage) -> [UInt8] {
         let h = fill.height
         var px = [UInt8](repeating: 0, count: h * 4)
-        guard let c = CGContext(data: &px, width: 1, height: h, bitsPerComponent: 8, bytesPerRow: 4,
-                                space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+        guard h > 0, let c = CGContext(data: &px, width: 1, height: h, bitsPerComponent: 8, bytesPerRow: 4,
+                                       space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return [] }
         c.draw(fill, in: CGRect(x: 0, y: 0, width: 1, height: h))
-        var opaque = 0
-        for y in 0..<h {
-            let a = px[y * 4 + 3]
-            if a >= 254 { opaque += 1 } else if a > 40 { return false }
-        }
-        return opaque * 10 >= h * 9
+        return (0..<h).map { px[$0 * 4 + 3] }
     }
     /// 这一段去掉折栏自己那一格，剩下的一两截
     nonisolated static func cut(_ cell: ClosedRange<Double>?, from place: ClosedRange<Double>) -> [ClosedRange<Double>] {
         guard let cell, cell.overlaps(place) else { return [place] }
         return [(place.lowerBound, cell.lowerBound), (cell.upperBound, place.upperBound)].filter { $0.1 - $0.0 >= 2 }.map { $0.0...$0.1 }
     }
-    /// 这一段（点）里，两张图是不是明显不一样：多了、少了一个图标都是黑白分明的差别，桌面、阴影的细小差别不算
+    /// 这一段（点）里，幕布和眼前是不是明显不一样：多了、少了一个图标都是黑白分明的差别，桌面、阴影的细小差别不算，幕布上空着的那一行也不算
     nonisolated static func changed(from a: CGImage, to b: CGImage, at place: ClosedRange<Double>, scale: CGFloat, height: CGFloat) -> Bool {
         let w = min(a.width, b.width), h = min(a.height, b.height, Int(height * scale)), space = CGColorSpaceCreateDeviceRGB()
         guard w > 0, h > 0 else { return false }
@@ -62,6 +73,7 @@ extension Curtain {
         var far = 0
         for y in 0..<h { for x in x0..<x1 {
             let i = (y * w + x) * 4
+            if pa[i + 3] == 0, pa[x * 4 + 3] >= 254 { continue } // 上面是实的，这一行却空着：故意留的
             if (0..<4).contains(where: { abs(Int(pa[i + $0]) - Int(pb[i + $0])) > 60 }) { far += 1 }
         } }
         return far * 50 > (x1 - x0) * h
