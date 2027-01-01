@@ -9,7 +9,7 @@ set -euo pipefail
 PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_NAME="BarDrawer"
 BUNDLE_ID="com.local.BarDrawer"
-VERSION="0.1.1"
+VERSION="0.1.2"
 BUILD_DIR="$PROJECT_DIR/build"
 APP_BUNDLE="$BUILD_DIR/$APP_NAME.app"
 CONTENTS_DIR="$APP_BUNDLE/Contents"
@@ -71,11 +71,19 @@ rm -rf "$APP_BUNDLE"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 cp -R "$PROJECT_DIR"/lang/*.lproj "$RESOURCES_DIR/"
 
+# 测试用额外编译参数（如 SWIFTC_FLAGS="-D FAKE_NOTCH"）；正式打包禁止携带
+EXTRA_FLAGS=()
+if [[ -n "${SWIFTC_FLAGS:-}" ]]; then
+    [[ "${1:-}" != "--package" ]] || { echo "正式打包不能带 SWIFTC_FLAGS" >&2; exit 2; }
+    read -r -a EXTRA_FLAGS <<< "$SWIFTC_FLAGS"
+fi
+
 say "==> 1. 使用苹果自带 swiftc 编译源码..." "==> 1. Compiling with Apple's swiftc..."
 swiftc \
     -O \
     -parse-as-library \
     -target arm64-apple-macosx27.0 \
+    ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"} \
     -o "$MACOS_DIR/$APP_NAME" \
     "$PROJECT_DIR"/src/*.swift
 strip -x "$MACOS_DIR/$APP_NAME"

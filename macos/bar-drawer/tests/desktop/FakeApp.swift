@@ -2,16 +2,23 @@
 import AppKit
 
 @MainActor final class FakeApp: NSObject, NSApplicationDelegate {
-    private let kind = Bundle.main.object(forInfoDictionaryKey: "Kind") as! String, symbol = Bundle.main.object(forInfoDictionaryKey: "Symbol") as! String
+    private let kind = Bundle.main.object(forInfoDictionaryKey: "Kind") as? String ?? (CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "menu")
+    private let symbol = Bundle.main.object(forInfoDictionaryKey: "Symbol") as? String ?? "-"
     private var item: NSStatusItem!, panel: NSPanel?, monitor: Any?
     private let pop = NSPopover()
 
     func applicationDidFinishLaunching(_ n: Notification) {
         if kind == "full" { return goFullScreen() }
+        if kind == "notch" { return makeNotchWall() }
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         let button = item.button!
         if kind != "wide" { button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
         switch kind {
+        case "fixed": // 没有开关记录的常驻宽图标（裸二进制运行，没有 bundle ID）
+            let len = CommandLine.arguments.count > 2 ? (Double(CommandLine.arguments[2]) ?? 110) : 110
+            item.length = CGFloat(len)
+            button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium)
+            button.title = "FIXED  BAR"
         case "wide": // 像 iStat Menus：很宽，数字每秒变，点开是大面板
             button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium); button.target = self; button.action = #selector(togglePanel); tick()
             Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
@@ -39,6 +46,25 @@ import AppKit
         new.level = .popUpMenu; new.hidesOnDeactivate = false; new.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         new.orderFrontRegardless(); panel = new
         monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in MainActor.assumeIsolated { if self?.panel != nil { self?.togglePanel() } } }
+    }
+    /// 占满左上角菜单栏到约 550 处，让系统自己也放不下 Stats，只有常驻图标让位后才放得下
+    private func makeNotchWall() {
+        NSApp.setActivationPolicy(.regular)
+        let bar = NSMenu()
+        for title in ["Notch", "File", "Edit", "View", "Navigate", "Editor", "Product", "Window", "Help"] {
+            let top = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            let sub = NSMenu(title: title)
+            sub.addItem(withTitle: "Item", action: nil, keyEquivalent: "")
+            top.submenu = sub
+            bar.addItem(top)
+        }
+        NSApp.mainMenu = bar
+        let new = NSWindow(contentRect: NSRect(x: 80, y: 120, width: 450, height: 350), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        new.title = "Notch"
+        new.isReleasedWhenClosed = false
+        new.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+        window = new
     }
     /// 一个铺满屏幕的窗口
     private var window: NSWindow?
