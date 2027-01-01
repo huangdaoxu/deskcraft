@@ -26,9 +26,41 @@ defaults:
     working-directory: macos/bar-drawer
 
 jobs:
-  # One job on purpose: macOS 27 machines are scarce, so ask for just one.
+  # The same code comes by three times: in a pull request, on main, and as a tag.
+  # macOS 27 machines are scarce, so it is tested once, and that very package is
+  # reused. Only runs from this repository's own branches count, never from forks.
+  earlier:
+    name: Tested before?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    outputs:
+      code: ${{ steps.find.outputs.code }}
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: find
+        run: |
+          # A fingerprint of everything that ends up in the app or tests it, so not the docs
+          code=$({ git ls-tree -r HEAD . | grep -vE '\.(md|html)$|\simages/'; git rev-parse HEAD:.github/workflows/bar-drawer.yml; } | git hash-object --stdin)
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then echo "Started by hand: test again"; exit 0; fi
+          for run in $(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=BarDrawer-$code" --jq '.artifacts[] | select(.expired | not) | .workflow_run.id'); do
+            if [ "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '.conclusion == "success" and .head_repository.full_name == .repository.full_name and .path == ".github/workflows/bar-drawer.yml"')" = true ]; then
+              echo "run=$run" >> "$GITHUB_OUTPUT"; echo "Already tested in run $run"; exit 0
+            fi
+          done
+          echo "New code: needs a Mac"
+
+  # One job on purpose: ask for just one of those machines.
   build:
     name: Build and test
+    needs: earlier
+    if: needs.earlier.outputs.run == ''
     runs-on: xcode-27 # macOS 27 on Apple silicon
     timeout-minutes: 40
     steps:
@@ -37,7 +69,7 @@ jobs:
         run: ./build.sh --package
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: package
+          name: BarDrawer-${{ needs.earlier.outputs.code }}
           path: macos/bar-drawer/build/BarDrawer-*.zip
           if-no-files-found: error
       # A failing suite doesn't stop the next ones
@@ -72,11 +104,12 @@ jobs:
 
   release:
     name: Release
-    if: startsWith(github.ref, 'refs/tags/bar-drawer-v')
-    needs: build
+    needs: [earlier, build]
+    if: ${{ startsWith(github.ref, 'refs/tags/bar-drawer-v') && !cancelled() && (needs.earlier.outputs.run != '' || needs.build.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
+      actions: read
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
@@ -84,8 +117,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: package
+          name: BarDrawer-${{ needs.earlier.outputs.code }}
           path: package
+          run-id: ${{ needs.earlier.outputs.run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Publish
         run: |
           version=$(sed -n 's/^VERSION="\(.*\)"$/\1/p' build.sh)
