@@ -1,5 +1,6 @@
 // 刘海屏、菜单栏又很满：iStat Menus 这样的宽图标要别人让位才露得出来。用户真机上出过的毛病都在这里。
 import AppKit
+@testable import BarDrawer
 
 @MainActor enum NotchTests {
     typealias Scene = CrowdTests.Scene

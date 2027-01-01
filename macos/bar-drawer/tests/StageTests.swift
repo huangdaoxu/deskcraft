@@ -1,6 +1,7 @@
 // 后台拍照与底线停手测试：假菜单栏画面 + 假开关，不碰真实屏幕。
 import SwiftUI
 import Combine
+@testable import BarDrawer
 
 @main struct StageTests {
     nonisolated(unsafe) static var failed = 0

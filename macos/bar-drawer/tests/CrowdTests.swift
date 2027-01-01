@@ -1,5 +1,6 @@
 // 一批图标一起拍的测试，专测「认错人」和「中途变卦」。每一条都是审查时真的复现过的毛病。
 import AppKit
+@testable import BarDrawer
 
 @MainActor enum CrowdTests {
     /// 假图标：多宽、什么图案、什么颜色。颜色用来认出格子里剪进了谁

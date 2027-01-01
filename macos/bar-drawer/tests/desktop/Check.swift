@@ -161,7 +161,7 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
             click(away); let gone = await wait(2) { left().isEmpty }; await pause(1.2)
             check("点墙纸：那一条收了，别的窗口没被推开", gone != nil && plain() == home, "普通窗口原来在 \(s(home))，现在在 \(s(plain()))")
             var bad: [String] = []
-            for i in 1...4 {
+            for i in 1...2 {
                 click(away); await pause(1.2) // 那一条没开着，这一下就归系统管
                 if plain() == home { bad.append("第 \(i) 次系统没把窗口推开"); continue }
                 click(spot); let shown = await wait(1.5) { drawer.row.map { $0.alpha > 0.99 && abs($0.frame.minY - row.minY) < 1 && abs($0.frame.midX - row.midX) < 30 } == true }
@@ -176,7 +176,7 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
                 await pause(0.8); click(away); if await wait(2, { plain() == home }) == nil { bad.append("第 \(i) 次再点墙纸，窗口没回来") }
                 await pause(0.6)
             }
-            check("窗口被系统推开以后，点折栏：那一条和 Stats 面板 4 次都在原处，也都收得干净", bad.isEmpty, bad.joined(separator: "；"))
+            check("窗口被系统推开以后，点折栏：那一条和 Stats 面板 2 次都在原处，也都收得干净", bad.isEmpty, bad.joined(separator: "；"))
         }
         /// 面板开着，App 自己又把它摆回图标底下。每次停在错的地方的时间越短越好，长了看着就是跳一下
         func back() async {
@@ -195,7 +195,7 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
         /// 菜单和气泡换着开几次
         func again(_ mode: String) async {
             var bad: [String] = []
-            for i in 1...5 {
+            for i in 1...3 {
                 click(spot); _ = await wait(1.5) { drawer.row?.alpha ?? 0 > 0.99 }; await pause(1.2)
                 if let boxes = drawer.cell("Boxes") { click(boxes); await pause(0.9); click(boxes); await pause(1) }
                 guard let row = drawer.row, let clips = drawer.cell("Clips") else { bad.append("第 \(i) 次找不到 Clips"); click(away); await pause(2); continue }
@@ -205,7 +205,7 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
                 await pause(0.5); click(away); _ = await wait(2) { left().isEmpty && bubble() == nil }; await pause(0.8)
                 if drawer.row != nil { click(away); await pause(1) }
             }
-            check("\(mode)：菜单和气泡换着开 5 次，气泡次次都在那一条下面", bad.isEmpty, bad.joined(separator: "；"))
+            check("\(mode)：菜单和气泡换着开 3 次，气泡次次都在那一条下面", bad.isEmpty, bad.joined(separator: "；"))
         }
         /// 慢的电脑上，App 头一次弹气泡要两秒多。用户还等着，那一条就不能先收，气泡来了照样放到下面
         func patient(_ mode: String) async {

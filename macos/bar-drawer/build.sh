@@ -67,25 +67,19 @@ if [[ "${1:-}" == "--uninstall" ]]; then
     exit 0
 fi
 
-rm -rf "$APP_BUNDLE"
+rm -rf "$APP_BUNDLE" "$BUILD_DIR/source.sum"
 mkdir -p "$MACOS_DIR" "$RESOURCES_DIR"
 cp -R "$PROJECT_DIR"/lang/*.lproj "$RESOURCES_DIR/"
 
-# 测试用额外编译参数（如 SWIFTC_FLAGS="-D FAKE_NOTCH"）；正式打包禁止携带
-EXTRA_FLAGS=()
-if [[ -n "${SWIFTC_FLAGS:-}" ]]; then
-    [[ "${1:-}" != "--package" ]] || { echo "正式打包不能带 SWIFTC_FLAGS" >&2; exit 2; }
-    read -r -a EXTRA_FLAGS <<< "$SWIFTC_FLAGS"
-fi
-
 say "==> 1. 使用苹果自带 swiftc 编译源码..." "==> 1. Compiling with Apple's swiftc..."
+# 编译器说了什么也留一份，tests/app_test.sh 要看有没有警告
 swiftc \
     -O \
+    -j "$(sysctl -n hw.ncpu)" \
     -parse-as-library \
     -target arm64-apple-macosx27.0 \
-    ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"} \
     -o "$MACOS_DIR/$APP_NAME" \
-    "$PROJECT_DIR"/src/*.swift
+    "$PROJECT_DIR"/src/*.swift 2>&1 | tee "$BUILD_DIR/compile.log"
 strip -x "$MACOS_DIR/$APP_NAME"
 
 say "==> 2. 生成应用图标..." "==> 2. Drawing the app icon..."
@@ -155,6 +149,8 @@ else
     codesign --force --sign - --identifier "$BUNDLE_ID" --requirements "=designated => identifier \"$BUNDLE_ID\"" "$APP_BUNDLE"
 fi
 
+# 是用哪些源码编的，记下来：tests/app_test.sh 看到一个字没动，就不再编一遍
+(cd "$PROJECT_DIR" && shasum build.sh src/*.swift lang/*/*) >"$BUILD_DIR/source.sum"
 say "==> 编译完成: $APP_BUNDLE" "==> Built: $APP_BUNDLE"
 
 if [[ "${1:-}" == "--install" ]]; then

@@ -1,5 +1,8 @@
 // 点开图标以后内容放在哪、照着弹的菜单像不像。和 Snapshots.swift 一起编译。
 import SwiftUI
+@testable import BarDrawer
+
+private typealias Layout = BarDrawer.Layout // SwiftUI 里也有一个
 
 extension Snapshots {
     static func menuShots() {

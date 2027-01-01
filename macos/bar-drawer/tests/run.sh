@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
-# 地基和引擎的测试，约半分钟。只用假名单，不碰真的菜单栏开关。
+# 地基和引擎的测试，约一分钟。只用假名单，不碰真的菜单栏开关。
 # 外壳的测试是 tests/app_test.sh；界面截图和检查是 tests/Snapshots.swift，跑法写在它的开头。
 set -euo pipefail
 cd "$(dirname "$0")/.."
-T=build/tests
-mkdir -p $T
-build() { swiftc -parse-as-library "${@:2}" -o "$T/$1"; }
-build core src/{SystemSwitch,Ledger}.swift tests/CoreTests.swift & core=$!
-build runs src/{Backdrop,Runs,BarMap}.swift tests/RunsTests.swift & runs=$!
-build engine src/{SystemSwitch,Ledger,Model,FoldEngine,AppCatalog,BarProbe,SystemBar,Repair,Reveal,BarReader,Trace}.swift tests/{EngineFakes,WindowFakes,EngineTests,EdgeTests}.swift & engine=$!
-build stage $(ls src/*.swift | grep -v /App.swift) tests/{EngineFakes,StageTests,CrowdTests,NotchTests,CurtainTests}.swift & stage=$!
+source tests/app.sh
+link core tests/CoreTests.swift & core=$!
+link runs tests/RunsTests.swift & runs=$!
+link stage tests/{EngineFakes,StageTests,CrowdTests,NotchTests,CurtainTests}.swift & stage=$!
+# 引擎要配上假窗口，所以连着用到的源码单独编
+"${SWIFT[@]}" src/{SystemSwitch,Ledger,Model,FoldEngine,AppCatalog,BarProbe,SystemBar,Repair,Reveal,BarReader,Trace}.swift tests/{EngineFakes,WindowFakes,EngineTests,EdgeTests}.swift -o $T/engine & engine=$!
 wait $core; wait $engine; wait $runs; wait $stage
 
 # 大部分时间在等系统写盘，所以分几份同时跑

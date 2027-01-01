@@ -1,6 +1,9 @@
 // 引擎测试用的假名单、假进程、假菜单栏。
 import AppKit
 import Synchronization
+#if canImport(BarDrawer) // 引擎的测试不用编好的那份：它要换掉里面的窗口
+@testable import BarDrawer
+#endif
 
 func id(_ s: String) -> [String: Any] { ["bundle": ["_0": s]] }
 func binary(_ path: String) -> [String: Any] { ["adhocBinary": ["_0": ["relative": URL(fileURLWithPath: path).absoluteString]]] }

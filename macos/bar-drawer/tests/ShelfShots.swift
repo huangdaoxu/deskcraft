@@ -1,5 +1,6 @@
 // 下方那一条的截图和检查。和 Snapshots.swift 一起编译。
 import SwiftUI
+@testable import BarDrawer
 
 extension Snapshots {
     private static func shelf(_ fold: Int, never: Int = 0, all: Bool = false, numbers: Bool = false, selected: Int? = nil) -> ShelfPanel {

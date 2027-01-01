@@ -16,14 +16,10 @@ func inBackground<T: Sendable>(_ job: @escaping @Sendable () -> T) async -> T { 
 extension NSScreen {
     /// 鼠标所在的那块屏幕。接了几块屏时，以点击的那块为准。
     static var underMouse: NSScreen? { screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? main }
-    /// 刘海右边离这块屏幕左边多远，没有刘海就是 nil。只在模拟刘海编译时返回固定值。
-    var notchEdge: Double? {
-        #if FAKE_NOTCH
-        560
-        #else
-        auxiliaryTopRightArea.map { $0.minX - frame.minX }
-        #endif
-    }
+    /// 刘海右边离这块屏幕左边多远，没有刘海就是 nil
+    var notchEdge: Double? { Self.pretendedNotch ?? auxiliaryTopRightArea.map { $0.minX - frame.minX } }
+    /// 测试用：GitHub 的机器都没有刘海，启动时带上 --notch 就当有一个。这样测的正是要发布的那个包
+    private static let pretendedNotch: Double? = CommandLine.arguments.contains("--notch") ? 560 : nil
     var hasNotch: Bool { notchEdge != nil }
     var displayID: CGDirectDisplayID { deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? CGMainDisplayID() }
     /// 菜单栏多高。设了自动隐藏时，系统说它不占地方，就去问它那个窗口有多高，刘海高度兜底，下边那条线再加一点
