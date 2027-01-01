@@ -217,6 +217,7 @@ private final class RefuseQuit: NSObject, NSApplicationDelegate {
         }
         presented.first?.performActionForItem(at: 1); pump(0.4)
         check("在菜单里选「收进折栏」就移过去", engine.settings.arrangement.zone(of: "chat") == .fold && zoneView(.fold).tiles.contains { $0.app.id == "chat" })
+        for _ in 0..<20 where (window.firstResponder as? AppTile)?.app.id != "chat" { pump() } // 云主机慢，0.4 秒不一定画得完
         check("用键盘移完，焦点跟着图标走", (window.firstResponder as? AppTile)?.app.id == "chat")
 
         // ⌘Z
