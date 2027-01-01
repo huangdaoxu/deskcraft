@@ -157,10 +157,12 @@ private func resourceSnapshot(pid: pid_t) -> (rssKB: Int, drawerWins: Int, drawe
             let all = drawer.trace, clock = DateFormatter(); clock.dateFormat = "yyyy-MM-dd HH:mm:ss.SSS"
             let today = clock.string(from: Date()).prefix(11)
             func at(_ line: String) -> Double { clock.date(from: String(today) + String(line.prefix(12))).map { now() - Date().timeIntervalSince($0) } ?? now() }
-            var gaps: [ClosedRange<Double>] = [], from: Double?
+            // 放回去的那个刚收起来，马上又打开：幕布拍下的画面里还有它，要等这一次关掉才没有
+            var gaps: [ClosedRange<Double>] = [], from: Double?, reopened = false
             for line in all[(last.flatMap { all.lastIndex(of: $0) }.map { $0 + 1 } ?? 0)...] {
                 if line.contains("unreachable") || line.contains("拍不到，重新找了一遍") { from = from ?? at(line) - 0.3 }
-                if line.contains("打开那一条"), let a = from { gaps.append(a...max(a, at(line) + 1)); from = nil }
+                if line.contains("打开那一条"), from != nil { reopened = true }
+                if line.contains("揭开幕布"), reopened, let a = from { gaps.append(a...max(a, at(line) + 0.5)); from = nil; reopened = false }
             }
             return gaps + (from.map { [$0...now()] } ?? [])
         }
