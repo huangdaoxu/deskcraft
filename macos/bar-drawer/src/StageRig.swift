@@ -165,6 +165,8 @@ extension Backstage {
         let seen: ClosedRange<Double>
         let run: Runs.Run
         let place: ClosedRange<Double>
+        /// 它说的地方站着原来就在的图标
+        var isTaken = false
     }
 
     /// 实时剪图前看一眼：菜单栏停没停稳、图标长得变没变
@@ -313,21 +315,24 @@ extension Backstage {
         guard let seen = Runs.added(before: before, after: now),
               let run = now.run(in: seen),
               !prior.contains(where: run.looksLike) else { return nil }
-        return Sighting(seen: seen, run: run, place: now.span(of: icons) ?? seen)
+        return Sighting(seen: seen, run: run, place: now.span(of: icons) ?? seen, isTaken: Runs.isTaken(icons, before: before, after: now))
     }
 
     /// 菜单栏右边有哪几段，记进日志排查用
     static func note(_ scale: CGFloat, _ runs: Runs) -> String { runs.icons.map { "\(Int($0.start))–\(Int($0.end))\($0.isChevron ? "«" : "")" }.joined(separator: " ") }
 
-    /// 画面上多出来的这一段，和 App 自己报的位置对不对得上；对不上的等画面站稳再靠重叠兜底
+    /// 画面上多出来的这一段，和 App 自己报的位置对不对得上；对不上的等画面站稳再靠重叠兜底。
+    /// 它说的地方站着原来就在的图标，那就是老地方，它自己并没露出来，怎么对得上都不算
     static func matchesReport(
         seen: ClosedRange<Double>,
         middle: Double,
         reported: [ClosedRange<Double>],
+        isTaken: Bool = false,
         isStill: Bool,
         still: Bool,
         canRead: Bool
     ) -> Bool {
+        guard !isTaken else { return false }
         let near = reported + (reported.count > 1 ? [reported[0].lowerBound...reported[reported.count - 1].upperBound] : [])
         if near.contains(where: { abs(($0.lowerBound + $0.upperBound) / 2 - middle) < 6 }) { return true }
         guard isStill else { return false }
@@ -348,8 +353,7 @@ extension Backstage {
             return SteadyCheck(now: now, isSteady: false, place: nil, run: nil)
         }
         // 它报了位置，那里的笔画也得都是新冒出来的：它可能被挤没了，常驻的正好挪到那里
-        let fresh = Runs.fresh(before: before, after: now), isKept = now.list.indices.contains { i in !fresh.contains(i) && icons.contains { $0.contains((now.list[i].start + now.list[i].end) / 2) } }
-        let place = icons.isEmpty ? Runs.added(before: before, after: now) : isKept ? nil : now.span(of: icons)
+        let place = icons.isEmpty ? Runs.added(before: before, after: now) : Runs.isTaken(icons, before: before, after: now) ? nil : now.span(of: icons)
         let run = place.flatMap { now.run(in: $0) }
         let lastRun = place.flatMap { lastBar.run(in: $0) }
         let sameLook = run.flatMap { nowRun in lastRun.map { nowRun.difference($0) < 0.03 } } ?? false

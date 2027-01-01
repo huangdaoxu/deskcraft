@@ -225,7 +225,7 @@ import AppKit
             guard pose(room ? .solo(id) : .one(id)) else { return nil }
             if let icons = await appear(id, mine, within: room ? 1 : 0.5, still: still, after: prior) {
                 if room, !alone || !fits(id) { Self.needsRoom.insert(key) } // 别人正好让着位时放的，不算
-                Trace.add("\(id) 露出来了\(room ? "，别人都让了位" : "")，\(Trace.ms(start))，\(icons.count) 个图标")
+                Trace.add("\(id) 露出来了\(room ? "，别人都让了位" : "")，\(Trace.ms(start))，\(icons.count) 个图标，在 \(place.map { "\(Int($0.lowerBound))–\(Int($0.upperBound))" } ?? "")")
                 return icons
             }
             Trace.add("\(id) \(room ? "让了位也" : "")没露出来，\(Trace.ms(start))：\(why)")
@@ -309,8 +309,8 @@ import AppKit
             let middle = (hit.run.start + hit.run.end) / 2
             last = hit.run
             if still, !isStill || awakeTime() < cleanAt { why = "还在动"; continue }
-            // 它报的位置和画面对上了，马上就算；对不上的等画面站稳。报的位置会慢一拍
-            guard Self.matchesReport(seen: hit.seen, middle: middle, reported: all, isStill: isStill, still: still, canRead: canRead(id)) else {
+            // 它报的位置和画面对上了，马上就算；对不上的等画面站稳。报的位置会慢一拍。按过「«」的，占的本来就是别人的地方
+            guard Self.matchesReport(seen: hit.seen, middle: middle, reported: all, isTaken: hit.isTaken && !isSpilled, isStill: isStill, still: still, canRead: canRead(id)) else {
                 why = "多出来的在 \(Int(hit.seen.lowerBound))–\(Int(hit.seen.upperBound))，它说在 \(all.map { "\(Int($0.lowerBound))–\(Int($0.upperBound))" })"
                 continue
             }

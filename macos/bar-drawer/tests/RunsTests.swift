@@ -89,6 +89,24 @@ import AppKit
         check("常驻的那个数字变了，不算多出来的", added([pill, a, .text(198, 1), wifi, center, clock], [pill, a, .text(198, 2), wifi, center, clock]) == nil)
         check("常驻的数字在变，同时多出一个，找对那一个", fits(added([pill, a, .text(108, 1), c, wifi, center, clock], [pill, a, .text(108, 2), c, .plain(18, 0b100111100), wifi, center, clock]), 18, right: slot))
         check("被系统收走了几个、什么都没多：没有", added(base, [pill, .chevron, wifi, center, clock]) == nil)
+        // 1 倍屏上，常驻的文字图标停在半个像素上，细字就糊了。它还在老地方，不是新来的。云主机上真出过错的那次差 1.5 点
+        func words(_ shift: Double, arrow: Bool) -> CGImage {
+            let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 1024, pixelsHigh: 31, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+            NSColor.black.set(); for x in [20.0, 54, 125, 170] { NSRect(x: x, y: 9, width: 24, height: 13).fill() }
+            func write(_ t: String, _ x: Double) { t.draw(at: NSPoint(x: x, y: 8), withAttributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium)]) }
+            write("FIXED", 710 + shift); write("BAR", 751 + shift); write("Fri 1 Jan", 892)
+            NSRect(x: 822, y: 9, width: 13, height: 13).fill(); NSRect(x: 858, y: 11, width: 13, height: 9).fill()
+            if arrow { symbol("chevron.left.2")!.draw(at: NSPoint(x: 649, y: 10), from: .zero, operation: .sourceOver, fraction: 1) }
+            NSGraphicsContext.restoreGraphicsState()
+            return rep.cgImage!
+        }
+        let sharp = Runs(words(0, arrow: true), scale: 1), off = [0.5, 1, 1.5].map { Runs(words($0, arrow: false), scale: 1) }
+        check("常驻的文字图标挪了一点点：还是它，不是新来的", sharp.icons.contains(where: \.isChevron) && off.allSatisfy { Runs.added(before: $0, after: sharp) == nil && Runs.fresh(before: $0, after: sharp).isEmpty })
+        // 原来的被挤到左边，新来的正好站在它的老位置、宽度也差不多：新来的是谁得分得清
+        let alone = Runs(bar([.symbol("bell.fill"), wifi, center, clock]), scale: 2), joined = Runs(bar([.symbol("bell.fill"), .symbol("lock.fill"), wifi, center, clock]), scale: 2)
+        check("新图标站到了别人的老位置：认得出谁是新来的", Runs.fresh(before: alone, after: joined) == [joined.iconsStart + 1])
+
         // 普通图标不能当成「«」：当成了，折栏就一直以为它没露出来，反复等，别的图标也跟着停住
         let common = ["cloud", "cloud.fill", "moon", "moon.fill", "calendar", "bell", "bell.fill", "clock", "bolt.fill", "drop", "drop.fill", "flame", "heart", "star", "mic", "speaker.wave.2", "headphones", "airpods", "battery.75", "keyboard", "lock", "key", "eye", "paperplane", "tray", "folder", "doc.on.clipboard", "link", "globe", "network", "wifi", "play.fill", "forward.fill", "backward.fill", "arrow.clockwise", "arrow.right", "arrow.up.right", "at", "bubble.left", "message.fill", "cup.and.saucer", "display", "cpu", "gauge", "sun.max", "scissors", "camera", "phone", "map", "location.fill", "person", "cart", "tag", "pin", "1.square", "2.square", "1.calendar", "31.calendar", "ear", "chevron.left", "chevron.right"]
         var mistaken: [String] = [], missed: [String] = [], drawn = 0
@@ -98,6 +116,23 @@ import AppKit
         }
         check("月亮、云朵、日历这些普通图标，不会被当成「«」 画了 \(drawn) 个 \(Set(mistaken).sorted())", drawn > 300 && mistaken.isEmpty)
         check("系统画的「«」和「»」，粗细大小不同都认得出 \(missed)", missed.isEmpty)
+        // 系统真画的，从折栏拍到的画面里原样抄下来：真机 27.3.1 刘海屏（2 倍），云主机 27.0.1（1 倍）
+        func real(_ width: Double, _ rows: [[UInt8]]) -> Runs.Run {
+            var print = [UInt8](repeating: 0, count: Runs.side * Runs.side * 2)
+            for (i, row) in rows.enumerated() { for (j, ink) in row.enumerated() { print[((i + 5) * Runs.side + j) * 2] = ink } }
+            return Runs.Run(start: 0, end: width, print: print)
+        }
+        let arrows = [
+            real(13, [[0, 0, 0, 0, 0, 6, 63, 122, 44, 0, 0, 0, 1, 46, 114, 66], [0, 0, 0, 42, 121, 189, 158, 79, 3, 0, 28, 104, 180, 176, 97, 9], [56, 123, 178, 143, 80, 20, 0, 15, 108, 171, 155, 94, 32, 0, 0, 0],
+                      [43, 127, 203, 153, 74, 10, 0, 10, 109, 188, 170, 92, 20, 0, 0, 0], [0, 0, 2, 69, 147, 192, 131, 52, 0, 0, 51, 131, 191, 149, 70, 1], [0, 0, 0, 0, 0, 19, 90, 150, 47, 0, 0, 0, 10, 72, 141, 74]]),
+            real(12.5, [[100, 121, 59, 5, 0, 0, 0, 28, 130, 100, 24, 0, 0, 0, 0, 0], [9, 84, 163, 187, 116, 39, 0, 0, 40, 119, 197, 161, 82, 14, 0, 0], [0, 0, 0, 23, 83, 146, 177, 119, 49, 0, 0, 48, 111, 167, 155, 91],
+                        [0, 0, 0, 12, 78, 157, 200, 122, 37, 0, 0, 36, 113, 186, 167, 87], [0, 57, 136, 192, 143, 65, 1, 0, 14, 92, 171, 183, 109, 32, 0, 0], [109, 148, 86, 17, 0, 0, 0, 29, 156, 126, 51, 3, 0, 0, 0, 0]]),
+            real(12, [[0, 0, 0, 0, 0, 0, 44, 142, 51, 51, 0, 0, 2, 2, 83, 144], [0, 0, 0, 49, 171, 171, 210, 92, 4, 4, 2, 89, 209, 209, 174, 52], [54, 54, 177, 205, 85, 85, 2, 4, 95, 95, 213, 167, 46, 46, 0, 0], [229, 229, 237, 23, 0, 0, 0, 62, 250, 250, 177, 0, 0, 0, 0, 0],
+                      [29, 29, 146, 222, 117, 117, 12, 0, 64, 64, 186, 198, 77, 77, 0, 0], [0, 0, 0, 25, 140, 140, 223, 123, 14, 14, 0, 58, 180, 180, 204, 82], [0, 0, 0, 0, 0, 0, 22, 111, 41, 41, 0, 0, 0, 0, 52, 114]]),
+            real(12, [[134, 134, 98, 6, 0, 0, 0, 33, 146, 146, 59, 0, 0, 0, 0, 0], [39, 39, 158, 218, 104, 104, 8, 0, 77, 77, 198, 186, 65, 65, 0, 0], [0, 0, 0, 34, 152, 152, 220, 110, 8, 8, 0, 70, 192, 192, 192, 69], [0, 0, 0, 0, 0, 0, 147, 250, 93, 93, 0, 0, 9, 9, 219, 245],
+                      [0, 0, 0, 61, 184, 184, 200, 79, 0, 0, 6, 102, 216, 216, 161, 40], [66, 66, 190, 195, 73, 73, 0, 7, 108, 108, 219, 156, 36, 36, 0, 0], [107, 107, 66, 0, 0, 0, 0, 27, 115, 115, 31, 0, 0, 0, 0, 0]]),
+        ]
+        check("系统真画的「«」和「»」，两个版本、两种屏幕都认得出 \(arrows.map(\.isChevron))", arrows.allSatisfy(\.isChevron))
         check("多出来的是云朵、月亮：找得到，位置也对", ["cloud.fill", "moon.fill"].allSatisfy { name in
             let found = added([a, wifi, center, clock], [.symbol(name), a, wifi, center, clock]), middle = 1490 - 108 - 20 - 14 - 20 - 17 - 20 - 17 - 20 - width(.symbol(name)) / 2
             return found.map { abs(($0.lowerBound + $0.upperBound) / 2 - middle) < 2 && $0.upperBound - $0.lowerBound > 16 } ?? false

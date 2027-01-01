@@ -131,11 +131,25 @@ struct Runs: Sendable {
         let new = Array(after.icons.dropLast(after.clockCount)), kept = Set(pairs(Array(before.icons.dropLast(before.clockCount)), new).map(\.1))
         return Set(new.indices.filter { !kept.contains($0) && !new[$0].isChevron }.map { $0 + after.iconsStart })
     }
+    /// 它说的那几段里，站着原来就在的图标（或者「«」、左边的菜单）：它说的是老地方，它自己并没露出来
+    static func isTaken(_ frames: [ClosedRange<Double>], before: Runs, after: Runs) -> Bool {
+        let fresh = fresh(before: before, after: after), start = after.iconsStart
+        return after.list.indices.contains { i in
+            let run = after.list[i]
+            guard !fresh.contains(i), frames.contains(where: { $0.contains((run.start + run.end) / 2) }) else { return false }
+            // 左边是菜单。菜单离得近时会分错，把新来的图标切走一截，所以要真的原来就在那儿
+            return i >= start || before.list.contains { abs($0.start - run.start) < 2.5 && run.looksLike($0) }
+        }
+    }
     /// 按先后给两张图里的图标配对，返回（旧的第几个，新的第几个）
     private static func pairs(_ old: [Run], _ new: [Run]) -> [(Int, Int)] {
         let n = old.count, m = new.count
-        // 配得上的记 2 分，位置也没动的记 3 分：好几个长得像时，不会错开一格去配
-        let like = old.map { a in new.map { b in a.looksLike(b) ? abs(a.start - b.start) < 2.5 ? 3 : 2 : 0 } }
+        // 配得上的记 2 分，位置也没动的记 3 分：好几个长得像时，不会错开一格去配。
+        // 位置没动、样子略有出入的记 1 分，没有更像的才用它：1 倍屏上停在半个像素上，细字就糊了，和自己能差到 0.3
+        let like = old.map { a in new.map { b in
+            let isHere = abs(a.start - b.start) < 2.5
+            return a.looksLike(b) ? isHere ? 3 : 2 : isHere && abs(a.width - b.width) <= 1.5 && a.difference(b) < 0.3 ? 1 : 0
+        } }
         var most = [[Int]](repeating: [Int](repeating: 0, count: m + 1), count: n + 1) // 从这里往后最多能得几分
         for i in stride(from: n - 1, through: 0, by: -1) { for j in stride(from: m - 1, through: 0, by: -1) {
             most[i][j] = max(most[i + 1][j], most[i][j + 1], like[i][j] > 0 ? most[i + 1][j + 1] + like[i][j] : 0)

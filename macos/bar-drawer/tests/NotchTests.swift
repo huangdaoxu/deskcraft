@@ -12,6 +12,19 @@ import AppKit
         return c.makeImage()!
     }
 
+    private static func draw(on image: CGImage, _ paint: (CGContext) -> Void) -> CGImage {
+        let c = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4, space: CrowdTests.space, bitmapInfo: CrowdTests.info)!
+        c.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height)); paint(c)
+        return c.makeImage()!
+    }
+    /// 画上系统的「«」
+    static func withArrow(_ image: CGImage, at x: Double) -> CGImage {
+        draw(on: image) { c in
+            c.setStrokeColor(CGColor(gray: 0, alpha: 1)); c.setLineWidth(1.5)
+            for d in [0.0, 6] { c.move(to: CGPoint(x: x + d + 6, y: 11)); c.addLine(to: CGPoint(x: x + d + 0.8, y: 16.5)); c.addLine(to: CGPoint(x: x + d + 6, y: 22)); c.strokePath() }
+        }
+    }
+
     static func run(_ check: (String, Bool) -> Void, _ soon: (Int, @MainActor () -> Bool) async -> Bool) async {
         // 1. 一截屏系统就亮紫点，时钟和所有图标都往左挪 3 点。时钟在幕布外面，挪了也不是没盖住
         do {
@@ -113,6 +126,27 @@ import AppKit
             let hidden = Serving(chat, e), pulled = await hidden.exposeBare(on: 97); hidden.putBack()
             check("没有幕布、让了位也放不下：替用户按系统的「«」，照样打得开", pulled == [icon] && e.mode == .folded && aside.last == false)
             e.stop()
+        }
+
+        // 6. 它被系统藏进「«」，只报着老地方，老地方正好站着赶不走的常驻图标；常驻的又正好换了内容（比如百分比变了），看着像新来的：不能把它认成要放的那个
+        do {
+            let s = Scene("stale", fold: [stats]), always = [chat, vpn] // 没有开关，赶不走
+            var other = CrowdTests.looks; other[vpn]!.seed = 0b011000011 // 拍底图时的样子
+            s.draw = { s in
+                let isBase = s.engine.mode == .solo(nil), b = CrowdTests.bar(always, handle: !s.stepped, looks: isBase ? other : CrowdTests.looks)
+                guard s.out.contains(stats) else { return (b.image, b.frames) }
+                let left = b.frames[chat]!.minX
+                return (withArrow(b.image, at: left - 40), b.frames.merging([stats: CGRect(x: left, y: 3, width: 124, height: 24)]) { a, _ in a })
+            }
+            let stage = s.stage(105, notch: 560), icons = await stage.serve(stats)
+            check("它被系统藏着，报的老地方站着常驻的：不当成它露出来了", icons == nil && stage.look == nil)
+            stage.close(immediately: true); s.engine.stop()
+
+            // 左边的菜单一直在那儿：报在菜单上的是老地方。图标离菜单很近、中间又有大空当时，会分错哪边是菜单，那是它自己，不算
+            let bare = CrowdTests.bar([chat], menus: 660), old = Runs(bare.image, scale: 1), edge = old.list.last { $0.end < 700 }!.end + 14
+            let split = Runs(draw(on: bare.image) { c in c.setFillColor(CGColor(gray: 0, alpha: 1)); for x in [edge, edge + 62] { c.fill(CGRect(x: x, y: 9, width: 22, height: 14)) } }, scale: 1)
+            let isSplit = split.list[split.iconsStart].start > edge + 50
+            check("报在左边菜单上的是老地方；离菜单很近的新图标不算", isSplit && Runs.isTaken([(edge - 60)...(edge - 10)], before: old, after: split) && !Runs.isTaken([(edge - 3)...(edge + 87)], before: old, after: split))
         }
 
         // 开关对它不管用，外面还有一个：那一条里不能再画一个。长得一样的另一个 App 不算
