@@ -102,8 +102,10 @@ enum PanelOpener {
     /// 点了以后最多等多久。用户改了主意，那一下点击可能让它刚开就自己关了，等不到的，但也不能不等：慢半拍弹出来就没人管了。
     /// 它连话都没回，就是还在忙着弹（头一次弹气泡要一秒多），一定要等到，再替它关
     static func patience(answered: Bool, changedMind: Bool) -> Double { !answered ? 2.5 : changedMind ? 0.6 : 1.5 }
+    /// 到了上面那个点，用户还等着，就再等到这么久：慢的电脑上，App 头一次弹气泡要两秒多，这时收掉那一条，它就孤零零留在原位了
+    static let longest = 4.0
 
-    static func open(_ icon: IconPresser.Icon, right: Bool, _ pids: Set<pid_t>, _ layout: Layout, _ mind: Flag, through: @escaping @Sendable (Bool) -> Void) -> Result {
+    static func open(_ icon: IconPresser.Icon, right: Bool, _ pids: Set<pid_t>, _ layout: Layout, _ mind: Flag, through: @escaping @Sendable (Bool) -> Void, isSlow: @escaping @Sendable () -> Void = {}) -> Result {
         if mind.isSet { return .nothing }
         let start = awakeTime()
         func list() -> [BarWindow] { BarWindow.onScreen().filter { pids.contains($0.pid) && $0.isVisible } }
@@ -124,8 +126,14 @@ enum PanelOpener {
         }
         let answered = Flag()
         Thread { if IconPresser.click(icon, right: right, through: through) { answered.set() } }.start()
-        var seen: BarWindow?, seenAt = 0.0
-        while awakeTime() - start < patience(answered: answered.isSet, changedMind: mind.isSet) {
+        var seen: BarWindow?, seenAt = 0.0, didTell = false
+        while true {
+            let spent = awakeTime() - start
+            if spent >= patience(answered: answered.isSet, changedMind: mind.isSet) {
+                // 收着直接按的不多等，放出来再按更靠得住
+                guard seen == nil, !mind.isSet, !icon.isResting, spent < longest else { break }
+                if !didTell { didTell = true; isSlow() }
+            }
             for w in pids.flatMap(windows) where !old.contains(w) {
                 guard let f = BarReader.frame(w.element), layout.hangs(f) else { continue }
                 return place(w, natural: f, isPopover: false)

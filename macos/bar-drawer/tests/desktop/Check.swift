@@ -118,7 +118,7 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
             // 再换一个：气泡。它四周各有 13 点空白，小三角藏在那一条后面
             if let clips = drawer.cell("Clips") {
                 start = click(clips)
-                let shown = await wait(3) { bubble().map { (-14...6).contains($0.frame.minY - row.frame.maxY) && abs($0.frame.midX - clips.x) < 60 } == true }
+                let shown = await wait(5) { bubble().map { (-14...6).contains($0.frame.minY - row.frame.maxY) && abs($0.frame.midX - clips.x) < 60 } == true }
                 check("\(mode)：换到 Clips，气泡贴在那一条下面、对着它", shown != nil && drawer.row != nil, shown.map { ms(start, $0) } ?? bubble().map { "气泡在 \($0.frame)，那一条在 \(row.frame)" } ?? "没有气泡")
                 await pause(0.6); calm("气泡出来的时候，没有图标冒出来", since: start, strict: false)
             }
@@ -151,11 +151,22 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
             kept("\(mode)，连点以后")
         }
 
+        /// Clips 点了以后，过几秒才弹出来
+        func delay(_ seconds: Double?) { CFPreferencesSetAppValue("Delay" as CFString, seconds as CFNumber?, "lab.fake.clips" as CFString); CFPreferencesAppSynchronize("lab.fake.clips" as CFString) }
+        /// 慢的电脑上，App 头一次弹气泡要两秒多。用户还等着，那一条就不能先收，气泡来了照样放到下面
+        func patient(_ mode: String) async {
+            delay(2.3); click(spot); _ = await wait(1) { drawer.row != nil }; await pause(1.5)
+            guard let row = drawer.row, let clips = drawer.cell("Clips") else { return check("\(mode)：找得到 Clips 那一格", false) }
+            let t = click(clips), shown = await wait(4.5) { bubble().map { (-14...6).contains($0.frame.minY - row.frame.maxY) && abs($0.frame.midX - clips.x) < 60 } == true && drawer.row != nil }
+            check("\(mode)：气泡两秒多才弹出来，用户还等着：那一条不收，照样放到下面", shown != nil, shown.map { ms(t, $0) } ?? "气泡 \(bubble().map { "\($0.frame)" } ?? "没有")，那一条 \(drawer.row.map { "\($0.frame)" } ?? "没了")")
+            delay(nil); click(away); _ = await wait(2) { left().isEmpty && bubble() == nil }; await pause(1)
+            check("\(mode)：慢气泡点别处也收干净", left().isEmpty && bubble() == nil && drawer.closed == 4, "剩 \(left().count) 个窗口，收着 \(drawer.closed) 个")
+        }
+
         /// 有的 App 答应得很快，气泡过一秒才弹出来。这时用户早就点了别处，没人管的话它会一直留着，点哪都关不掉。
         /// 放在最后测：碰上这种气泡，系统会让全屏的菜单栏一直露着，后面几项就没法看了
         func late(_ mode: String) async {
             let traceBefore = drawer.trace.last, failedBefore = failed
-            func delay(_ seconds: Double?) { CFPreferencesSetAppValue("Delay" as CFString, seconds as CFNumber?, "lab.fake.clips" as CFString); CFPreferencesAppSynchronize("lab.fake.clips" as CFString) }
             delay(1.2); click(spot); _ = await wait(1) { drawer.row != nil }; await pause(1.5)
             guard let clips = drawer.cell("Clips") else { return check("\(mode)：找得到 Clips 那一格", false) }
             click(clips); await pause(0.5); click(away)
@@ -168,6 +179,7 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
 
         move(away); await pause(1)
         await tour("普通桌面")
+        await patient("普通桌面")
         let full = Process(); full.executableURL = URL(fileURLWithPath: "/usr/bin/open"); full.arguments = [CommandLine.arguments[1]]; try full.run(); full.waitUntilExit()
         await pause(5)
         // 云主机的假鼠标推不出全屏的菜单栏，就让它一直露着：和系统设置里把「自动隐藏和显示菜单栏」改成「永不」一样

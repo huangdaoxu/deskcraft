@@ -84,7 +84,7 @@ import ApplicationServices
         self.cover = cover
         let through = Backstage.through(active)
         Self.presses[id, default: 0] += 1
-        let result = await inBackground { [layout] in PanelOpener.open(icon, right: right, pids, layout, mind, through: through) }
+        let result = await inBackground { [layout] in PanelOpener.open(icon, right: right, pids, layout, mind, through: through) { DispatchQueue.main.async { cover?.drop() } } } // 等久了先撤掉挡着的截图，别让用户对着不动的画面
         nudge?.finish(); Trace.add("\(id) 点开了：\(result)")
         switch result {
         case .window: return .done
