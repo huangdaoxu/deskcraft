@@ -2,6 +2,11 @@
 import AppKit
 
 extension EngineTests {
+    /// 修复时重开一个程序：后台服务起的，还得让后台服务起，不然下次会多出一份
+    @MainActor static func whoStarted() {
+        let list = "PID\tStatus\tLabel\n8424\t0\tapplication.com.example.stats.568501023.568501028\n-\t0\tcom.example.idle\n80675\t0\tcom.example.stats.sm\n675\t0\tcom.example.other"
+        check("重开：认得出是后台服务起的，还是普通打开的", SystemActions.job(of: 80675, in: list) == "com.example.stats.sm" && SystemActions.job(of: 8424, in: list) == nil && SystemActions.job(of: 675, in: list) == "com.example.other" && SystemActions.job(of: 1, in: list) == nil && SystemActions.job(of: 1, in: "") == nil)
+    }
     /// 收起以后，系统给同一个程序换了个键，新记录还是关着的
     @MainActor static func rekeyed() {
         let list = entry(chat) + entry(meter), after = entry(chat, false) + entry(stats, false, [id(meter)])

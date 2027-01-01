@@ -454,7 +454,7 @@ private func argument(_ name: String) -> String? { CommandLine.arguments.firstIn
         if part == nil || part == "2" { await trying(); await stale(); await catalog() }
         if part == nil || part == "3" {
             await moves(); unreadable(); await rejected()
-            rekeyed(); await neighbours(); oddLists(); floatingPanel(); await remembersFailure(); await repairKeepsGoing()
+            whoStarted(); rekeyed(); await neighbours(); oddLists(); floatingPanel(); await remembersFailure(); await repairKeepsGoing()
             await crowded(); borrowing(); clicking(); portraits()
         }
         try? FileManager.default.removeItem(at: FakeBar.folder)

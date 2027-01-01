@@ -130,19 +130,44 @@ extension FoldEngine {
 
 /// 修复时动别的进程的两个动作。
 enum SystemActions {
-    /// 正常退出（不强退）画图标的程序，再从原位置打开，不抢焦点。5 秒没退出就算了。
+    /// 正常退出（不强退）画图标的程序，再打开，不抢焦点。5 秒没退出就算了。
+    /// 原来是谁起的，还由谁起。iStat Menus 的菜单栏小程序归它自己的后台服务管，直接打开的话，它不认得这一份，
+    /// 下次打开 iStat 又会起一份。两份受同一个开关管，一起放出来要两倍的地方，哪个都放不下，点了就打不开
     @MainActor static func relaunch(_ apps: [RunningApp]) async -> Bool {
         // 进程号可能已经换给别人了，标识对得上才动
-        let targets = apps.compactMap { a in NSRunningApplication(processIdentifier: a.pid).flatMap { $0.bundleIdentifier == a.id ? $0 : nil } }
-        let pids = targets.map(\.processIdentifier)
-        for t in targets { t.terminate() }
+        let targets = apps.compactMap { a in NSRunningApplication(processIdentifier: a.pid).flatMap { $0.bundleIdentifier == a.id ? (app: $0, path: a.path) : nil } }
+        let pids = targets.map(\.app.processIdentifier), list = await inBackground { launchctl(["list"]) }
+        let jobs = Dictionary(grouping: targets.compactMap { t in job(of: t.app.processIdentifier, in: list).map { (path: t.path, name: $0) } }, by: \.path)
+        for t in targets { t.app.terminate() }
         for _ in 0..<50 where pids.contains(where: { kill($0, 0) == 0 }) { try? await Task.sleep(for: .milliseconds(100)) }
         if pids.contains(where: { kill($0, 0) == 0 }) { return false }
         for path in Set(apps.map(\.path)) {
+            if let names = jobs[path] {
+                // 有的服务退出后会自己回来，已经在跑的再叫一次也不会多一份
+                for name in Set(names.map(\.name)) { _ = await inBackground { launchctl(["kickstart", "gui/\(getuid())/\(name)"]) } }
+                continue
+            }
             let quietly = NSWorkspace.OpenConfiguration(); quietly.activates = false
             do { _ = try await NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: quietly) } catch { return false }
         }
         return true
+    }
+    /// 这个进程归哪个后台服务管，普通打开的是 nil。list 是 launchctl list 打印的：每行是进程号、上次的退出码、名字，
+    /// 普通打开的 App 名字都以 application. 开头
+    nonisolated static func job(of pid: pid_t, in list: String) -> String? {
+        for line in list.split(separator: "\n") {
+            let parts = line.split(separator: "\t")
+            if parts.count == 3, parts[0] == "\(pid)" { return parts[2].hasPrefix("application.") ? nil : String(parts[2]) }
+        }
+        return nil
+    }
+    private nonisolated static func launchctl(_ arguments: [String]) -> String {
+        let p = Process(), out = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/bin/launchctl"); p.arguments = arguments
+        p.standardOutput = out; p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return "" }
+        let data = out.fileHandleForReading.readDataToEndOfFile(); p.waitUntilExit()
+        return String(decoding: data, as: UTF8.self)
     }
     /// 只结束这两个系统进程，系统会马上自动重开。
     @MainActor static func restartMenuBar() {
