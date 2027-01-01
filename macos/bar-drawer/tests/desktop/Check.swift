@@ -32,12 +32,13 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
     static func main() async throws {
         let screen = CGDisplayBounds(CGMainDisplayID()), drawer = Drawer(), film = Film(width: Int(screen.width), height: 90)
         let stats = process("lab.fake.stats")
-        guard drawer.pid != 0, stats != 0, let handle = drawer.handle else { print("折栏或假 App 没在运行"); exit(1) }
+        guard drawer.pid != 0, stats != 0, var handle = drawer.handle else { print("折栏或假 App 没在运行"); exit(1) }
         try await film.start(); await pause(3)
         let shots = URL(fileURLWithPath: CommandLine.arguments[2])
-        let spot = CGPoint(x: handle.midX, y: 12), away = CGPoint(x: 300, y: screen.height - 200)
+        var spot: CGPoint { CGPoint(x: handle.midX, y: 12) }
+        let away = CGPoint(x: 300, y: screen.height - 200)
         // 收着的图标放出来会占的地方：App 菜单和折栏图标之间
-        let gap = 460..<Int(handle.minX) - 3
+        var gap: Range<Int> { 460..<Int(handle.minX) - 3 }
         /// 折栏留下的东西：那一条、幕布、遮挡、照着弹的菜单
         func left() -> [Window] { windows().filter { $0.pid == drawer.pid && $0.layer > 24 && $0.frame.width > 60 } }
         /// Stats 点开的大面板
@@ -53,7 +54,7 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
         }
 
         func tour(_ mode: String) async {
-            print("== \(mode)")
+            print("== \(mode)"); handle = drawer.handle ?? handle // 过了午夜，日期一变宽窄，图标就全挪了位置
             let failedBefore = failed, traceBefore = drawer.trace.last
             defer { // 出了错，把它这一段自己记的日志也打出来
                 if failed > failedBefore { let all = drawer.trace; print("-- 折栏的日志"); let from = traceBefore.flatMap { all.lastIndex(of: $0) }.map { $0 + 1 } ?? 0; for line in all[from...] { print("   ", line) } }
@@ -138,7 +139,7 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
         }
 
         /// 有的 App 答应得很快，气泡过一秒才弹出来。这时用户早就点了别处，没人管的话它会一直留着，点哪都关不掉。
-        /// 全屏里放在最后测：图标收回去以后才弹气泡，系统会让全屏的菜单栏一直露着，后面几项就没法看了
+        /// 放在最后测：碰上这种气泡，系统会让全屏的菜单栏一直露着，后面几项就没法看了
         func late(_ mode: String) async {
             let traceBefore = drawer.trace.last, failedBefore = failed
             func delay(_ seconds: Double?) { CFPreferencesSetAppValue("Delay" as CFString, seconds as CFNumber?, "lab.fake.clips" as CFString); CFPreferencesAppSynchronize("lab.fake.clips" as CFString) }
@@ -153,7 +154,7 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
         }
 
         move(away); await pause(1)
-        await tour("普通桌面"); await late("普通桌面")
+        await tour("普通桌面")
         let full = Process(); full.executableURL = URL(fileURLWithPath: "/usr/bin/open"); full.arguments = [CommandLine.arguments[1]]; try full.run(); full.waitUntilExit()
         await pause(5)
         // 云主机的假鼠标推不出全屏的菜单栏，就让它一直露着：和系统设置里把「自动隐藏和显示菜单栏」改成「永不」一样
