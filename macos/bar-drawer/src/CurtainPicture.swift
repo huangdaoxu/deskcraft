@@ -134,7 +134,6 @@ extension Curtain {
         guard let ctx = CGContext(data: &px, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
                                   space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return (fallbackInk, defDx, defTopY) }
         ctx.draw(crop, in: CGRect(x: 0, y: 0, width: w, height: h))
-        // 按下高亮胶囊透明度低（约 20–60），真实笔画核心像素透明度高；先用高阈值只挑笔画
         func scan(minAlpha: Int) -> (minX: Int, maxX: Int, minY: Int, maxY: Int, core: [(r: Double, g: Double, b: Double, a: Int)]) {
             var x0 = w, x1 = -1, y0 = h, y1 = -1
             var core: [(Double, Double, Double, Int)] = []
@@ -147,9 +146,11 @@ extension Curtain {
             } }
             return (x0, x1, y0, y1, core)
         }
-        var hit = scan(minAlpha: 140)
-        if hit.core.isEmpty { hit = scan(minAlpha: 80) }
-        guard !hit.core.isEmpty else { return (fallbackInk, defDx, defTopY) }
+        // 只认上面那条实的。下面那条是半透明的，按下时垫在后面的高亮胶囊更淡，都不算
+        var peak = 0
+        for i in stride(from: 3, to: px.count, by: 4) { peak = max(peak, Int(px[i])) }
+        guard peak >= 60 else { return (fallbackInk, defDx, defTopY) }
+        let hit = scan(minAlpha: peak * 4 / 5)
         // 取透明度最高的 25% 笔画内部像素求均值，避开抗锯齿半透明边缘
         let sorted = hit.core.sorted { $0.a > $1.a }
         let top = sorted.prefix(max(1, sorted.count / 4))
@@ -157,10 +158,10 @@ extension Curtain {
         let r = top.reduce(0) { $0 + $1.r } / n, g = top.reduce(0) { $0 + $1.g } / n, b = top.reduce(0) { $0 + $1.b } / n
         let a = Double(top.reduce(0) { $0 + $1.a }) / (n * 255.0)
         let ink = NSColor(srgbRed: r, green: g, blue: b, alpha: a)
-        // 矢量路径横向对称中心在 9.0pt；纵向中心收起态 6.775pt、展开态 9.225pt
+        // 上面那条的中心：横向在 9 点，纵向看它从哪里开始
         let s = Double(scale)
         let measuredDx = CGFloat((Double(hit.minX + hit.maxX + 1) / 2.0) / s - 9.0)
-        let measuredTopY = CGFloat((Double(hit.minY + hit.maxY + 1) / 2.0) / s - (folded ? 6.775 : 9.225))
+        let measuredTopY = CGFloat((Double(hit.minY + hit.maxY + 1) / 2.0) / s - (Handle.barTop(folded: folded) + Handle.barHeight / 2))
         let dx = min(max(measuredDx, defDx - 2), defDx + 2)
         let topY = min(max(measuredTopY, defTopY - 2), defTopY + 2)
         return (ink, dx, topY)

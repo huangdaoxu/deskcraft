@@ -81,6 +81,21 @@ extension Snapshots {
         for y in 0..<66 { for x in 0..<96 { let a = Int(ePx[(y * 96 + x) * 4 + 3]); if x < 76 { maxIn = max(maxIn, a) } else { maxOut = max(maxOut, a) } } }
         check("幕布擦除折栏高亮胶囊、保留旁边图标并还原真实墨色", maxIn == 0 && maxOut > 200 && cal.ink.alphaComponent > 0.75 && cal.ink.redComponent < 0.1)
 
+        // 换成真的图案：收起、展开，深色、浅色，按着时后面垫着高亮，1 倍和 2 倍屏，都量得出系统把它画在了哪
+        var off: [String] = []
+        for folded in [true, false] { for white in [false, true] { for isPressed in [false, true] { for scale in [1.0, 2] { for (dx, top) in [(10.0, 8.0), (10.5, 8.5), (9.5, 9)] {
+            let c = CGContext(data: nil, width: Int(38 * scale), height: Int(33 * scale), bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            c.translateBy(x: 0, y: 33 * scale); c.scaleBy(x: scale, y: -scale)
+            NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: true)
+            if isPressed { NSColor(white: white ? 1 : 0, alpha: 0.2).setFill(); NSBezierPath(roundedRect: NSRect(x: 2, y: 4, width: 34, height: 25), xRadius: 12, yRadius: 12).fill() }
+            c.translateBy(x: dx, y: top); Handle.drawGlyph(folded: folded, problem: false, color: NSColor(white: white ? 1 : 0, alpha: 0.85))
+            NSGraphicsContext.restoreGraphicsState()
+            let found = Curtain.calibrateHandle(icons: c.makeImage()!, cropPx: CGRect(x: 0, y: 0, width: 38 * scale, height: 33 * scale), scale: scale, widthPt: 38, heightPt: 33, folded: folded)
+            let isInk = abs(found.ink.redComponent - (white ? 1 : 0)) < 0.05 && found.ink.alphaComponent > 0.8
+            if abs(found.dx - dx) > 0.5 / scale + 0.01 || abs(found.topY - top) > 0.5 / scale + 0.01 || !isInk { off.append("\(folded ? "收起" : "展开")\(white ? "白" : "黑")\(isPressed ? "按着" : "") \(Int(scale))x 该在 \(dx),\(top) 量成 \(found.dx),\(found.topY)") }
+        } } } } }
+        check("幕布量得准折栏图标画在哪、什么颜色 \(off.prefix(3))", off.isEmpty)
+
         reuseChecks()
 
         // 验证 P1-2：幕布顶部窗口指纹对静态桌面稳定，挪动/切换/开关窗口时立刻变化

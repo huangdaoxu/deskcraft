@@ -343,6 +343,24 @@ echo "== 菜单、点击、快捷键、悬停、图标（假引擎）"
 wait "$CHECKING" || FAILED=$((FAILED + 1))
 cat "$WORK/check.log"
 sips -s format png build/BarDrawer.app/Contents/Resources/AppIcon.icns --out build/shots/appicon.png >/dev/null
+# 访达和系统设置里看到的，是系统处理过的图标。它认不出圆角方块时，会在外面套一圈灰底：每种大小，最外面一圈都得是蓝的
+cat > "$WORK/icon.swift" <<'EOF'
+import AppKit
+let icon = NSWorkspace.shared.icon(forFile: CommandLine.arguments[1])
+for size in [16, 32, 64, 128, 256] {
+    let c = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: size * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: c, flipped: false)
+    icon.draw(in: NSRect(x: 0, y: 0, width: size, height: size))
+    let px = c.data!.assumingMemoryBound(to: UInt8.self), row = size / 2 * size * 4
+    // 正中那一行，从左往右第一个不透明的点
+    guard let x = (0..<size / 2).first(where: { px[row + $0 * 4 + 3] > 230 }) else { print("\(size) 点：什么都没画"); exit(1) }
+    let r = Int(px[row + x * 4]), b = Int(px[row + x * 4 + 2])
+    print("\(size) 点：最外面红 \(r) 蓝 \(b)")
+    guard b - r > 60 else { exit(1) }
+}
+EOF
+swiftc "$WORK/icon.swift" -o "$WORK/icon"
+expect "应用图标在每种大小下，系统都没有套灰底" "$WORK/icon" "$APP"
 echo "图标 PNG 在 build/shots/（icons.png 是总览，appicon.png 是应用图标）"
 
 echo "== 收尾"
