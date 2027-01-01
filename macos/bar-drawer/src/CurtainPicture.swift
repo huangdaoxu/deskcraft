@@ -40,6 +40,11 @@ extension Curtain {
         }
         return opaque * 10 >= h * 9
     }
+    /// 这一段去掉折栏自己那一格，剩下的一两截
+    nonisolated static func cut(_ cell: ClosedRange<Double>?, from place: ClosedRange<Double>) -> [ClosedRange<Double>] {
+        guard let cell, cell.overlaps(place) else { return [place] }
+        return [(place.lowerBound, cell.lowerBound), (cell.upperBound, place.upperBound)].filter { $0.1 - $0.0 >= 2 }.map { $0.0...$0.1 }
+    }
     /// 这一段（点）里，两张图是不是明显不一样：多了、少了一个图标都是黑白分明的差别，桌面、阴影的细小差别不算
     nonisolated static func changed(from a: CGImage, to b: CGImage, at place: ClosedRange<Double>, scale: CGFloat, height: CGFloat) -> Bool {
         let w = min(a.width, b.width), h = min(a.height, b.height, Int(height * scale)), space = CGColorSpaceCreateDeviceRGB()

@@ -14,6 +14,8 @@ import os
     var view: @MainActor () async -> CGImage? = { nil }
     /// 幕布上画的是什么，盖着哪一块（像素）
     var covering: @MainActor () -> (image: CGImage, area: CGRect)? = { nil }
+    /// 折栏自己那一格（点，从这块屏幕左边算起）。它单独画在幕布上，上面那张图里是空的，比对时要跳过
+    var ownCell: ClosedRange<Double>? = nil
     var patch: @MainActor (CGRect) async -> CGImage? = { _ in nil }
     var window: @MainActor (Int) async -> CGImage? = { _ in nil }
     var icons: @MainActor ([pid_t]) async -> [IconPresser.Icon] = { pids in
@@ -78,14 +80,12 @@ import os
         let dark = await inBackground { Runs.isDark(bar, clock, scale: scale) }
         let active = curtains, front = runs, bounds = CGDisplayBounds(screen.displayID)
         let rig = StageRig(
-            scale: camera.scale,
-            displayID: screen.displayID,
+            scale: camera.scale, displayID: screen.displayID,
             notch: screen.auxiliaryTopRightArea.map { $0.minX - screen.frame.minX },
-            corner: bounds.origin,
-            barHeight: screen.menuBarHeight,
+            corner: bounds.origin, barHeight: screen.menuBarHeight,
             bar: { await camera.bar() },
             view: { await camera.view() },
-            covering: { active[0].picture },
+            covering: { active[0].picture }, ownCell: active[0].ownCell,
             patch: { await camera.patch($0) },
             window: { await camera.window($0) },
             isAway: { await inBackground { SystemBar.isAway(on: bounds) } },
@@ -129,7 +129,7 @@ import os
     }
     private func differs(_ places: [ClosedRange<Double>]) async -> Bool {
         guard let (image, area) = covering(), let now = await view() else { return false }
-        let scale = scale, height = barHeight
+        let scale = scale, height = barHeight, places = places.flatMap { Curtain.cut(ownCell, from: $0) }
         return await inBackground {
             guard let live = now.cropping(to: area) else { return false }
             return places.contains { place in
@@ -155,11 +155,11 @@ import os
 }
 
 extension Backstage {
-    /// 哪块屏幕上刚发现盖不住。换桌面、换屏幕以前不再试，最多记五分钟：万一是看错了，不能一直不好用
+    /// 哪块屏幕上刚发现盖不住。换桌面、换屏幕以前不再试，最多记一分钟：万一是看错了，不能一直不好用
     private static var leaky: [CGDirectDisplayID: (generation: Int, until: Double)] = [:]
     static func isLeaky(_ id: CGDirectDisplayID) -> Bool { leaky[id].map { $0.generation == Camera.generation && awakeTime() < $0.until } ?? false }
     /// 要在 Camera 忘掉旧相机以后调用
-    static func blame(_ id: CGDirectDisplayID) { leaky[id] = (Camera.generation, awakeTime() + 300) }
+    static func blame(_ id: CGDirectDisplayID) { leaky[id] = (Camera.generation, awakeTime() + 60) }
 
     /// 正在收、还没揭开的幕布，和怎么催它
     private static var closing: [Int: () -> Void] = [:]

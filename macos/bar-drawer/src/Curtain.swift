@@ -14,6 +14,8 @@ import AppKit
     private var handleView: NSImageView?, handleInk: NSColor?, shown: CGImage?
     /// 画在上面的图（折栏自己那一格是空的），盖着哪一块（像素）
     var picture: (image: CGImage, area: CGRect)? { shown.map { ($0, area) } }
+    /// 折栏自己那一格（点，从这块屏幕左边算起），两边各放宽一点
+    var ownCell: ClosedRange<Double>? { handleArea.map { ($0.minX + area.minX) / camera.scale - 1...($0.maxX + area.minX) / camera.scale + 1 } }
     /// 画面不用再跟着背后的桌面变：底色不透明，背后的看不见；或者直接用了整屏截图
     private var isFixed: Bool, isHiddenForMenuBar = false, lead = Lead()
     private var monitor: Any?, keeper: Task<Void, Never>?, pending: Task<Void, Never>?, observers: [NSObjectProtocol] = []

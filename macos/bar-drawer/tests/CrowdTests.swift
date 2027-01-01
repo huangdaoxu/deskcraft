@@ -54,7 +54,7 @@ import AppKit
         /// 这几个进程一直不答话
         var slow: Set<pid_t> = [], raised = 0
         /// 眼前的样子、幕布上画的、菜单栏在不在原位。只有查「盖没盖住」的测试要填
-        var view: @MainActor () -> CGImage? = { nil }, cover: CGImage?, isResting: @MainActor () -> Bool = { true }
+        var view: @MainActor () -> CGImage? = { nil }, cover: CGImage?, ownCell: ClosedRange<Double>?, isResting: @MainActor () -> Bool = { true }
         var draw: @MainActor (Scene) -> (image: CGImage?, frames: [String: CGRect]) = { s in let b = bar(s.out, handle: !s.stepped); return (b.image, b.frames) }
         /// 现在放出来的，从左到右
         var out: [String] { [mail, vpn, chat, stats].filter { !world.hidden.contains($0) } }
@@ -69,7 +69,7 @@ import AppKit
             let rig = StageRig(
                 scale: 1, displayID: display, notch: notch, corner: .zero, barHeight: 33,
                 bar: { [self] in draw(self).image },
-                view: { [self] in view() }, covering: { [self] in cover.map { ($0, CGRect(x: 0, y: 0, width: $0.width, height: $0.height)) } },
+                view: { [self] in view() }, covering: { [self] in cover.map { ($0, CGRect(x: 0, y: 0, width: $0.width, height: $0.height)) } }, ownCell: ownCell,
                 icons: { [self] pids in if !slow.isDisjoint(with: pids) { try? await Task.sleep(for: .milliseconds(200)) }; let f = draw(self).frames; return pids.compactMap { ids[$0] }.compactMap { f[$0] }.map { IconPresser.Icon(item: AXItem(element: AXUIElementCreateSystemWide()), frame: $0) } },
                 systemIcons: { [] }, isAway: { [self] in await away() }, isResting: { [self] in isResting() }, raise: { [self] in raised += 1 }, dropCurtains: {}, stepAside: { [self] in stepped = $0 }, changed: {}, pace: pace
             )
@@ -230,6 +230,16 @@ import AppKit
             s.view = { bar([chat]).image }; s.isResting = { false }; let sliding = await stage.rig.isLeaking([place])
             check("盖没盖住：晃一下的不算，一直对不上的才算，正在滑的看不准", once == false && always == true && tried == 1 && sliding == nil)
             check("幕布不见了：先放回最上面，好了就接着用，不停手", healed == false && s.raised == 2)
+            stage.close(immediately: true); s.engine.stop()
+        }
+        // 折栏自己那一格（这里是 853 到 875）单独画在幕布上，比对的图里是空的。让位时宽图标正好落在那儿，不能当成没盖住：
+        // 乱点测试里出过三次，每次后面五分钟都没有幕布
+        do {
+            let s = Scene("own-cell", fold: [chat]); s.cover = bar([], handle: false).image; s.view = { bar([]).image }; s.ownCell = 853...875
+            let stage = s.stage(95), across = await stage.rig.isLeaking([780...890]), under = await stage.rig.isLeaking([856...872])
+            check("宽图标正好落在折栏自己那一格：不当成没盖住", across == false && under == false && s.raised == 0)
+            s.view = { bar([chat]).image }; let beside = await stage.rig.isLeaking([780...890])
+            check("落在那儿的图标真露出来了：照样看得出", beside == true)
             stage.close(immediately: true); s.engine.stop()
         }
 
