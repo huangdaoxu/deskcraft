@@ -1,0 +1,236 @@
+/* 英文界面。左边是代码里的中文原文，改了原文这里要跟着改，tests/lang.sh 会查漏。
+   系统设置里的名字照抄 macOS 英文版。 */
+
+/* 菜单栏上的折栏图标 */
+"折栏" = "BarDrawer";
+"折栏：%@" = "BarDrawer: %@";
+"折栏，%@" = "BarDrawer, %@";
+"打开菜单" = "Open menu";
+"还没选开关文件，点一下去设置" = "Switch file not chosen yet. Click to set up.";
+"系统的名单格式变了，已经停手，图标照常显示" = "macOS changed its list format, so BarDrawer has stopped. Your icons show as usual.";
+"已暂停，图标照常显示" = "Paused. Your icons show as usual.";
+"已收起，点一下拿出来" = "Folded. Click to show the icons.";
+"已展开，点一下收起" = "Icons are showing. Click to fold them.";
+"只有始终隐藏的图标，按住 ⌥ 点一下拿出来" = "Only always-hidden icons. ⌥-click to show them.";
+"还没有要收的图标，点一下去排列" = "Nothing to fold yet. Click to arrange your icons.";
+"要收的图标现在都收不了，点一下看看原因" = "None of the chosen icons can be folded right now. Click to see why.";
+"展开" = "Show Icons";
+"收起" = "Fold Icons";
+"排列图标…" = "Arrange Icons…";
+"折栏设置…" = "BarDrawer Settings…";
+"暂停折栏" = "Pause BarDrawer";
+"继续折栏" = "Resume BarDrawer";
+"退出折栏（图标会全部放回）" = "Quit BarDrawer (Puts All Icons Back)";
+
+/* 弹出的那一条 */
+"这个 App 没有回应" = "This app isn’t responding";
+"还没允许折栏替你点，请直接点它" = "BarDrawer isn’t allowed to click for you yet. Click the icon yourself.";
+"「%@」回到菜单栏了，请直接点它" = "“%@” is back in the menu bar. Click it there.";
+"「%@」回到菜单栏了。把鼠标移到屏幕最上边，点它就行" = "“%@” is back in the menu bar. Move the pointer to the top of the screen and click it there.";
+"「%@」这次没能露出来，再点一次试试" = "“%@” couldn’t be shown this time. Click it again.";
+"「%@」的菜单刚变了，没有替你点，请再选一次" = "The “%@” menu just changed, so nothing was clicked. Please choose again.";
+"收起来的 App 现在都没在运行" = "None of the folded apps are running";
+"收起来的 App 现在都没有菜单栏图标" = "None of the folded apps have a menu bar icon right now";
+
+/* 设置窗口的三个标签 */
+"排列" = "Arrange";
+"tab.reveal" = "Reveal";
+"通用" = "General";
+
+/* 排列页 */
+"留在菜单栏" = "Stay in Menu Bar";
+"收进折栏" = "Fold into BarDrawer";
+"始终隐藏" = "Always Hidden";
+"一直看得见" = "Always visible";
+"点一下折栏图标就出现" = "Shown when you click the BarDrawer icon";
+"按住 ⌥ 点折栏图标才出现" = "Shown only when you ⌥-click the BarDrawer icon";
+"把图标拖到这里" = "Drag icons here";
+"移到「%@」" = "Move to “%@”";
+"修复…" = "Repair…";
+"开关失灵" = "Switch not working";
+"没在运行" = "Not running";
+"菜单栏放不下，被系统藏起来了" = "Hidden by macOS because the menu bar is full";
+"、" = ", ";
+"，" = ", ";
+"%@：开关失灵了。点一下，选「修复…」。" = "%@: its switch isn’t working. Click it and choose “Repair…”.";
+"%@：已经收起，但菜单栏没有变化，它可能本来就没有图标。图标明明还在的话，点一下，选「修复…」。" = "%@: folded, but the menu bar didn’t change. It may not have an icon at all. If its icon is still there, click it here and choose “Repair…”.";
+"%@：没在运行。它的位置会保留。" = "%@: not running. Its place is kept.";
+"%@：菜单栏放不下，被系统藏起来了。" = "%@: hidden by macOS because the menu bar is full.";
+"系统图标、时钟和折栏自己，收不了" = "System icons, the clock and BarDrawer itself can’t be folded";
+"撤销" = "Undo";
+"撤销上一步排列（⌘Z）" = "Undo the last change (⌘Z)";
+"正在看每个图标在菜单栏上的样子，还有 %lld 个…" = "Looking at how each icon appears in the menu bar, %lld to go…";
+"折栏已停用：现在所有图标照常显示，排列会保留。\n到「通用」里启用后生效。" = "BarDrawer is off. All icons show as usual and your arrangement is kept.\nTurn it on in General to use it.";
+"拖动图标，或点一下图标来排。淡色的系统图标和时钟收不了。" = "Drag an icon, or click it, to move it. The dimmed system icons and the clock can’t be folded.";
+"最左边淡色的几个放不下，被系统藏起来了。把别的收进折栏，它们就会出现。" = "The dimmed ones at the far left don’t fit, so macOS hides them. Fold others and they’ll appear.";
+"在运行但没有菜单栏图标的，不在这里：%@。" = "Running without a menu bar icon, so not shown here: %@.";
+"拖动图标，或点一下图标来排。\n时钟、控制中心和系统没给开关的 App 收不了，所以不在这里。" = "Drag an icon, or click it, to move it.\nThe clock, Control Center and apps without a macOS switch can’t be folded, so they aren’t listed.";
+"还不能读写开关" = "BarDrawer Can’t Use the Switches Yet";
+"菜单栏的开关记在系统的一个文件里。\n请亲手选一次它，折栏才能收起图标。\n窗口已经定位好，直接按「允许」。" = "macOS keeps the menu bar switches in one file.\nChoose it once so BarDrawer can fold icons.\nThe next window already points to it. Just click “Allow”.";
+"系统的名单格式变了" = "macOS Changed Its List Format";
+"折栏看不懂新的格式，已经停手，什么都没有改。\n所有图标照常显示，你的排列会保留。" = "BarDrawer can’t read the new format, so it has stopped and changed nothing.\nAll icons show as usual, and your arrangement is kept.";
+
+/* 展开页 */
+"收起的图标出现在哪里" = "Show folded icons";
+"在折栏图标下面弹出一条" = "In a row below the BarDrawer icon";
+"只在刘海屏弹出一条" = "In a row on notch screens only";
+"放回菜单栏原处" = "Back in the menu bar";
+"弹出一条时，点哪个图标，它的菜单或面板就在那一条下面打开，上面的菜单栏不动。放回原处时，刘海屏放不下的会被系统藏起来。" = "With a row, the menu or panel of the icon you click opens right below it, and the menu bar above doesn’t change. Back in the menu bar, macOS hides any icons that don’t fit beside the notch.";
+"显示图标原来的样子" = "Show icons as they really look";
+"只截菜单栏和弹出的位置，图片只留在这台电脑上" = "Captures only the menu bar and the area where the row opens. Images never leave this Mac.";
+"要允许「录屏」。不允许的话，下方那一条里显示的是 App 图标" = "Needs Screen Recording. Without it, the row shows app icons instead.";
+"点一下就直接打开" = "Open with one click";
+"在下方点图标时，折栏替你点开它的面板" = "Click an icon in the row, and BarDrawer opens its menu or panel for you";
+"还没允许。现在在下方点图标，只会把它放回菜单栏，要你自己再点它" = "Not allowed yet. For now, clicking an icon in the row only puts it back in the menu bar, where you click it yourself.";
+"已允许" = "Allowed";
+"去允许…" = "Allow…";
+"什么时候展开" = "When to Show Icons";
+"点折栏图标" = "Click the BarDrawer icon";
+"始终开启" = "Always on";
+"鼠标停在菜单栏上时展开" = "Rest the pointer on the menu bar";
+"停满半秒才展开，路过时不会误触" = "After half a second, so just passing by doesn’t trigger it";
+"快捷键 ⌃⌥M" = "Keyboard shortcut ⌃⌥M";
+"在任何地方按下，展开或收起" = "Press it anywhere to show or fold the icons";
+"展开以后" = "Once Icons Are Showing";
+"自动收起" = "Fold automatically";
+"鼠标离开菜单栏后开始计时" = "Counts from when the pointer leaves the menu bar";
+"5 秒" = "After 5 seconds";
+"10 秒" = "After 10 seconds";
+"30 秒" = "After 30 seconds";
+"从不" = "Never";
+"菜单或面板开着时不会收起，会一直等到它关掉。" = "Icons never fold while a menu or panel is open. BarDrawer waits until it closes.";
+
+/* 通用页 */
+"启用折栏" = "Turn on BarDrawer";
+"关掉后所有图标照常显示，排列会保留" = "When it’s off, all icons show as usual and your arrangement is kept";
+"登录时自动启动" = "Open at login";
+"开机登录后，折栏自己打开" = "BarDrawer opens by itself when you log in";
+"没改成。请到「系统设置 → 通用 → 登录项与扩展」里改。" = "That didn’t work. Change it in System Settings → General → Login Items & Extensions.";
+"登录项" = "Login Items";
+"打开系统设置…" = "Open System Settings…";
+"维护" = "Maintenance";
+"全部放回" = "Put All Back";
+"全部放回…" = "Put All Back…";
+"打开所有开关，图标都回到菜单栏" = "Turns every switch on, so all icons return to the menu bar";
+"把图标全部放回菜单栏？" = "Put all icons back in the menu bar?";
+"收起和隐藏的 App 都会移到「留在菜单栏」。之后可以在排列页撤销。" = "Folded and hidden apps move to “Stay in Menu Bar”. You can undo this on the Arrange page.";
+"版本" = "Version";
+"开发版" = "Development build";
+"不联网，不收集数据，只改菜单栏的开关。" = "No network, no data collection. BarDrawer only changes the menu bar switches.";
+
+/* 首次使用 */
+"欢迎使用折栏" = "Welcome to BarDrawer";
+"用的是 macOS 自己的开关" = "Built on macOS’s own switches";
+"「系统设置 → 菜单栏」里，每个 App 都有「允许在菜单栏显示」。收起就是关掉它，展开就是打开它。" = "In System Settings → Menu Bar, each app has an “Allow in the Menu Bar” switch. Folding turns it off, showing turns it on.";
+"随时能恢复" = "Easy to undo";
+"改之前先记下原来的样子，退出时全部放回。哪天不用折栏了，你也能在系统设置里自己打开。" = "BarDrawer writes down how things were before changing them, and puts every icon back when it quits. You can always turn the switches on yourself in System Settings.";
+"不联网，不记录按键" = "No network, no keystroke logging";
+"想看到图标原来的样子，要另外允许「录屏」：只截菜单栏和弹出的位置，图片只留在这台电脑上。" = "Showing icons as they really look needs Screen Recording. It captures only the menu bar and the area where the row opens, and images never leave this Mac.";
+"继续" = "Continue";
+"上一步" = "Back";
+"关闭" = "Close";
+"折栏看不懂新的格式，已经停手，什么都没有改。所有图标照常显示。" = "BarDrawer can’t read the new format, so it has stopped and changed nothing. All icons show as usual.";
+"选一次开关文件" = "Choose the Switch File Once";
+"菜单栏的开关记在系统的一个文件里。\nmacOS 要你亲手选一次，折栏才能读写它。" = "macOS keeps the menu bar switches in one file.\nYou have to choose it yourself, once, so BarDrawer can use it.";
+"下一个窗口已经帮你定位好，直接按「允许」。" = "The next window already points to it. Just click “Allow”.";
+"选择开关文件…" = "Choose Switch File…";
+"开关文件已经选好，直接按「允许」。" = "The switch file is already selected. Just click “Allow”.";
+"允许" = "Allow";
+"选的不是开关文件。\n请再选一次，打开后直接按「允许」。" = "That isn’t the switch file.\nPlease try again, and click “Allow” as soon as the window opens.";
+"还是读不到开关名单。请再选一次。" = "The switch list still can’t be read. Please choose it again.";
+"拿一个 App 试一次" = "Try It with One App";
+"它的图标会从菜单栏消失 3 秒，再自己回来。\n点了以后看一眼屏幕右上角。" = "Its icon leaves the menu bar for 3 seconds, then comes back.\nAfter you click, watch the top right of the screen.";
+"现在没有能试的 App。开着一个有菜单栏图标的 App 再来，或者先跳过。" = "There’s no app to try this with right now. Open one that has a menu bar icon, or skip this step.";
+"重新查找" = "Look Again";
+"用哪个 App" = "Try with";
+"这个 App" = "This app";
+"跳过" = "Skip";
+"试一次" = "Try It";
+"正在收起，3 秒后放回…" = "Folding. It comes back in 3 seconds…";
+"成功了：「%@」消失了一下，又回来了。" = "It worked: “%@” disappeared and came back.";
+"开关拨了，菜单栏没有变化。「%@」可能本来就没有显示图标，换一个试试。图标明明在的话，多半是它更新或搬过家，修一下就好。" = "The switch flipped, but the menu bar didn’t change. “%@” may not show an icon at all, so try another app. If its icon is there, the app was probably updated or moved, and a repair will fix it.";
+"「%@」的图标没有回来。请打开「系统设置 → 菜单栏」，在「允许在菜单栏显示」里把它打开。" = "The “%@” icon didn’t come back. Open System Settings → Menu Bar and turn it on under “Allow in the Menu Bar”.";
+"开关写不进去，什么都没有改，「%@」照常显示。可以重新选一次开关文件。" = "The switch couldn’t be changed, so nothing happened and “%@” shows as usual. You can choose the switch file again.";
+"刘海屏放不下时，系统会自己藏起一些图标，所以量不出来。刚才「%@」的图标消失又回来了吗？" = "macOS hides icons that don’t fit beside the notch, so BarDrawer couldn’t measure this. Did the “%@” icon disappear and come back?";
+"量不出图标动没动。刚才「%@」的图标消失又回来了吗？" = "BarDrawer couldn’t tell whether the icon moved. Did the “%@” icon disappear and come back?";
+"本来就看不见" = "Wasn’t Visible";
+"没回来" = "Didn’t Return";
+"没消失" = "Didn’t Disappear";
+"消失又回来了" = "Yes, It Did";
+"再试一次" = "Try Again";
+"打开菜单栏设置…" = "Open Menu Bar Settings…";
+"已经打开了，继续" = "It’s On, Continue";
+"重新选开关文件…" = "Choose Switch File Again…";
+"怎么用" = "How to Use It";
+"点折栏图标，下面会弹出一条，点哪个就用哪个" = "Click the BarDrawer icon, then click an icon in the row";
+"点折栏图标展开，再点一下收起" = "Click the BarDrawer icon to show icons, and again to fold them";
+"按住 ⌥ 点，连「始终隐藏」的一起出现" = "⌥-click it to include the always-hidden ones";
+"右键点它，有菜单" = "Right-click it for a menu";
+"点开以后和平时一样用，面板开着不会收起" = "Use everything as usual. Nothing folds while a panel is open";
+"现在做一步：按住 ⌘，把折栏图标拖到最右边" = "Now hold ⌘ and drag the BarDrawer icon to the right";
+"拖到挨着控制中心的位置，只需要拖这一次。\n以后展开和收起时，它都不会动。" = "Drop it next to Control Center. You only do this once.\nAfter that, it stays put when icons show or fold.";
+"示意图：把菜单栏上的折栏图标拖到控制中心旁边。折栏图标是一条横栏加一个小三角。" = "Illustration: drag the BarDrawer icon in the menu bar next to Control Center. The icon is a bar with a small triangle.";
+"开始排列" = "Arrange Icons";
+
+/* 「点一下就打开」的权限说明 */
+"允许一次，以后点一下就打开" = "Allow It Once, and One Click Is Enough";
+"要替你点开「%@」，macOS 需要你先允许折栏操作别的 App。允许后，刚才点的会马上打开。" = "To open “%@” for you, macOS needs you to let BarDrawer control other apps. Once you do, what you just clicked opens right away.";
+"要替你点开菜单栏上的图标，macOS 需要你先允许折栏操作别的 App。" = "To open menu bar icons for you, macOS needs you to let BarDrawer control other apps.";
+"点「＋」，在「最近请求」里选「折栏」。\n没有的话，点「选取App…」，到「应用程序」里选 BarDrawer。" = "Click “+” and choose BarDrawer under “Recently Requested”.\nIf it isn’t there, click “Choose App…” and pick BarDrawer in Applications.";
+"选「覆盖系统保护」，再点「允许系统与App保护覆盖」。" = "Choose “Override System Protections”, then click “Allow System & App Protection Override”.";
+"输入密码，点「修改设置」。" = "Enter your password and click “Modify Settings”.";
+"在「辅助功能」的列表里找到「折栏」，打开它的开关。\n没有的话，点「＋」，到「应用程序」里选 BarDrawer。" = "Find BarDrawer in the Accessibility list and turn on its switch.\nIf it isn’t there, click “+” and pick BarDrawer in Applications.";
+"输入密码或用触控 ID 确认。" = "Confirm with your password or Touch ID.";
+"这项权限很大：有了它，一个 App 能操作这台 Mac 上的所有 App。菜单栏整理工具一般都要它。折栏只用它点菜单栏图标，不联网。" = "This is a powerful permission: an app that has it can control every app on this Mac. Menu bar organizers generally need it. BarDrawer only uses it to click menu bar icons, and never goes online.";
+"以后再说" = "Not Now";
+"打开系统设置" = "Open System Settings";
+
+/* 修复失灵的开关 */
+"修复开关" = "Repair Switch";
+"修复「%@」的开关" = "Repair the Switch for “%@”";
+"多半是「%@」更新或搬过家，系统的开关还指着旧位置，\n所以拨了没反应。修复前会备份。\n三步从轻到重，往下走之前会先问你。" = "“%@” was probably updated or moved, so its switch still points to the old location and does nothing. A backup is made first.\nThere are three steps, from light to heavy. You’re asked before each further one.";
+"备份名单，删掉旧记录，等系统重新登记" = "Back up the list and remove the old record";
+"重开「%@」" = "Reopen “%@”";
+"重启系统的菜单栏进程" = "Restart the macOS menu bar process";
+"还没做" = "Not done yet";
+"正在做" = "In progress";
+"等你决定" = "Waiting for you";
+"做过了，没补上" = "Done, but it didn’t help";
+"没补上" = "Didn’t help";
+"正在修复，请稍等。" = "Repairing. This takes a moment.";
+"系统还没补上新记录。重开一下「%@」，让它重新登记？\n它里面没保存的内容请先保存。" = "macOS hasn’t added a new record yet. Reopen “%@” so it registers again?\nSave any unsaved work in it first.";
+"还是没补上。要重启系统的菜单栏进程吗？\n菜单栏会闪一下，图标几秒内回来。" = "Still no new record. Restart the macOS menu bar process?\nThe menu bar flickers, and the icons return within a few seconds.";
+"要再删一次旧记录吗？" = "Remove the old record once more?";
+"修好了" = "Fixed";
+"「%@」的开关可以用了。" = "The switch for “%@” works now.";
+"没能修好" = "Couldn’t Fix It";
+"「%@」会照常显示在菜单栏上，不影响其他图标。\n修改前的名单有备份。" = "“%@” stays in the menu bar as usual, and other icons aren’t affected.\nThe list from before the change is backed up.";
+"取消" = "Cancel";
+"修复" = "Repair";
+"正在修复…" = "Repairing…";
+"先不了" = "Not Now";
+"重启菜单栏" = "Restart Menu Bar";
+"完成" = "Done";
+"好" = "OK";
+
+/* 没移到「应用程序」就打开 */
+"请先把折栏移到「应用程序」" = "Move BarDrawer to Applications First";
+"从「下载」里直接打开，macOS 不会让它记住权限。移过去再打开就好。" = "If you open it straight from Downloads, macOS won’t let it keep its permissions. Move it to Applications, then open it again.";
+"退出" = "Quit";
+
+/* 同时开着别的折叠工具 */
+"%@ 也在运行" = "Also running: %@";
+"两个菜单栏折叠工具一起用会互相打架，图标可能乱跳或找不到。建议只留一个。" = "Two menu bar organizers get in each other’s way, and icons may jump around or go missing. Keep only one.";
+"知道了" = "OK";
+
+/* 命令行 */
+"没有要放回的图标。" = "No icons to put back.";
+"折栏还在运行。不想让它再收起图标，请在它的右键菜单里选「暂停折栏」。" = "BarDrawer is still running. To stop it from folding icons again, choose “Pause BarDrawer” from its right-click menu.";
+"折栏正在运行，请它放回图标并退出…" = "BarDrawer is running. Asking it to put the icons back and quit…";
+"正在打开折栏来放回图标…" = "Opening BarDrawer to put the icons back…";
+"图标已经全部放回。" = "All icons are back.";
+"图标已经全部放回。折栏现在是暂停状态；想继续用，打开它，在右键菜单里选「继续折栏」。" = "All icons are back. BarDrawer is now paused. To use it again, open it and choose “Resume BarDrawer” from its right-click menu.";
+"没能确认图标都放回来了。请打开「系统设置 → 菜单栏」，在「允许在菜单栏显示」里手动打开。" = "Couldn’t confirm that all icons are back. Open System Settings → Menu Bar and turn them on under “Allow in the Menu Bar”.";
+"还记在账上的：%@" = "Still on record: %@";
+"折栏没在运行。" = "BarDrawer isn’t running.";
+"折栏没有回话。" = "BarDrawer didn’t answer.";
