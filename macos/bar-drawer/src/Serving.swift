@@ -148,14 +148,27 @@ import ApplicationServices
     private func watch(_ first: PanelOpener.Panel, _ layout: Layout, _ row: ShelfPanel) async -> Ending {
         var panel = first, missing = 0, isStuck = first.window == nil
         let start = awakeTime(); self.panel = first
+        /// 问 App 它现在在哪，不对就再放一次。不能照屏幕上看到的来：气泡弹出来时，看到的大小一直在变
+        func tidy(_ window: AXItem) async {
+            guard let now = await inBackground({ AXUIElementSetMessagingTimeout(window.element, 0.3); return BarReader.frame(window.element) }) else { return } // 它忙着不回话，就下一轮再问
+            // 图标挪了几点，它摆回去的地方也跟着差几点：高低一样、左右不远，就是 App 摆的，不是用户拖的
+            let isBack = abs(now.minY - panel.natural.minY) < 3 && abs(now.minX - panel.natural.minX) < 60 && abs(now.minY - panel.placed.minY) > 3
+            guard isBack || abs(now.width - panel.placed.width) > 1 || abs(now.height - panel.placed.height) > 1 else { return }
+            panel.natural.size = now.size
+            let to = layout.spot(panel.natural, popover: panel.isPopover)
+            panel.placed = CGRect(origin: to, size: now.size)
+            panel.isTucked = panel.isPopover && layout.canTuck(panel.natural, at: to.x)
+            if hypot(now.minX - to.x, now.minY - to.y) > 1 { _ = await inBackground { PanelOpener.move(window, to) } }
+        }
         while !isOver, missing < 3 {
             // 面板太高、或者挪不了，要占用那一条的地方时，那一条先隐去，不压在它上面
             row.isCovered = panel.body.intersects(layout.row)
-            await mover.wait(awakeTime() - start < 0.8 ? 16 : 100) // 刚打开时盯紧一点。它一动就马上看
+            // 刚打开时盯紧一点。系统一说它动了，就马上问它。这时去看屏幕还太早，看到的是挪之前的位置，要白等一轮，它就在错的地方多停 0.1 秒
+            if await mover.wait(awakeTime() - start < 0.8 ? 16 : 100), let window = panel.window { await tidy(window) }
             let pids = pids, before = before, panelID = panel.id
             open = await inBackground { BarWindow.onScreen().filter { pids.contains($0.pid) && $0.isVisible && !before.contains($0.id) && ($0.layer > 0 || $0.id == panelID) } }
             guard let item = open.first(where: { $0.id == panel.id }) else { missing += 1; continue }
-            let now = item.frame; missing = 0
+            let now = item.frame, old = panel.placed; missing = 0
             // 打开时它太忙，没找到把手：头一秒里接着找，找到就补挪到位
             if isStuck, awakeTime() - start < 1 {
                 let kind = await inBackground { PanelOpener.kind(of: item) }
@@ -168,15 +181,8 @@ import ApplicationServices
                 }
                 continue
             }
-            guard let window = panel.window else { continue }
-            // 图标挪了几点，它摆回去的地方也跟着差几点：高低一样、左右不远，就是 App 摆的，不是用户拖的
-            let isBack = abs(now.minY - panel.natural.minY) < 3 && abs(now.minX - panel.natural.minX) < 60 && abs(now.minY - panel.placed.minY) > 3, isResized = abs(now.width - panel.placed.width) > 1 || abs(now.height - panel.placed.height) > 1
-            guard isBack || isResized else { continue }
-            panel.natural.size = now.size
-            let to = layout.spot(panel.natural, popover: panel.isPopover)
-            panel.placed = CGRect(origin: to, size: now.size)
-            panel.isTucked = panel.isPopover && layout.canTuck(panel.natural, at: to.x)
-            if hypot(now.minX - to.x, now.minY - to.y) > 1 { _ = await inBackground { PanelOpener.move(window, to) } }
+            // 动了没通知的，在这里补上
+            if let window = panel.window, max(abs(now.minX - old.minX), abs(now.minY - old.minY), abs(now.width - old.width), abs(now.height - old.height)) > 1 { await tidy(window) }
         }
         if !isOver { row.isCovered = false }
         return isOver ? .done : .closed

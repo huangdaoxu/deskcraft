@@ -39,14 +39,16 @@ import Foundation
         for name in [kAXWindowMovedNotification, kAXMovedNotification, kAXWindowResizedNotification] { AXObserverAddNotification(made, app, name as CFString, UnsafeMutableRawPointer(bitPattern: me)) }
         return Made(observer: made)
     }
-    /// 最多等这么久。它一动就提前回来
-    func wait(_ milliseconds: Int) async {
-        if didMove { didMove = false; return }
-        await withCheckedContinuation { c in
-            waiting = c
-            timer = Task { [weak self] in try? await Task.sleep(for: .milliseconds(milliseconds)); if !Task.isCancelled { self?.wake() } }
+    /// 最多等这么久。它一动就提前回来，返回 true
+    func wait(_ milliseconds: Int) async -> Bool {
+        if !didMove {
+            await withCheckedContinuation { c in
+                waiting = c
+                timer = Task { [weak self] in try? await Task.sleep(for: .milliseconds(milliseconds)); if !Task.isCancelled { self?.wake() } }
+            }
         }
-        didMove = false
+        defer { didMove = false }
+        return didMove
     }
     private func wake() { timer?.cancel(); timer = nil; let c = waiting; waiting = nil; c?.resume() }
     func stop() {

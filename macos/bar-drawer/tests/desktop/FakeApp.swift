@@ -10,6 +10,7 @@ import AppKit
     func applicationDidFinishLaunching(_ n: Notification) {
         if kind == "full" { return goFullScreen() }
         if kind == "notch" { return makeNotchWall() }
+        if kind == "plain" { return makePlain() }
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         let button = item.button!
         if kind != "wide" { button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil) }
@@ -22,6 +23,7 @@ import AppKit
         case "wide": // 像 iStat Menus：很宽，数字每秒变，点开是大面板
             button.font = .monospacedDigitSystemFont(ofSize: 12, weight: .medium); button.target = self; button.action = #selector(togglePanel); tick()
             Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.tick() } }
+            DistributedNotificationCenter.default().addObserver(forName: .init("lab.fake.back"), object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.goHome() } }
         case "popover":
             button.target = self; button.action = #selector(togglePopover)
             pop.behavior = .transient; pop.contentViewController = NSViewController(); pop.contentViewController!.view = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 180))
@@ -43,9 +45,18 @@ import AppKit
         if let panel { panel.orderOut(nil); self.panel = nil; monitor.map(NSEvent.removeMonitor); monitor = nil; return }
         let icon = item.button!.window!.frame
         let new = NSPanel(contentRect: NSRect(x: icon.midX - 150, y: icon.minY - 504, width: 300, height: 500), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        new.level = .popUpMenu; new.hidesOnDeactivate = false; new.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        new.orderFrontRegardless(); panel = new
+        new.level = .mainMenu // 真的 iStat 就在这一层。再高几层的话，有些毛病测不出来
+        new.hidesOnDeactivate = false; new.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        new.orderFrontRegardless(); panel = new; home = new.frame.origin
         monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in MainActor.assumeIsolated { if self?.panel != nil { self?.togglePanel() } } }
+    }
+    /// iStat 有时会自己把面板摆回图标底下。测试打个招呼（lab.fake.back），这里就照做
+    private var home = NSPoint.zero
+    private func goHome() { panel?.setFrameOrigin(home) }
+    /// 普普通通的一个窗口，用来看别的窗口有没有被推开
+    private func makePlain() {
+        let new = NSWindow(contentRect: NSRect(x: 560, y: 110, width: 260, height: 120), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        new.title = "Plain"; new.isReleasedWhenClosed = false; new.orderFrontRegardless(); window = new
     }
     /// 占满左上角菜单栏到约 550 处，让系统自己也放不下 Stats，只有常驻图标让位后才放得下。
     /// 测试打个招呼（lab.fake.longer），菜单就再长一截，谁让位都放不下。换一个菜单更长的 App 不行：后开的抢不到前台

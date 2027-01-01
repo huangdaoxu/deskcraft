@@ -27,6 +27,8 @@ BarDrawer folds the menu bar icons you choose behind a single icon. Click it and
 - Fixed: colorful icons looked like photo negatives in the row over a full-screen app.
 - Fixed: a black bar stayed over the menu bar for about half a second when you left a full-screen app.
 - Panels no longer jump up to the menu bar and back while they're open.
+- Fixed: after you clicked the wallpaper, the row sometimes opened off screen, so the fold icon seemed to do nothing.
+- Clicking the wallpaper to close the row now only closes the row. Before, macOS also pushed all your windows aside.
 - Fixed: when an app took more than a second and a half to show its popover, the row closed and the popover was left behind at the top of the screen.
 - Fixed: some icons, such as ChatGPT, stayed in the menu bar after you folded them and showed up in the row as well. macOS had listed the wrong program for them. BarDrawer now corrects that on its own, without restarting the app.
 
@@ -61,6 +63,8 @@ This is an early version, tested mainly on one M1 Pro MacBook. Not there yet: ch
 - 修好：在全屏的 App 里，那一条里的彩色图标像照片底片。
 - 修好：从全屏回到桌面时，菜单栏上会留一块黑的，半秒多才没。
 - 面板开着时，不再跳到菜单栏底下又跳回来。
+- 修好：点过墙纸以后，那一条有时开在屏幕外面，看着像点了没反应。
+- 点墙纸收掉那一条时，只收掉它。以前 macOS 会顺带把你的窗口全推到屏幕边上。
 - 修好：有的 App 弹气泡慢，超过一秒半，那一条就先收了，气泡孤零零留在屏幕顶上。
 - 修好：有的图标（比如 ChatGPT）拖进折栏后，菜单栏上还有一个，里外各一个。原因是 macOS 的名单里登记错了程序。现在折栏会自己改对，不用重开那个 App。
 

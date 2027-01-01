@@ -80,7 +80,14 @@ enum PanelOpener {
     static func kind(of w: BarWindow) -> Kind {
         func isSame(_ f: CGRect) -> Bool { abs(f.minX - w.frame.minX) < 2 && abs(f.minY - w.frame.minY) < 2 && abs(f.width - w.frame.width) < 2 && abs(f.height - w.frame.height) < 2 }
         if let own = windows(w.pid).first(where: { BarReader.frame($0.element).map(isSame) ?? false }) { return .window(own) }
-        return kind(at: CGPoint(x: w.frame.midX, y: w.frame.midY), w.pid)
+        let there = kind(at: CGPoint(x: w.frame.midX, y: w.frame.midY), w.pid)
+        // 用户点过墙纸，窗口都被系统推开时，气泡画在屏幕边上，App 却以为在原处，按画出来的位置去问就什么都没有。
+        // 这时顺着图标找：气泡和图标并排挂着。认不出来的话，那一条先收了，气泡没人管
+        if there == .none, w.layer > 0, let pop = popover(of: w.pid, like: w.frame.size) { return .popover(pop) }
+        return there
+    }
+    private static func popover(of pid: pid_t, like size: CGSize) -> AXItem? {
+        BarReader.elements(pid).first { BarReader.role($0) == kAXPopoverRole && BarReader.frame($0).map { abs($0.width - size.width) < 3 && abs($0.height - size.height) < 3 } == true }.map { AXItem(element: $0) }
     }
     /// 没回话，还是明确说没有
     static func kind(_ error: AXError) -> Kind { [.cannotComplete, .noValue, .failure, .invalidUIElement].contains(error) ? .busy : .none }

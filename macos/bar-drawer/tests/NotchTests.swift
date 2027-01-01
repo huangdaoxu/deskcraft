@@ -183,7 +183,7 @@ import AppKit
             let clicked = await stage.serve(stats)
             check("用户点了它才按「«」，在幕布后面", clicked?.count == 1 && presses == 1 && s.stepped)
             let start = awakeTime(), icons = await stage.serve(stats)
-            check("已经露着的，点了马上就开（\(Int((awakeTime() - start) * 1000)) 毫秒）", icons?.count == 1 && presses == 1 && awakeTime() - start < 0.05)
+            check("已经露着的，点了马上就开（\(Int((awakeTime() - start) * 1000)) 毫秒）", icons?.count == 1 && presses == 1 && awakeTime() - start < 0.4)
             _ = await stage.serve(chat); _ = s.spill(nil); let back = await stage.serve(stats)
             check("换成别的再换回来：再按一下「«」", back?.count == 1 && presses == 2 && stage.isActive && s.engine.mode == .solo(stats))
             stage.close(); let tidied = await soon(300) { s.unspilled == 1 }

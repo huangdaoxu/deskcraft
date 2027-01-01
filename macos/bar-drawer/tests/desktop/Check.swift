@@ -39,10 +39,10 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
         let away = CGPoint(x: 300, y: screen.height - 200)
         // 收着的图标放出来会占的地方：App 菜单和折栏图标之间
         var gap: Range<Int> { 460..<Int(handle.minX) - 3 }
-        /// 折栏留下的东西：那一条、幕布、遮挡、照着弹的菜单
-        func left() -> [Window] { windows().filter { $0.pid == drawer.pid && $0.layer > 24 && $0.frame.width > 60 } }
+        /// 折栏留下的东西：那一条、幕布、遮挡、照着弹的菜单，还有垫在最底下接点击的那张纸
+        func left() -> [Window] { windows().filter { $0.pid == drawer.pid && ($0.layer > 24 || $0.layer < 0) && $0.frame.width > 60 } }
         /// Stats 点开的大面板
-        func panel() -> Window? { windows().first { $0.pid == stats && $0.layer > 24 && $0.frame.height > 200 } }
+        func panel() -> Window? { windows().first { $0.pid == stats && $0.layer >= 24 && $0.frame.height > 200 } }
         /// Clips 点开的气泡
         func bubble() -> Window? { windows().first { $0.pid == process("lab.fake.clips") && $0.layer > 24 && $0.frame.height > 100 } }
 
@@ -151,8 +151,61 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
             kept("\(mode)，连点以后")
         }
 
+        /// macOS 默认「点按墙纸以显示桌面」：点一下墙纸，所有窗口都被推到屏幕边上，再点一下才回来
+        func wallpaper() async {
+            func plain() -> CGRect? { windows().first { $0.pid == process("lab.fake.plain") && $0.layer == 0 && $0.frame.height > 100 }?.frame }
+            func s(_ f: CGRect?) -> String { f.map { "\($0)" } ?? "没有" }
+            let home = plain()
+            click(spot); _ = await wait(1.5) { drawer.row?.alpha ?? 0 > 0.99 }; await pause(0.6)
+            guard let row = drawer.row?.frame, home != nil else { return check("那一条和普通窗口都在", false, "\(s(home))") }
+            click(away); let gone = await wait(2) { left().isEmpty }; await pause(1.2)
+            check("点墙纸：那一条收了，别的窗口没被推开", gone != nil && plain() == home, "普通窗口原来在 \(s(home))，现在在 \(s(plain()))")
+            var bad: [String] = []
+            for i in 1...4 {
+                click(away); await pause(1.2) // 那一条没开着，这一下就归系统管
+                if plain() == home { bad.append("第 \(i) 次系统没把窗口推开"); continue }
+                click(spot); let shown = await wait(1.5) { drawer.row.map { $0.alpha > 0.99 && abs($0.frame.minY - row.minY) < 1 && abs($0.frame.midX - row.midX) < 30 } == true }
+                if shown == nil { bad.append("第 \(i) 次那一条在 \(s(drawer.row?.frame))") }
+                await pause(0.8)
+                if let cell = drawer.cell("Stats"), let now = drawer.row?.frame {
+                    click(cell); if await wait(2, { panel().map { abs($0.frame.minY - now.maxY - 5) < 3 && abs($0.frame.midX - cell.x) < 160 } == true }) == nil { bad.append("第 \(i) 次 Stats 面板在 \(s(panel()?.frame))") }
+                }
+                await pause(0.5)
+                if let clips = drawer.cell("Clips") { click(clips); if await wait(3, { bubble() != nil }) == nil { bad.append("第 \(i) 次 Clips 没弹出气泡") }; await pause(0.5) } // 它这时画在哪由系统定，折栏管不了，但要收得掉
+                click(away); if await wait(3, { left().isEmpty && panel() == nil && bubble() == nil }) == nil { bad.append("第 \(i) 次没收干净：剩 \(left().count) 个窗口，气泡在 \(s(bubble()?.frame))") }
+                await pause(0.8); click(away); if await wait(2, { plain() == home }) == nil { bad.append("第 \(i) 次再点墙纸，窗口没回来") }
+                await pause(0.6)
+            }
+            check("窗口被系统推开以后，点折栏：那一条和 Stats 面板 4 次都在原处，也都收得干净", bad.isEmpty, bad.joined(separator: "；"))
+        }
+        /// 面板开着，App 自己又把它摆回图标底下。每次停在错的地方的时间越短越好，长了看着就是跳一下
+        func back() async {
+            click(spot); _ = await wait(1.5) { drawer.row?.alpha ?? 0 > 0.99 }; await pause(0.8)
+            guard let row = drawer.row?.frame, let cell = drawer.cell("Stats") else { return check("找得到 Stats 那一格", false) }
+            click(cell); await pause(2)
+            let eye = Eye { windows().first { $0.pid == stats && $0.layer >= 24 && $0.frame.height > 200 }?.frame.minY }
+            for i in 0..<8 { DistributedNotificationCenter.default().postNotificationName(.init("lab.fake.back"), object: nil, userInfo: nil, deliverImmediately: true); await pause(0.5 + Double(i) * 0.013) }
+            let log = eye.close(), wrong = zip(log, log.dropFirst()).filter { ($0.0.seen ?? 999) < row.maxY - 3 }.map { Int(($0.1.time - $0.0.time) * 1000) }, mean = wrong.reduce(0, +) / max(1, wrong.count)
+            check("App 把面板摆回去 8 次，都马上挪回那一条下面", wrong.count >= 6 && mean < 45 && panel().map { abs($0.frame.minY - row.maxY - 5) < 3 } == true, "看到 \(wrong.count) 次，停在错的地方 \(wrong) 毫秒，平均 \(mean)")
+            click(away); _ = await wait(2) { left().isEmpty && panel() == nil }; await pause(1)
+        }
         /// Clips 点了以后，过几秒才弹出来
         func delay(_ seconds: Double?) { CFPreferencesSetAppValue("Delay" as CFString, seconds as CFNumber?, "lab.fake.clips" as CFString); CFPreferencesAppSynchronize("lab.fake.clips" as CFString) }
+        /// 菜单和气泡换着开几次
+        func again(_ mode: String) async {
+            var bad: [String] = []
+            for i in 1...5 {
+                click(spot); _ = await wait(1.5) { drawer.row?.alpha ?? 0 > 0.99 }; await pause(1.2)
+                if let boxes = drawer.cell("Boxes") { click(boxes); await pause(0.9); click(boxes); await pause(1) }
+                guard let row = drawer.row, let clips = drawer.cell("Clips") else { bad.append("第 \(i) 次找不到 Clips"); click(away); await pause(2); continue }
+                click(clips)
+                let shown = await wait(4) { bubble().map { (-14...6).contains($0.frame.minY - row.frame.maxY) && abs($0.frame.midX - clips.x) < 60 } == true }
+                if shown == nil { bad.append("第 \(i) 次气泡在 \(bubble().map { "\($0.frame)" } ?? "没有")，那一条在 \(row.frame)") }
+                await pause(0.5); click(away); _ = await wait(2) { left().isEmpty && bubble() == nil }; await pause(0.8)
+                if drawer.row != nil { click(away); await pause(1) }
+            }
+            check("\(mode)：菜单和气泡换着开 5 次，气泡次次都在那一条下面", bad.isEmpty, bad.joined(separator: "；"))
+        }
         /// 慢的电脑上，App 头一次弹气泡要两秒多。用户还等着，那一条就不能先收，气泡来了照样放到下面
         func patient(_ mode: String) async {
             delay(2.3); click(spot); _ = await wait(1) { drawer.row != nil }; await pause(1.5)
@@ -179,6 +232,9 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
 
         move(away); await pause(1)
         await tour("普通桌面")
+        await wallpaper()
+        await back()
+        await again("普通桌面")
         await patient("普通桌面")
         let full = Process(); full.executableURL = URL(fileURLWithPath: "/usr/bin/open"); full.arguments = [CommandLine.arguments[1]]; try full.run(); full.waitUntilExit()
         await pause(5)
@@ -219,7 +275,7 @@ final class Eye<Seen: Equatable & Sendable>: @unchecked Sendable {
         func leave() async { click(away); let gone = await wait(3) { left().isEmpty && panel() == nil && bubble() == nil }; await pause(1); check("点别处，全收干净", gone != nil && drawer.closed == 4, "收着 \(drawer.closed) 个，\(left())") }
         click(spot); await pause(1.5)
         check("全屏的菜单栏收走了", await showBar(false)); await pause(0.5)
-        check("菜单栏收走以后，上面没有留下盖着的画面", !left().contains { $0.frame.minY < 30 }, "\(left())")
+        check("菜单栏收走以后，上面没有留下盖着的画面", !left().contains { $0.layer > 0 && $0.frame.minY < 30 }, "\(left())")
         await clickHidden("Stats") { isUnder(panel(), $0, 2...8) }
         await clickHidden("Clips") { isUnder(bubble(), $0, -14...6) }
         await clickHidden("Stats") { isUnder(panel(), $0, 2...8) }

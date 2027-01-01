@@ -37,7 +37,7 @@ fake() { # fake <名字> <类型> <图案>
 PLIST
     codesign --force --sign - "$app" 2>/dev/null
 }
-fake Stats wide -; fake Boxes menu shippingbox.fill; fake Cloud menu cloud.fill; fake Clips popover doc.on.clipboard; fake Chat menu message.fill; fake Music menu music.note; fake Full full -; fake Notch notch -
+fake Stats wide -; fake Boxes menu shippingbox.fill; fake Cloud menu cloud.fill; fake Clips popover doc.on.clipboard; fake Chat menu message.fill; fake Music menu music.note; fake Full full -; fake Plain plain -; fake Notch notch -
 
 # 用户要亲手给的权限，这里直接写进去
 for service in Accessibility PostEvent ScreenCapture SystemPolicyAllFiles; do
@@ -50,7 +50,7 @@ defaults write com.apple.universalaccess reduceMotion -bool false || true
 defaults write -g NSAutomaticWindowAnimationsEnabled -bool true
 echo "减弱动态效果：$(defaults read com.apple.universalaccess reduceMotion 2>/dev/null || echo 没设)"
 for name in Stats Boxes Cloud Clips Chat Music; do open -g "$T/$name.app"; sleep 0.5; done; sleep 3
-if [[ "${NOTCH:-0}" == 1 ]]; then open "$T/Notch.app"; sleep 1; fi
+if [[ "${NOTCH:-0}" == 1 ]]; then open "$T/Notch.app"; else open -g "$T/Plain.app"; fi; sleep 1
 rm -rf $APP; ditto build/BarDrawer.app $APP; mkdir -p "$HOME_DIR"
 echo '{"arrangement":{"keep":["lab.fake.chat","lab.fake.music"],"fold":["lab.fake.boxes","lab.fake.cloud","lab.fake.clips","lab.fake.stats"],"never":[]},"enabled":true,"welcomed":true,"autoFold":0,"style":"below"}' > "$HOME_DIR/settings.json"
 open -g $APP; sleep 4

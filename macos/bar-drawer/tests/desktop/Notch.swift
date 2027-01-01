@@ -84,8 +84,8 @@ private enum Room { case fits, unsure, none }
         let away = CGPoint(x: 300, y: screen.height - 200)
         var spot: CGPoint { CGPoint(x: handle.midX, y: 12) }
 
-        func left() -> [Window] { windows().filter { $0.pid == drawer.pid && $0.layer > 24 && $0.frame.width > 60 } }
-        func panel() -> Window? { windows().first { $0.pid == stats && $0.layer > 24 && $0.frame.height > 200 } }
+        func left() -> [Window] { windows().filter { $0.pid == drawer.pid && ($0.layer > 24 || $0.layer < 0) && $0.frame.width > 60 } }
+        func panel() -> Window? { windows().first { $0.pid == stats && $0.layer >= 24 && $0.frame.height > 200 } }
         func bubble() -> Window? { windows().first { $0.pid == clips && $0.layer > 24 && $0.frame.height > 100 } }
         func menu(below row: Window?) -> Window? {
             let minY = row?.frame.maxY ?? 30

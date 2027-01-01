@@ -116,7 +116,7 @@ private func resourceSnapshot(pid: pid_t) -> (rssKB: Int, drawerWins: Int, drawe
         // 折栏图标左边那一截本来是空的。常驻的 App 重开以后，折栏图标会换位置，取这一段里它到过的最左边
         var leftmost = initialHandle.minX
         func noteHandle() { if let x = drawer.handle?.minX, x > 460 { leftmost = min(leftmost, x) } }
-        func drawerLeftovers() -> [Window] { let pid = process(Drawer.id); return windows().filter { $0.pid == pid && $0.layer >= 24 && ($0.frame.width > 50 || $0.frame.height > 35) } }
+        func drawerLeftovers() -> [Window] { let pid = process(Drawer.id); return windows().filter { $0.pid == pid && ($0.layer >= 24 || $0.layer < 0) && ($0.frame.width > 50 || $0.frame.height > 35) } }
         func fakeLeftovers() -> [(String, Window)] {
             let wins = windows()
             return allFakeIDs.flatMap { id -> [(String, Window)] in
