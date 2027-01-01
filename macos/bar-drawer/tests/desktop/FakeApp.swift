@@ -47,17 +47,17 @@ import AppKit
         new.orderFrontRegardless(); panel = new
         monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in MainActor.assumeIsolated { if self?.panel != nil { self?.togglePanel() } } }
     }
-    /// 占满左上角菜单栏到约 550 处，让系统自己也放不下 Stats，只有常驻图标让位后才放得下
+    /// 占满左上角菜单栏到约 550 处，让系统自己也放不下 Stats，只有常驻图标让位后才放得下。
+    /// 测试打个招呼（lab.fake.longer），菜单就再长一截，谁让位都放不下。换一个菜单更长的 App 不行：后开的抢不到前台
     private func makeNotchWall() {
         NSApp.setActivationPolicy(.regular)
         let bar = NSMenu()
-        for title in ["Notch", "File", "Edit", "View", "Navigate", "Editor", "Product", "Window", "Help"] {
-            let top = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-            let sub = NSMenu(title: title)
-            sub.addItem(withTitle: "Item", action: nil, keyEquivalent: "")
-            top.submenu = sub
-            bar.addItem(top)
+        func add(_ title: String) {
+            let top = NSMenuItem(title: title, action: nil, keyEquivalent: ""), sub = NSMenu(title: title)
+            sub.addItem(withTitle: "Item", action: nil, keyEquivalent: ""); top.submenu = sub; bar.addItem(top)
         }
+        for title in ["Notch", "File", "Edit", "View", "Navigate", "Editor", "Product", "Window", "Help"] { add(title) }
+        DistributedNotificationCenter.default().addObserver(forName: .init("lab.fake.longer"), object: nil, queue: .main) { _ in MainActor.assumeIsolated { add("Extensions") } }
         NSApp.mainMenu = bar
         let new = NSWindow(contentRect: NSRect(x: 80, y: 120, width: 450, height: 350), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         new.title = "Notch"

@@ -1,6 +1,7 @@
 // 刘海屏 + 菜单栏很满的真桌面测试：每轮先等紫点灭掉，再点折栏并打开目标。
 // 场景一：让位后放得下 Stats（5 轮）、Clips（2 轮）、Boxes（2 轮）。
-// 场景二：常驻加一个无开关记录的 125 点宽图标，让位后仍放不下 Stats，按系统版本校验走「不看画面」或按「«」打开。
+// 场景二：常驻加一个无开关记录的 125 点宽图标，让位后两个仍放不下，系统会藏起一个，藏谁不固定。两种都得打得开，折栏说的还得和实际一致。
+// 场景三：前台 App 的菜单很长，谁让位都放不下 Stats，一定走兜底：27.3 起按「«」，以前「不看画面」。
 import AppKit
 
 /// 窗口列表里还有没有系统录屏紫点（Window Server 的 StatusIndicator）
@@ -44,6 +45,8 @@ private func spawnFixed(_ fakePath: String, width: Int) -> Process {
 }
 
 private enum Target: String { case stats = "Stats", clips = "Clips", boxes = "Boxes" }
+/// 别人都让了位以后，放不放得下：放得下、系统会藏起一个但不一定是它、一定放不下
+private enum Room { case fits, unsure, none }
 
 @main struct Notch {
     nonisolated(unsafe) static var failed = 0
@@ -168,9 +171,10 @@ private enum Target: String { case stats = "Stats", clips = "Clips", boxes = "Bo
             }
         }
 
-        /// 执行一轮测试：overflow=true 时校验溢出兜底路径（27.3+ 走按「«」，27.3 以前走「不看画面」）
-        func runRound(_ tag: String, target: Target, openLimit: Double, checkCalm: Bool, overflow: Bool, extraPID: pid_t = 0) async {
+        /// 执行一轮测试。放不下时校验兜底路径（27.3+ 走按「«」，27.3 以前走「不看画面」）
+        func runRound(_ tag: String, target: Target, openLimit: Double, checkCalm: Bool, room: Room, extraPID: pid_t = 0) async {
             print("== \(tag)"); fflush(stdout)
+            var place: CGRect?, edge = 560.0 // 开着的时候，系统说它在哪、左边菜单到哪。藏着的报在菜单底下
             let failedBefore = failed
             await waitDotOff(tag)
             handle = drawer.handle ?? handle
@@ -196,6 +200,7 @@ private enum Target: String { case stats = "Stats", clips = "Clips", boxes = "Bo
                     check("\(tag)：\(Int(openLimit)) 秒内在那一条正下方打开 \(target.rawValue)", onTime,
                           opened.map { ms(clickAt, $0) + (onTime ? "" : "（超过 \(Int(openLimit)) 秒）") } ?? openDetail(target, row: row))
                     await pause(0.6)
+                    place = drawer.icon(stats); edge = max(560, menuBarRightEdge(wall) ?? 0)
                 } else {
                     check("\(tag)：找得到 \(target.rawValue) 那一格", false)
                 }
@@ -217,14 +222,16 @@ private enum Target: String { case stats = "Stats", clips = "Clips", boxes = "Bo
             let roundTrace = Array(allTrace[from...])
             let badLines = roundTrace.filter { line in forbidden.contains { line.localizedCaseInsensitiveContains($0) } }
             check("\(tag)：折栏日志不含「没盖住」「停手」「crowded」", badLines.isEmpty, badLines.joined(separator: " | "))
-            if overflow {
+            if room != .fits {
                 let wantArrow = ProcessInfo.processInfo.isOperatingSystemAtLeast(OperatingSystemVersion(majorVersion: 27, minorVersion: 3, patchVersion: 0))
-                let marker = wantArrow ? "系统的「«」" : "不看画面"
-                let label = wantArrow ? "让位仍放不下时走了按「«」" : "让位仍放不下时走了「不看画面」"
-                let matched = roundTrace.filter { $0.contains(marker) }
-                check("\(tag)：\(label)", !matched.isEmpty, matched.joined(separator: " | "))
+                let isShown = place.map { $0.minX >= edge } == true, said = roundTrace.contains { $0.contains("lab.fake.stats 露出来了") }
+                let matched = roundTrace.filter { $0.contains(wantArrow ? "系统的「«」" : "不看画面") }
+                let fact = "系统说它在 \(place.map { "\(Int($0.minX))–\(Int($0.maxX))" } ?? "没报")，\(isShown ? "露着" : "藏着")；折栏\(said ? "说露出来了" : matched.first.map { "走了兜底：\($0)" } ?? "没走兜底")"
+                // 它替用户按了「«」以后也会露出来，所以露着时两种说法都对
+                check("\(tag)：折栏说的和实际一致", isShown ? said || !matched.isEmpty : !said && !matched.isEmpty, fact)
+                if room == .none { check("\(tag)：谁让位都放不下，走了兜底", !matched.isEmpty && (wantArrow || !isShown), fact) }
             }
-            if failed > failedBefore || overflow {
+            if failed > failedBefore || room != .fits {
                 print("-- \(tag) 折栏日志（\(roundTrace.count) 条）：")
                 for line in roundTrace { print("   ", line) }
                 fflush(stdout)
@@ -238,10 +245,10 @@ private enum Target: String { case stats = "Stats", clips = "Clips", boxes = "Bo
         // 场景一：让位后放得下 Stats（5 轮）、Clips（2 轮）、Boxes（2 轮）
         let plan: [Target] = [.stats, .stats, .stats, .stats, .stats, .clips, .clips, .boxes, .boxes]
         for (i, target) in plan.enumerated() {
-            await runRound("第\(i + 1)轮-\(target.rawValue)", target: target, openLimit: 2.0, checkCalm: true, overflow: false)
+            await runRound("第\(i + 1)轮-\(target.rawValue)", target: target, openLimit: 3.0, checkCalm: true, room: .fits) // 云主机有时很慢，快慢要在真机上看
         }
 
-        // 场景二：常驻加一个没有开关记录的 125 点宽图标，让位以后仍放不下 Stats，校验兜底路径并打开
+        // 场景二：常驻加一个没有开关记录的 125 点宽图标，让位以后两个仍放不下，系统藏起一个
         print("== 场景二：加入无开关记录的 125 点常驻宽图标")
         let fixed = spawnFixed(fakePath, width: 125)
         _ = await wait(3.0) { drawer.icon(fixed.processIdentifier) != nil }
@@ -249,11 +256,19 @@ private enum Target: String { case stats = "Stats", clips = "Clips", boxes = "Bo
         print("== 无开关宽图标位置=\(drawer.icon(fixed.processIdentifier).map { "\($0)" } ?? "未见到") 折栏=\(drawer.handle.map { "\($0)" } ?? "无")")
         fflush(stdout)
         for k in 1...2 {
-            await runRound("溢出第\(k)轮-Stats", target: .stats, openLimit: 4.0, checkCalm: false, overflow: true, extraPID: fixed.processIdentifier)
+            await runRound("溢出第\(k)轮-Stats", target: .stats, openLimit: 4.0, checkCalm: false, room: .unsure, extraPID: fixed.processIdentifier)
         }
         // exit 不会执行 defer，这里显式停掉子进程，避免残留占着管道
         fixed.terminate()
         fixed.waitUntilExit()
+
+        // 场景三：前台 App 的菜单再长一截，谁让位都放不下 Stats
+        DistributedNotificationCenter.default().postNotificationName(.init("lab.fake.longer"), object: nil, userInfo: nil, deliverImmediately: true)
+        _ = await wait(5.0) { (menuBarRightEdge(wall) ?? 0) > 612 }
+        await pause(1.5)
+        let edge = menuBarRightEdge(wall) ?? 0, rest = drawer.handle?.minX ?? 0
+        check("场景三：菜单够长，折栏和常驻的又还放得下", edge > 612 && edge < rest - 8, "菜单到 \(Int(edge))，折栏在 \(Int(rest))")
+        for k in 1...2 { await runRound("菜单很长第\(k)轮-Stats", target: .stats, openLimit: 4.0, checkCalm: false, room: .none) }
 
         let allBad = drawer.trace.filter { line in forbidden.contains { line.localizedCaseInsensitiveContains($0) } }
         check("全程日志不含「没盖住」「停手」「crowded」", allBad.isEmpty, allBad.prefix(6).joined(separator: " | "))
