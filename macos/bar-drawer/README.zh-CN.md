@@ -2,7 +2,7 @@
 <h1 align="center">折栏 BarDrawer</h1>
 <p align="center"><b>Fuck Bartender —— 这就是开源版的 Bartender。</b></p>
 <p align="center">
-  <a href="https://github.com/huangdaoxu/deskcraft/releases/download/bar-drawer-v0.1.2/BarDrawer-0.1.2.zip"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-%E6%8A%98%E6%A0%8F-0A84FF?style=for-the-badge&logo=apple&logoColor=white" alt="下载折栏"></a>
+  <a href="https://github.com/huangdaoxu/deskcraft/releases/download/bar-drawer-v0.1.3/BarDrawer-0.1.3.dmg"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-%E6%8A%98%E6%A0%8F-0A84FF?style=for-the-badge&logo=apple&logoColor=white" alt="下载折栏"></a>
 </p>
 <p align="center">macOS 27 及以上 · Apple 芯片 · 约 2 MB · 免费开源</p>
 <p align="center"><a href="./README.md">English</a> · 简体中文 · <a href="../../README.zh-CN.md">DeskCraft 的其他工具</a></p>
@@ -38,11 +38,15 @@ Bartender 收费，也不开源。出了问题只能等它更新，macOS 一升�
 
 ### 直接下载
 
-1. [下载折栏](https://github.com/huangdaoxu/deskcraft/releases/download/bar-drawer-v0.1.2/BarDrawer-0.1.2.zip)，解压后把 BarDrawer 拖进「应用程序」。
-2. 打开它。macOS 会说无法验证开发者，因为折栏没有买苹果的开发者证书。点「完成」，再到「系统设置 → 隐私与安全性」，往下找到折栏，点「仍要打开」。只需要这一次。
+1. [下载折栏](https://github.com/huangdaoxu/deskcraft/releases/download/bar-drawer-v0.1.3/BarDrawer-0.1.3.dmg)，打开后把 BarDrawer 拖到旁边的「应用程序」上。
+2. 到「应用程序」里打开它。macOS 会说无法验证开发者，因为折栏没有买苹果的开发者证书。点「完成」，再到「系统设置 → 隐私与安全性」，往下找到折栏，点「仍要打开」。
 3. 跟着欢迎页走完，把图标拖进「收进折栏」。
 
-下载的包是 GitHub 用这个仓库的源码自动编译的，过程在 [Actions](https://github.com/huangdaoxu/deskcraft/actions/workflows/bar-drawer.yml) 里都能看到。更新到新版本后，macOS 会要你把下面的权限重新允许一次。
+下载的包是 GitHub 用这个仓库的源码自动编译的，过程在 [Actions](https://github.com/huangdaoxu/deskcraft/actions/workflows/bar-drawer.yml) 里都能看到。
+
+**更新：** 先退出折栏，再用同样的办法装上新版，问到时选「替换」。设置和权限都还在，「仍要打开」可能要再点一次。
+
+从 0.1.2 或更早的版本更新，权限要最后重新给一次，因为 0.1.3 换了签名。到「系统设置 → 隐私与安全性」，在「录屏」和「系统与 App 保护覆盖」里，先用 **–** 删掉旧的折栏（它看着是开的，其实已经不算数了），再照折栏的提示允许。
 
 ### 自己编译
 

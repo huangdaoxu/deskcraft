@@ -35,7 +35,7 @@ PLIST
 fake Stats wide -; fake Boxes menu shippingbox.fill; fake Cloud menu cloud.fill; fake Clips popover doc.on.clipboard; fake Chat menu message.fill; fake Music menu music.note; fake Full full -; fake Plain plain -; fake Notch notch -
 
 # 用户要亲手给的权限，这里直接写进去。给的是「这个标识加这张证书」，不是这一份程序，和从上一版更新过来的用户一样：签名不对，权限就不算数
-DMG="$(ls build/BarDrawer-*.dmg)" WHO=NULL
+DMG="$(ls -t build/BarDrawer-*.dmg | head -1)" WHO=NULL
 if [[ "$DMG" != *-unsigned.dmg ]]; then bash ../release/identity.sh com.local.BarDrawer | csreq -r- -b $T/who; WHO="X'$(xxd -p $T/who | tr -d '\n')'"; fi
 for service in Accessibility PostEvent ScreenCapture SystemPolicyAllFiles; do
     sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, flags, last_modified) VALUES ('kTCCService$service', 'com.local.BarDrawer', 0, 2, 4, 1, $WHO, 0, strftime('%s','now'));"

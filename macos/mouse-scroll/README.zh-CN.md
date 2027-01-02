@@ -2,7 +2,7 @@
 <h1 align="center">MouseScroll</h1>
 <p align="center"><b>鼠标滚轮和触控板，各走各的方向。</b></p>
 <p align="center">
-  <a href="https://github.com/huangdaoxu/deskcraft/releases/download/mouse-scroll-v1.0.0/MouseScroll-1.0.0.zip"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-MouseScroll-0A84FF?style=for-the-badge&logo=apple&logoColor=white" alt="下载 MouseScroll"></a>
+  <a href="https://github.com/huangdaoxu/deskcraft/releases/download/mouse-scroll-v1.0.1/MouseScroll-1.0.1.dmg"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-MouseScroll-0A84FF?style=for-the-badge&logo=apple&logoColor=white" alt="下载 MouseScroll"></a>
 </p>
 <p align="center">macOS 13 及以上 · Apple 芯片和 Intel 都行 · 不到 1 MB · 免费开源</p>
 <p align="center"><a href="./README.md">English</a> · 简体中文 · <a href="../../README.zh-CN.md">DeskCraft 的其他工具</a></p>
@@ -28,14 +28,16 @@ MouseScroll 只把鼠标滚轮反过来，触控板一点不动。
 
 ## 安装
 
-1. [下载 MouseScroll](https://github.com/huangdaoxu/deskcraft/releases/download/mouse-scroll-v1.0.0/MouseScroll-1.0.0.zip)，解压后拖进「应用程序」。
-2. 打开它。macOS 会说无法验证开发者，因为 MouseScroll 没有买苹果的开发者证书。点「完成」，再到「系统设置 → 隐私与安全性」，往下找到 MouseScroll，点「仍要打开」。只需要这一次。
+1. [下载 MouseScroll](https://github.com/huangdaoxu/deskcraft/releases/download/mouse-scroll-v1.0.1/MouseScroll-1.0.1.dmg)，打开后把它拖到旁边的「应用程序」上。
+2. 到「应用程序」里打开它。macOS 会说无法验证开发者，因为 MouseScroll 没有买苹果的开发者证书。点「完成」，再到「系统设置 → 隐私与安全性」，往下找到 MouseScroll，点「仍要打开」。
 3. 在 MouseScroll 的窗口里点「**打开系统设置授权**」，允许它：
    - **macOS 27.3 及以上：** 在「系统与App保护覆盖」里点 **+**，选 MouseScroll。系统弹框时点「**覆盖系统保护**」，别点蓝色的「选取App」，不然在有的软件里不起作用。再按提示确认。
    - **更早的系统：** 在「辅助功能」里打开 MouseScroll 的开关。
 4. 窗口里的灯变绿就好了。系统设置里的「自然滚动」保持打开，鼠标和触控板就都顺手了。
 
-更新到新版本后，macOS 可能会再要一次权限。要是一直显示「等待系统授权」，就在那个列表里用 **–** 删掉 MouseScroll，再加一次。
+**更新：** 先退出 MouseScroll，再用同样的办法装上新版，问到时选「替换」。设置和权限都还在，「仍要打开」可能要再点一次。
+
+从 1.0.0 更新，权限要最后重新给一次，因为 1.0.1 换了签名：在第 3 步的列表里，先用 **–** 删掉旧的 MouseScroll（它看着是开的，其实已经不算数了），再加一次。
 
 ## 为什么要这个权限
 

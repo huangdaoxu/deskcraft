@@ -10,7 +10,7 @@ APP=/Applications/MouseScroll.app BIN=/Applications/MouseScroll.app/Contents/Mac
 mkdir -p build/tests
 hdiutil attach "$DMG" -nobrowse -readonly -mountpoint $VOLUME >/dev/null
 trap 'hdiutil detach $VOLUME -force -quiet' EXIT
-[[ "$(readlink $VOLUME/Applications)" == /Applications && -s $VOLUME/.DS_Store && -s $VOLUME/.background/background.tiff ]] # 安装窗口要用的都在
+[[ "$(readlink $VOLUME/Applications)" == /Applications && -s $VOLUME/.DS_Store && -s $VOLUME/.background/background.tiff ]] || { echo "失败 安装窗口缺东西" >&2; exit 1; }
 rm -rf "$APP"; ditto $VOLUME/MouseScroll.app "$APP"
 codesign --verify --strict "$APP"
 echo "系统 $(sw_vers -productVersion)（$(uname -m)）。包里有 $(lipo -archs "$BIN")，最低系统 $(vtool -show-build "$BIN" | awk '$1 == "minos" {print $2}' | sort -u | tr '\n' ' ')"

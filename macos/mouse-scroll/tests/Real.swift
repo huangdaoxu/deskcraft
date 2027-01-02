@@ -47,11 +47,14 @@ final class Pad: NSView {
         func same(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) < 0.01 }
 
         // 还在安装窗口里就打开：只请用户先拖走，什么都不做
-        let early = try? await NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: CommandLine.arguments[2]), configuration: .init()); await pause(2)
-        let asked = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []).contains { $0[kCGWindowOwnerPID as String] as? pid_t == early?.processIdentifier }
+        let open = Process(); open.executableURL = URL(fileURLWithPath: "/usr/bin/open"); open.arguments = [CommandLine.arguments[2]]; try? open.run()
+        func asks() -> Bool { (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []).contains { $0[kCGWindowOwnerName as String] as? String == "MouseScroll" } }
+        for _ in 0..<25 where !asks() { await pause(0.2) }
+        let asked = asks()
         var now = await scroll(.line, up: 3)
         check("在安装窗口里打开：请用户先拖走，滚轮不动", asked && same(now.y, wheel.y), "\(now.y)")
-        early?.forceTerminate(); for _ in 0..<25 where copies > 0 { await pause(0.2) }
+        for app in NSWorkspace.shared.runningApplications where app.bundleIdentifier == "com.local.MouseScroll" { app.forceTerminate() }
+        for _ in 0..<25 where copies > 0 { await pause(0.2) }
 
         // 打开它
         let opened = try? await NSWorkspace.shared.openApplication(at: tool.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent(), configuration: .init())
