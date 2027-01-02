@@ -2,7 +2,7 @@
 <h1 align="center">MouseScroll</h1>
 <p align="center"><b>The mouse wheel one way, the trackpad the other.</b></p>
 <p align="center">
-  <a href="https://github.com/huangdaoxu/deskcraft/releases/download/mouse-scroll-v1.0.0/MouseScroll-1.0.0.zip"><img src="https://img.shields.io/badge/Download-MouseScroll-0A84FF?style=for-the-badge&logo=apple&logoColor=white" alt="Download MouseScroll"></a>
+  <a href="https://github.com/huangdaoxu/deskcraft/releases/download/mouse-scroll-v1.0.1/MouseScroll-1.0.1.dmg"><img src="https://img.shields.io/badge/Download-MouseScroll-0A84FF?style=for-the-badge&logo=apple&logoColor=white" alt="Download MouseScroll"></a>
 </p>
 <p align="center">macOS 13 or later · Apple silicon and Intel · under 1 MB · free and open source</p>
 <p align="center">English · <a href="./README.zh-CN.md">简体中文</a> · <a href="../../README.md">More tools from DeskCraft</a></p>
@@ -28,14 +28,16 @@ MouseScroll reverses only the mouse wheel. Your trackpad stays exactly as it is.
 
 ## Install
 
-1. [Download MouseScroll](https://github.com/huangdaoxu/deskcraft/releases/download/mouse-scroll-v1.0.0/MouseScroll-1.0.0.zip), unzip it, and drag it into Applications.
-2. Open it. macOS will say it can't verify the developer, because MouseScroll isn't signed with a paid Apple certificate. Click Done, open System Settings → Privacy & Security, scroll down to MouseScroll, and click Open Anyway. You only do this once.
+1. [Download MouseScroll](https://github.com/huangdaoxu/deskcraft/releases/download/mouse-scroll-v1.0.1/MouseScroll-1.0.1.dmg), open it, and drag MouseScroll onto Applications next to it.
+2. Open it from Applications. macOS stops it and says Apple could not verify it is free of malware, because MouseScroll isn't signed with a paid Apple certificate. Click Done, not the blue Move to Trash. Then open System Settings → Privacy & Security, scroll down to MouseScroll, and click Open Anyway. Click it once more in the box that appears, and confirm with your password or Touch ID.
 3. In the MouseScroll window, click **Open System Settings** and allow it:
    - **macOS 27.3 or later:** in System & App Protection Override, click **+** and choose MouseScroll. When macOS asks, pick **Override System Protections**, not the blue button for choosing apps, or it won't work everywhere. Then confirm.
    - **Earlier versions:** in Accessibility, turn on MouseScroll.
 4. The light in the window turns green. Leave Natural Scrolling on in System Settings, and both devices now scroll the way you expect.
 
-After you update to a new version, macOS may ask for that permission again. If MouseScroll keeps waiting for it, remove MouseScroll from the list with **–** and add it again.
+**Updating:** quit MouseScroll, install the new version the same way, and choose Replace. Your settings and permission stay. You may have to click Open Anyway again.
+
+Coming from 1.0.0, allow the permission one last time, because 1.0.1 is signed differently: in the list from step 3, first remove the old MouseScroll with **–** (it looks switched on but no longer counts), then add it again.
 
 ## Why it needs that permission
 

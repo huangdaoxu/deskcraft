@@ -5,8 +5,8 @@
 
 | | What it fixes | Download |
 | :---: | :--- | :--- |
-| <img src="./macos/bar-drawer/images/icon.png" width="48" alt=""> | **[BarDrawer](#bardrawer)**<br>Too many menu bar icons, and the notch hides half of them | **[Download BarDrawer](https://github.com/huangdaoxu/deskcraft/releases/download/bar-drawer-v0.1.2/BarDrawer-0.1.2.zip)**<br>macOS 27 or later, Apple silicon |
-| <img src="./macos/mouse-scroll/images/icon.png" width="48" alt=""> | **[MouseScroll](#mousescroll)**<br>The mouse wheel or the trackpad always scrolls the wrong way | **[Download MouseScroll](https://github.com/huangdaoxu/deskcraft/releases/download/mouse-scroll-v1.0.0/MouseScroll-1.0.0.zip)**<br>macOS 13 or later, Apple silicon and Intel |
+| <img src="./macos/bar-drawer/images/icon.png" width="48" alt=""> | **[BarDrawer](#bardrawer)**<br>Too many menu bar icons, and the notch hides half of them | **[Download BarDrawer](https://github.com/huangdaoxu/deskcraft/releases/download/bar-drawer-v0.1.3/BarDrawer-0.1.3.dmg)**<br>macOS 27 or later, Apple silicon |
+| <img src="./macos/mouse-scroll/images/icon.png" width="48" alt=""> | **[MouseScroll](#mousescroll)**<br>The mouse wheel or the trackpad always scrolls the wrong way | **[Download MouseScroll](https://github.com/huangdaoxu/deskcraft/releases/download/mouse-scroll-v1.0.1/MouseScroll-1.0.1.dmg)**<br>macOS 13 or later, Apple silicon and Intel |
 
 ## BarDrawer
 
@@ -22,7 +22,7 @@ Fold the menu bar icons you don't need to see behind a single one. Click it and 
 - It only flips switches macOS already has, so a system upgrade is less likely to break it.
 - Quit it, and every icon goes back where it was.
 
-**[Download BarDrawer](https://github.com/huangdaoxu/deskcraft/releases/download/bar-drawer-v0.1.2/BarDrawer-0.1.2.zip)** · [Guide](./macos/bar-drawer/README.md)
+**[Download BarDrawer](https://github.com/huangdaoxu/deskcraft/releases/download/bar-drawer-v0.1.3/BarDrawer-0.1.3.dmg)** · [Guide](./macos/bar-drawer/README.md)
 
 ## MouseScroll
 
@@ -41,13 +41,15 @@ macOS has one Natural Scrolling switch for both, so one of them is always backwa
 - Scroll, and it tells you whether that was the mouse or the trackpad.
 - Set it once. It opens at login and stays out of the way.
 
-**[Download MouseScroll](https://github.com/huangdaoxu/deskcraft/releases/download/mouse-scroll-v1.0.0/MouseScroll-1.0.0.zip)** · [Guide](./macos/mouse-scroll/README.md)
+**[Download MouseScroll](https://github.com/huangdaoxu/deskcraft/releases/download/mouse-scroll-v1.0.1/MouseScroll-1.0.1.dmg)** · [Guide](./macos/mouse-scroll/README.md)
 
 ## First time opening one
 
-1. Unzip the download and drag the app into Applications.
-2. Open it. macOS says it can't verify the developer, because these tools aren't signed with a paid Apple certificate. Click Done.
-3. Open System Settings → Privacy & Security, scroll down, and click Open Anyway.
+1. Open the download and drag the app onto Applications next to it.
+2. Open the app from Applications. macOS stops it and says Apple could not verify it is free of malware, because these tools aren't signed with a paid Apple certificate. Click Done, not the blue Move to Trash.
+3. Open System Settings → Privacy & Security, scroll down, and click Open Anyway. Click Open Anyway once more in the box that appears, and confirm with your password or Touch ID.
+
+To update, do the same with the new version. Your settings and permissions stay.
 
 Prefer not to? Build it yourself with one command. Each guide shows how, and macOS doesn't block apps you built yourself.
 
@@ -58,6 +60,7 @@ These tools need powerful permissions, so you should be able to check them.
 - **Read the code.** It's all here, in plain Swift with no third-party libraries. MouseScroll is about 800 lines.
 - **They never go online.** No account, no statistics, no background updates.
 - **The download is the file that was tested.** GitHub builds it from this code, tries it out on its own Macs, and only then publishes that same file. [Every run is public](https://github.com/huangdaoxu/deskcraft/actions).
+- **Impostors don't get your permissions.** Every version is signed with the same certificate, which is how macOS knows an update is still the same tool. We made the certificate ourselves, and [it's public](./macos/release/certificate.pem).
 
 ## What should be fixed next?
 
@@ -72,7 +75,8 @@ If one of these tools helped you, a ⭐ helps other people find it.
 deskcraft/
 ├── macos/
 │   ├── bar-drawer/        # Folds menu bar icons
-│   └── mouse-scroll/      # Reverses only the mouse wheel
+│   ├── mouse-scroll/      # Reverses only the mouse wheel
+│   └── release/           # Signs downloads and packs them as a dmg
 ├── windows/               # Nothing here yet
 └── .github/workflows/     # Builds, tests and releases
 ```
@@ -82,7 +86,7 @@ Each tool has its own folder with its source, tests and a build script, and work
 1. A folder in `macos/` or `windows/`, named in lowercase with hyphens.
 2. `README.md` and `README.zh-CN.md`: what it's for, which permissions it needs and why, how to install, use and remove it.
 3. A script that builds it with one command, such as `build.sh` or `build.ps1`.
-4. For a download: a workflow that builds and tests it, and publishes that same file when a tag is pushed.
+4. For a download: `macos/release/package.sh` to sign it and pack it as a dmg, and a workflow that builds and tests it, and publishes that same file when a tag is pushed.
 5. An entry in both READMEs in this folder.
 
 </details>

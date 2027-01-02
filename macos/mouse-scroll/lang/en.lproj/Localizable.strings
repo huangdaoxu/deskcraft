@@ -41,6 +41,10 @@
 "退出 MouseScroll" = "Quit MouseScroll";
 "MouseScroll 设置" = "MouseScroll Settings";
 
+/* 没拖进「应用程序」就打开 */
+"请先把 MouseScroll 拖进「应用程序」" = "Drag MouseScroll into Applications First";
+"在这里直接打开，macOS 记不住给它的权限，登录时也启动不了。拖过去，再从「应用程序」里打开就好。" = "If you open it from here, macOS won't remember its permission and it can't open at login. Drag it into Applications, then open it from there.";
+
 /* 命令行 */
 "cli.help" = "Usage: MouseScroll <command>
   status               Is it running, and what are the settings

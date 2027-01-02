@@ -2,14 +2,14 @@
 # 编译折栏。
 #   ./build.sh              编译到 build/BarDrawer.app
 #   ./build.sh --install    编译并装到 /Applications（先让旧版放回图标）
-#   ./build.sh --package    编译并打成 build/BarDrawer-版本号.zip，给别人下载用
+#   ./build.sh --package    编译并打成 build/BarDrawer-版本号.dmg，给别人下载用
 #   ./build.sh --uninstall  卸载（先放回图标）
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_NAME="BarDrawer"
 BUNDLE_ID="com.local.BarDrawer"
-VERSION="0.1.2"
+VERSION="0.1.3"
 BUILD_DIR="$PROJECT_DIR/build"
 APP_BUNDLE="$BUILD_DIR/$APP_NAME.app"
 CONTENTS_DIR="$APP_BUNDLE/Contents"
@@ -139,11 +139,11 @@ cat > "$CONTENTS_DIR/Info.plist" <<EOF
 EOF
 
 say "==> 4. 签名..." "==> 4. Signing..."
-if [[ -n "${SIGN_ID:-}" ]]; then # 有证书的话：SIGN_ID=证书名 ./build.sh
+if [[ "${1:-}" == "--package" ]]; then
+    # 给别人下载的，用固定的证书签，再打成 dmg。更新后权限还在，别的程序也冒充不了
+    DMG="$("$PROJECT_DIR/../release/package.sh" "$APP_BUNDLE" "$BUNDLE_ID" "$VERSION")"
+elif [[ -n "${SIGN_ID:-}" ]]; then # 有证书的话：SIGN_ID=证书名 ./build.sh
     codesign --force --sign "$SIGN_ID" --identifier "$BUNDLE_ID" "$APP_BUNDLE"
-elif [[ "${1:-}" == "--package" ]]; then
-    # 给别人下载的，只认这一份程序，别的程序冒充不了。代价是每次更新后要重新允许权限
-    codesign --force --sign - --identifier "$BUNDLE_ID" "$APP_BUNDLE"
 else
     # 自己编译自己用的，只认标识，重新编译后不用再允许一次权限。代价是本机上别的程序冒用这个标识，也会继承这些权限
     codesign --force --sign - --identifier "$BUNDLE_ID" --requirements "=designated => identifier \"$BUNDLE_ID\"" "$APP_BUNDLE"
@@ -160,8 +160,5 @@ if [[ "${1:-}" == "--install" ]]; then
     ditto "$APP_BUNDLE" "$INSTALLED"
     say "==> 安装完成，在「应用程序」里打开折栏即可。" "==> Installed. Open BarDrawer from Applications."
 elif [[ "${1:-}" == "--package" ]]; then
-    ZIP="$BUILD_DIR/$APP_NAME-$VERSION.zip"
-    rm -f "$ZIP"
-    ditto -c -k --keepParent "$APP_BUNDLE" "$ZIP"
-    say "==> 打好包: $ZIP" "==> Packaged: $ZIP"
+    say "==> 打好包: $DMG" "==> Packaged: $DMG"
 fi

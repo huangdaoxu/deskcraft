@@ -2,7 +2,7 @@
 <h1 align="center">BarDrawer</h1>
 <p align="center"><b>Fuck Bartender. This is the open-source Bartender.</b></p>
 <p align="center">
-  <a href="https://github.com/huangdaoxu/deskcraft/releases/download/bar-drawer-v0.1.2/BarDrawer-0.1.2.zip"><img src="https://img.shields.io/badge/Download-BarDrawer-0A84FF?style=for-the-badge&logo=apple&logoColor=white" alt="Download BarDrawer"></a>
+  <a href="https://github.com/huangdaoxu/deskcraft/releases/download/bar-drawer-v0.1.3/BarDrawer-0.1.3.dmg"><img src="https://img.shields.io/badge/Download-BarDrawer-0A84FF?style=for-the-badge&logo=apple&logoColor=white" alt="Download BarDrawer"></a>
 </p>
 <p align="center">macOS 27 or later · Apple silicon · about 2 MB · free and open source</p>
 <p align="center">English · <a href="./README.zh-CN.md">简体中文</a> · <a href="../../README.md">More tools from DeskCraft</a></p>
@@ -38,11 +38,15 @@ BarDrawer works differently. In System Settings → Menu Bar, macOS already has 
 
 ### Download
 
-1. [Download BarDrawer](https://github.com/huangdaoxu/deskcraft/releases/download/bar-drawer-v0.1.2/BarDrawer-0.1.2.zip), unzip it, and drag it into Applications.
-2. Open it. macOS will say it can't verify the developer, because BarDrawer isn't signed with a paid Apple certificate. Click Done, open System Settings → Privacy & Security, scroll down to BarDrawer, and click Open Anyway. You only do this once.
+1. [Download BarDrawer](https://github.com/huangdaoxu/deskcraft/releases/download/bar-drawer-v0.1.3/BarDrawer-0.1.3.dmg), open it, and drag BarDrawer onto Applications next to it.
+2. Open it from Applications. macOS stops it and says Apple could not verify it is free of malware, because BarDrawer isn't signed with a paid Apple certificate. Click Done, not the blue Move to Trash. Then open System Settings → Privacy & Security, scroll down to BarDrawer, and click Open Anyway. Click it once more in the box that appears, and confirm with your password or Touch ID.
 3. Follow the welcome steps, then drag icons into "Fold into BarDrawer".
 
-The download is built by GitHub from the source in this repository, and you can see every step in [Actions](https://github.com/huangdaoxu/deskcraft/actions/workflows/bar-drawer.yml). After you update to a new version, macOS asks you to grant the permissions below again.
+The download is built by GitHub from the source in this repository, and you can see every step in [Actions](https://github.com/huangdaoxu/deskcraft/actions/workflows/bar-drawer.yml).
+
+**Updating:** quit BarDrawer, install the new version the same way, and choose Replace. Your settings and permissions stay. You may have to click Open Anyway again.
+
+Coming from 0.1.2 or earlier, allow the permissions one last time, because 0.1.3 is signed differently. In System Settings → Privacy & Security, under Screen Recording and under System & App Protection Override, first remove the old BarDrawer with **–** (it looks switched on but no longer counts), then follow BarDrawer's steps.
 
 ### Build it yourself
 

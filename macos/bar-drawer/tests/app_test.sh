@@ -12,6 +12,7 @@ APP="$WORK/BarDrawer.app"
 BIN="$APP/Contents/MacOS/BarDrawer"
 cleanup() {
     for p in $(pgrep -f "$TAG" || true); do kill -9 "$p" 2>/dev/null || true; done
+    [[ ! -d "$WORK/volume/BarDrawer.app" ]] || hdiutil detach "$WORK/volume" -force -quiet
     "$LSREGISTER" -u "$APP" >/dev/null 2>&1 || true
     rm -rf "$WORK"
 }
@@ -242,6 +243,17 @@ stop
     cli restore >"$H/restore.log"; echo $? >"$H/code"
 ) & BROKEN=$!
 (new stuck; owe; wrap "exit 1"; stop_old_here >/dev/null 2>&1; echo $? >"$H/code") & STUCK=$!
+
+echo "== 还在安装窗口里就打开"
+new installer
+mkdir "$WORK/disk"; cp -R "$APP" "$WORK/disk/"
+hdiutil makehybrid -hfs -quiet -o "$WORK/install.dmg" "$WORK/disk" 2>/dev/null
+hdiutil attach "$WORK/install.dmg" -nobrowse -readonly -mountpoint "$WORK/volume" >/dev/null 2>&1
+"$WORK/volume/BarDrawer.app/Contents/MacOS/BarDrawer" --home "$H" --file "$F" --no-bar >"$OUT" 2>&1 & PID=$!
+expect "请用户先拖进「应用程序」，然后退出" waitfor 10 gone "$PID"
+expect "  提示说了" grep -qx 请用户先拖进应用程序 "$OUT"
+expect "  没有开始干活" test "$(grep -c 就绪 "$OUT") $(switches disk)" = "0 true true"
+gone "$PID" || kill -9 "$PID"; wait "$PID" 2>/dev/null
 
 echo "== 正常退出"
 for sig in TERM INT HUP; do
