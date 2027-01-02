@@ -46,8 +46,8 @@ macOS has one Natural Scrolling switch for both, so one of them is always backwa
 ## First time opening one
 
 1. Open the download and drag the app onto Applications next to it.
-2. Open the app from Applications. macOS says it can't verify the developer, because these tools aren't signed with a paid Apple certificate. Click Done.
-3. Open System Settings → Privacy & Security, scroll down, and click Open Anyway.
+2. Open the app from Applications. macOS stops it and says Apple could not verify it is free of malware, because these tools aren't signed with a paid Apple certificate. Click Done, not the blue Move to Trash.
+3. Open System Settings → Privacy & Security, scroll down, and click Open Anyway. Click Open Anyway once more in the box that appears, and confirm with your password or Touch ID.
 
 To update, do the same with the new version. Your settings and permissions stay.
 

@@ -9,7 +9,7 @@ BarDrawer folds the menu bar icons you choose behind a single icon. Click it and
 **Requires macOS 27 or later on Apple silicon.**
 
 1. Download `BarDrawer-0.1.3.dmg` below, open it, and drag BarDrawer onto Applications next to it.
-2. Open it from Applications. macOS says it can't verify the developer, because the app isn't signed with a paid Apple certificate. Click Done, then go to System Settings → Privacy & Security and click Open Anyway.
+2. Open it from Applications. macOS stops it and says Apple could not verify it is free of malware, because the app isn't signed with a paid Apple certificate. Click Done, not the blue Move to Trash. Then go to System Settings → Privacy & Security and click Open Anyway, click it once more in the box that appears, and confirm with your password or Touch ID.
 3. Follow the welcome steps.
 
 **New in 0.1.3**
@@ -31,7 +31,7 @@ This is an early version, tested mainly on one M1 Pro MacBook. Not there yet: ch
 **需要 macOS 27 及以上，Apple 芯片。**
 
 1. 下载下面的 `BarDrawer-0.1.3.dmg`，打开后把 BarDrawer 拖到旁边的「应用程序」上。
-2. 到「应用程序」里打开它。macOS 会说无法验证开发者，因为没有买苹果的开发者证书。点「完成」，再到「系统设置 → 隐私与安全性」点「仍要打开」。
+2. 到「应用程序」里打开它。macOS 会拦下来，说「Apple无法验证」它是否包含恶意软件，因为没有买苹果的开发者证书。点「完成」，别点蓝色的「移到废纸篓」。再到「系统设置 → 隐私与安全性」点「仍要打开」，弹框里再点一次，用密码或触控 ID 确认。
 3. 跟着欢迎页走完就能用。
 
 **0.1.3 更新**

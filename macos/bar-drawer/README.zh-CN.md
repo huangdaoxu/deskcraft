@@ -39,7 +39,7 @@ Bartender 收费，也不开源。出了问题只能等它更新，macOS 一升�
 ### 直接下载
 
 1. [下载折栏](https://github.com/huangdaoxu/deskcraft/releases/download/bar-drawer-v0.1.3/BarDrawer-0.1.3.dmg)，打开后把 BarDrawer 拖到旁边的「应用程序」上。
-2. 到「应用程序」里打开它。macOS 会说无法验证开发者，因为折栏没有买苹果的开发者证书。点「完成」，再到「系统设置 → 隐私与安全性」，往下找到折栏，点「仍要打开」。
+2. 到「应用程序」里打开它。macOS 会拦下来，说「Apple无法验证」它是否包含恶意软件，因为折栏没有买苹果的开发者证书。点「完成」，别点蓝色的「移到废纸篓」。再到「系统设置 → 隐私与安全性」，往下找到折栏，点「仍要打开」，弹框里再点一次，用密码或触控 ID 确认。
 3. 跟着欢迎页走完，把图标拖进「收进折栏」。
 
 下载的包是 GitHub 用这个仓库的源码自动编译的，过程在 [Actions](https://github.com/huangdaoxu/deskcraft/actions/workflows/bar-drawer.yml) 里都能看到。

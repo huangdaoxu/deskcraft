@@ -29,7 +29,7 @@ MouseScroll reverses only the mouse wheel. Your trackpad stays exactly as it is.
 ## Install
 
 1. [Download MouseScroll](https://github.com/huangdaoxu/deskcraft/releases/download/mouse-scroll-v1.0.1/MouseScroll-1.0.1.dmg), open it, and drag MouseScroll onto Applications next to it.
-2. Open it from Applications. macOS will say it can't verify the developer, because MouseScroll isn't signed with a paid Apple certificate. Click Done, open System Settings → Privacy & Security, scroll down to MouseScroll, and click Open Anyway.
+2. Open it from Applications. macOS stops it and says Apple could not verify it is free of malware, because MouseScroll isn't signed with a paid Apple certificate. Click Done, not the blue Move to Trash. Then open System Settings → Privacy & Security, scroll down to MouseScroll, and click Open Anyway. Click it once more in the box that appears, and confirm with your password or Touch ID.
 3. In the MouseScroll window, click **Open System Settings** and allow it:
    - **macOS 27.3 or later:** in System & App Protection Override, click **+** and choose MouseScroll. When macOS asks, pick **Override System Protections**, not the blue button for choosing apps, or it won't work everywhere. Then confirm.
    - **Earlier versions:** in Accessibility, turn on MouseScroll.

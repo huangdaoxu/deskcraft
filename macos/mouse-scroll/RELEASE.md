@@ -9,7 +9,7 @@ macOS has one Natural Scrolling switch for both the mouse and the trackpad. Mous
 **Requires macOS 13 or later, on Apple silicon or Intel.**
 
 1. Download `MouseScroll-1.0.1.dmg` below, open it, and drag MouseScroll onto Applications next to it.
-2. Open it from Applications. macOS says it can't verify the developer, because the app isn't signed with a paid Apple certificate. Click Done, then go to System Settings → Privacy & Security and click Open Anyway.
+2. Open it from Applications. macOS stops it and says Apple could not verify it is free of malware, because the app isn't signed with a paid Apple certificate. Click Done, not the blue Move to Trash. Then go to System Settings → Privacy & Security and click Open Anyway, click it once more in the box that appears, and confirm with your password or Touch ID.
 3. Click Open System Settings in the MouseScroll window and allow it. The light turns green by itself.
 
 **New in 1.0.1**
@@ -31,7 +31,7 @@ macOS 只有一个「自然滚动」开关，鼠标和触控板共用。MouseScr
 **需要 macOS 13 及以上，Apple 芯片和 Intel 都行。**
 
 1. 下载下面的 `MouseScroll-1.0.1.dmg`，打开后把 MouseScroll 拖到旁边的「应用程序」上。
-2. 到「应用程序」里打开它。macOS 会说无法验证开发者，因为没有买苹果的开发者证书。点「完成」，再到「系统设置 → 隐私与安全性」点「仍要打开」。
+2. 到「应用程序」里打开它。macOS 会拦下来，说「Apple无法验证」它是否包含恶意软件，因为没有买苹果的开发者证书。点「完成」，别点蓝色的「移到废纸篓」。再到「系统设置 → 隐私与安全性」点「仍要打开」，弹框里再点一次，用密码或触控 ID 确认。
 3. 在 MouseScroll 的窗口里点「打开系统设置授权」，允许它。灯会自己变绿。
 
 **1.0.1 更新**

@@ -29,7 +29,7 @@ MouseScroll 只把鼠标滚轮反过来，触控板一点不动。
 ## 安装
 
 1. [下载 MouseScroll](https://github.com/huangdaoxu/deskcraft/releases/download/mouse-scroll-v1.0.1/MouseScroll-1.0.1.dmg)，打开后把它拖到旁边的「应用程序」上。
-2. 到「应用程序」里打开它。macOS 会说无法验证开发者，因为 MouseScroll 没有买苹果的开发者证书。点「完成」，再到「系统设置 → 隐私与安全性」，往下找到 MouseScroll，点「仍要打开」。
+2. 到「应用程序」里打开它。macOS 会拦下来，说「Apple无法验证」它是否包含恶意软件，因为 MouseScroll 没有买苹果的开发者证书。点「完成」，别点蓝色的「移到废纸篓」。再到「系统设置 → 隐私与安全性」，往下找到 MouseScroll，点「仍要打开」，弹框里再点一次，用密码或触控 ID 确认。
 3. 在 MouseScroll 的窗口里点「**打开系统设置授权**」，允许它：
    - **macOS 27.3 及以上：** 在「系统与App保护覆盖」里点 **+**，选 MouseScroll。系统弹框时点「**覆盖系统保护**」，别点蓝色的「选取App」，不然在有的软件里不起作用。再按提示确认。
    - **更早的系统：** 在「辅助功能」里打开 MouseScroll 的开关。

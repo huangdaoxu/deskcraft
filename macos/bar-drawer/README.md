@@ -39,7 +39,7 @@ BarDrawer works differently. In System Settings → Menu Bar, macOS already has 
 ### Download
 
 1. [Download BarDrawer](https://github.com/huangdaoxu/deskcraft/releases/download/bar-drawer-v0.1.3/BarDrawer-0.1.3.dmg), open it, and drag BarDrawer onto Applications next to it.
-2. Open it from Applications. macOS will say it can't verify the developer, because BarDrawer isn't signed with a paid Apple certificate. Click Done, open System Settings → Privacy & Security, scroll down to BarDrawer, and click Open Anyway.
+2. Open it from Applications. macOS stops it and says Apple could not verify it is free of malware, because BarDrawer isn't signed with a paid Apple certificate. Click Done, not the blue Move to Trash. Then open System Settings → Privacy & Security, scroll down to BarDrawer, and click Open Anyway. Click it once more in the box that appears, and confirm with your password or Touch ID.
 3. Follow the welcome steps, then drag icons into "Fold into BarDrawer".
 
 The download is built by GitHub from the source in this repository, and you can see every step in [Actions](https://github.com/huangdaoxu/deskcraft/actions/workflows/bar-drawer.yml).
