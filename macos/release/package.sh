@@ -29,6 +29,8 @@ if [[ -n "${SIGNING_KEY:-}" ]]; then
     security unlock-keychain -p "$pass" "$KEYCHAIN"
     security import "$WORK/identity.p12" -k "$KEYCHAIN" -P "$pass" -T /usr/bin/codesign >/dev/null
     security set-key-partition-list -S apple-tool:,apple: -s -k "$pass" "$KEYCHAIN" >/dev/null
+    # 老一点的 macOS 只在搜索列表里找证书，先加进去。删掉钥匙串时，它会自己从列表里消失
+    security list-keychains -d user | xargs security list-keychains -d user -s "$KEYCHAIN"
     codesign --force --sign DeskCraft --keychain "$KEYCHAIN" --identifier "$ID" --timestamp=none "$APP"
     codesign --verify --strict -R "=$(bash "$HERE/identity.sh" "$ID")" "$APP"
 else
