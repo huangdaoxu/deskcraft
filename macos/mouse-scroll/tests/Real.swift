@@ -46,10 +46,16 @@ final class Pad: NSView {
         guard failed == 0 else { return }
         func same(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) < 0.01 }
 
+        // 还在安装窗口里就打开：只请用户先拖走，什么都不做
+        let early = try? await NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: CommandLine.arguments[2]), configuration: .init()); await pause(2)
+        let asked = (CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []).contains { $0[kCGWindowOwnerPID as String] as? pid_t == early?.processIdentifier }
+        var now = await scroll(.line, up: 3)
+        check("在安装窗口里打开：请用户先拖走，滚轮不动", asked && same(now.y, wheel.y), "\(now.y)")
+        early?.forceTerminate(); for _ in 0..<25 where copies > 0 { await pause(0.2) }
+
         // 打开它
         let opened = try? await NSWorkspace.shared.openApplication(at: tool.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent(), configuration: .init())
         check("打得开", opened != nil)
-        var now = CGPoint.zero
         for _ in 0..<20 { now = await scroll(.line, up: 3); if same(now.y, -wheel.y) { break } }
         check("滚轮反过来了", same(now.y, -wheel.y), "原来 \(wheel.y)，现在 \(now.y)")
         now = await scroll(.line, up: -2); check("往另一边滚也反过来了", now.y * wheel.y > 0, "\(now.y)")

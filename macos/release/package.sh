@@ -48,5 +48,5 @@ ln -s /Applications "$VOLUME/Applications"
 for _ in 1 2 3 4 5; do hdiutil detach "$VOLUME" -quiet && { VOLUME=""; break; }; sleep 1; done
 [[ -z "$VOLUME" ]] || { hdiutil detach "$VOLUME" -force -quiet; VOLUME=""; }
 rm -f "$DMG"
-hdiutil convert "$WORK/draft.dmg" -format UDZO -imagekey zlib-level=9 -quiet -o "$DMG"
+hdiutil convert "$WORK/draft.dmg" -format ULMO -quiet -o "$DMG"
 echo "$DMG"

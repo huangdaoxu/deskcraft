@@ -20,7 +20,7 @@ WHAT=Check HOW=()
 tool fake $D/FakeApp.swift & a=$!
 tool test$WHAT $D/{Driver,$WHAT}.swift & b=$!
 tool allow $D/{Driver,Allow}.swift & c=$!
-[[ -d build/BarDrawer.app ]] || ./build.sh
+ls build/BarDrawer-*.dmg >/dev/null 2>&1 || ./build.sh --package
 wait $a; wait $b; wait $c
 
 fake() { # fake <名字> <类型> <图案>
@@ -34,9 +34,11 @@ PLIST
 }
 fake Stats wide -; fake Boxes menu shippingbox.fill; fake Cloud menu cloud.fill; fake Clips popover doc.on.clipboard; fake Chat menu message.fill; fake Music menu music.note; fake Full full -; fake Plain plain -; fake Notch notch -
 
-# 用户要亲手给的权限，这里直接写进去
+# 用户要亲手给的权限，这里直接写进去。给的是「这个标识加这张证书」，不是这一份程序，和从上一版更新过来的用户一样：签名不对，权限就不算数
+DMG="$(ls build/BarDrawer-*.dmg)" WHO=NULL
+if [[ "$DMG" != *-unsigned.dmg ]]; then bash ../release/identity.sh com.local.BarDrawer | csreq -r- -b $T/who; WHO="X'$(xxd -p $T/who | tr -d '\n')'"; fi
 for service in Accessibility PostEvent ScreenCapture SystemPolicyAllFiles; do
-    sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, flags, last_modified) VALUES ('kTCCService$service', 'com.local.BarDrawer', 0, 2, 4, 1, 0, strftime('%s','now'));"
+    sudo sqlite3 "/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, csreq, flags, last_modified) VALUES ('kTCCService$service', 'com.local.BarDrawer', 0, 2, 4, 1, $WHO, 0, strftime('%s','now'));"
 done
 launchctl kickstart -k "gui/$(id -u)/com.apple.tccd" || true; sleep 1 # 让系统重新读一遍
 
@@ -46,7 +48,9 @@ defaults write -g NSAutomaticWindowAnimationsEnabled -bool true
 echo "减弱动态效果：$(defaults read com.apple.universalaccess reduceMotion 2>/dev/null || echo 没设)"
 for name in Stats Boxes Cloud Clips Chat Music; do open -g "$T/$name.app"; sleep 0.5; done; sleep 3
 if [[ "${NOTCH:-0}" == 1 ]]; then open "$T/Notch.app"; else open -g "$T/Plain.app"; fi; sleep 1
-rm -rf $APP; ditto build/BarDrawer.app $APP; mkdir -p "$HOME_DIR"
+# 和用户一样，从 dmg 里拖出来
+hdiutil attach "$DMG" -nobrowse -readonly -mountpoint $T/volume >/dev/null
+rm -rf $APP; ditto $T/volume/BarDrawer.app $APP; hdiutil detach $T/volume -quiet; mkdir -p "$HOME_DIR"
 echo '{"arrangement":{"keep":["lab.fake.chat","lab.fake.music"],"fold":["lab.fake.boxes","lab.fake.cloud","lab.fake.clips","lab.fake.stats"],"never":[]},"enabled":true,"welcomed":true,"autoFold":0,"style":"below"}' > "$HOME_DIR/settings.json"
 open -g $APP ${HOW[@]+"${HOW[@]}"}; sleep 4
 # 先打开一次，把第一次截屏的弹框点掉

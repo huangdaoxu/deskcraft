@@ -2,13 +2,13 @@
 # 编译 MouseScroll。
 #   ./build.sh              编译到 build/MouseScroll.app，只给这台 Mac 的芯片用
 #   ./build.sh --install    编译并装到 /Applications
-#   ./build.sh --package    编译成 Apple 芯片和 Intel 都能用的一份，打成 build/MouseScroll-版本号.zip，给别人下载用
+#   ./build.sh --package    编译成 Apple 芯片和 Intel 都能用的一份，打成 build/MouseScroll-版本号.dmg，给别人下载用
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "$0")" && pwd)"
 APP_NAME="MouseScroll"
 BUNDLE_ID="com.local.MouseScroll"
-VERSION="1.0.0"
+VERSION="1.0.1"
 MIN_MACOS="13.0"
 BUILD_DIR="$PROJECT_DIR/build"
 APP_BUNDLE="$BUILD_DIR/$APP_NAME.app"
@@ -151,8 +151,8 @@ EOF
 
 say "==> 4. 签名..." "==> 4. Signing..."
 if [[ "${1:-}" == "--package" ]]; then
-    # 给别人下载的，只认这一份程序，别的程序冒充不了。代价是每次更新后要重新允许权限
-    codesign --force --sign - --identifier "$BUNDLE_ID" "$APP_BUNDLE"
+    # 给别人下载的，用固定的证书签，再打成 dmg。更新后权限还在，别的程序也冒充不了
+    DMG="$("$PROJECT_DIR/../release/package.sh" "$APP_BUNDLE" "$BUNDLE_ID" "$VERSION")"
 else
     # 自己编译自己用的，只认标识，重新编译后不用再允许一次权限。代价是本机上别的程序冒用这个标识，也会继承这个权限
     codesign --force --sign - --identifier "$BUNDLE_ID" --requirements "=designated => identifier \"$BUNDLE_ID\"" "$APP_BUNDLE"
@@ -172,8 +172,5 @@ if [[ "${1:-}" == "--install" ]]; then
     ditto "$APP_BUNDLE" "$INSTALLED"
     say "==> 安装完成: $INSTALLED" "==> Installed: $INSTALLED"
 elif [[ "${1:-}" == "--package" ]]; then
-    ZIP="$BUILD_DIR/$APP_NAME-$VERSION.zip"
-    rm -f "$ZIP"
-    ditto -c -k --keepParent "$APP_BUNDLE" "$ZIP"
-    say "==> 打好包: $ZIP" "==> Packaged: $ZIP"
+    say "==> 打好包: $DMG" "==> Packaged: $DMG"
 fi

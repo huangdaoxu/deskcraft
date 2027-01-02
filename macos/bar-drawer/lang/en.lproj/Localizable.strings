@@ -213,9 +213,9 @@
 "完成" = "Done";
 "好" = "OK";
 
-/* 没移到「应用程序」就打开 */
-"请先把折栏移到「应用程序」" = "Move BarDrawer to Applications First";
-"从「下载」里直接打开，macOS 不会让它记住权限。移过去再打开就好。" = "If you open it straight from Downloads, macOS won’t let it keep its permissions. Move it to Applications, then open it again.";
+/* 没拖进「应用程序」就打开 */
+"请先把折栏拖进「应用程序」" = "Drag BarDrawer into Applications First";
+"在这里直接打开，macOS 记不住给它的权限，登录时也启动不了。拖过去，再从「应用程序」里打开就好。" = "If you open it from here, macOS won’t remember its permissions and it can’t open at login. Drag it into Applications, then open it from there.";
 "退出" = "Quit";
 
 /* 同时开着别的折叠工具 */

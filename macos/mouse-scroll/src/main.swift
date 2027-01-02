@@ -307,6 +307,18 @@ if let exitCode = CLIHandler.handleIfNeeded(CommandLine.arguments) {
     exit(exitCode)
 }
 
+// 还在安装窗口或「下载」里就打开，先请用户拖进「应用程序」。不然推出 dmg 它就没了，登录时也启动不了。这两个地方都是只读的
+if (try? Bundle.main.bundleURL.resourceValues(forKeys: [.volumeIsReadOnlyKey]))?.volumeIsReadOnly == true {
+    NSApplication.shared.setActivationPolicy(.accessory)
+    let alert = NSAlert()
+    alert.messageText = String(localized: "请先把 MouseScroll 拖进「应用程序」")
+    alert.informativeText = String(localized: "在这里直接打开，macOS 记不住给它的权限，登录时也启动不了。拖过去，再从「应用程序」里打开就好。")
+    alert.addButton(withTitle: String(localized: "退出"))
+    NSApp.activate(ignoringOtherApps: true)
+    alert.runModal()
+    exit(0)
+}
+
 // 单实例保护：若已有 MouseScroll 在运行，直接唤出其设置窗口后退出，避免重复拦截导致双次反转抵消
 let existingInstances = NSRunningApplication.runningApplications(withBundleIdentifier: ScrollEngine.bundleID)
     .filter { $0 != .current }
